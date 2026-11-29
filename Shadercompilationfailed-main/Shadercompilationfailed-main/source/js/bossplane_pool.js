@@ -100,8 +100,13 @@ export function buildPlane(T = {}) {
   Object.assign(sun.shadow.camera, { left: -170, right: 170, top: 170, bottom: -170, near: 200, far: 2600 }); sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.25;
   const IN_SKY = new THREE.Color(0x22362b).multiplyScalar(0.3 * 3.14159), IN_GND = new THREE.Color(0x1b2a22).multiplyScalar(0.3 * 3.14159);   // the playroom's own dim fill
-  const OUT_SKY = new THREE.Color(0x5a6676).multiplyScalar(2.6), OUT_GND = new THREE.Color(0x2a241c).multiplyScalar(1.6);
-  const OUT_DIR = new THREE.Color(0xa8b2c4).multiplyScalar(3.0), FLASH_C = new THREE.Color(0xc8d8ff);
+  const OUT_SKY = new THREE.Color(0x4c5a70).multiplyScalar(1.55), OUT_GND = new THREE.Color(0x2a241c).multiplyScalar(0.95);   // (was 2.6 and 1.6: so much fill that nothing cast a shadow you could see)
+  const OUT_DIR = new THREE.Color(0xc2cce0).multiplyScalar(4.2), FLASH_C = new THREE.Color(0xc8d8ff);
+  // lamps among the ruin: small lit points (a status light, a hot coil, a live trace), each throwing its colour on what stands near it
+  const ruinLamps = [[-17, 6.5, -13, 0xff5a1e, 1.0], [19, 5.0, -6, 0x2cffb4, 0.8], [9, 7.5, 18, 0xff2a16, 1.0], [-21, 5.5, 12, 0xffb040, 0.9], [2, 10, -24, 0x5a8cff, 0.8]].map(([x, y, z, c, k], i) => {
+    const l = new THREE.PointLight(c, 0, 60, 1.5); l.position.set(x, y, z); root.add(l);
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(0) })); b.position.copy(l.position); root.add(b);
+    return { l, b, c: new THREE.Color(c), k, ph: i * 1.7 }; });
 
   /* ------------------------------------------------------------------ */
   /* the room: the playroom's pool as it was                            */
@@ -904,6 +909,7 @@ export function buildPlane(T = {}) {
     hemi.color.copy(OUT_SKY).multiplyScalar(roof); addC(hemi.color, FLASH_C, flash * 1.2);
     hemi.groundColor.copy(OUT_GND).multiplyScalar(roof); hemi.intensity = 1;
     sun.color.copy(U.uDirC.value); sun.intensity = 1;
+    for (const L of ruinLamps) { const f = roof * L.k * (0.8 + 0.2 * Math.sin(t * 2.3 + L.ph)) * (Math.sin(t * 13 + L.ph * 5) > -0.93 ? 1 : 0.3); L.l.intensity = 260 * f; L.b.material.color.copy(L.c).multiplyScalar(3.2 * f); }
     stepBursts(dt);
     if (renderer) sparkMat.uniforms.uPx.value = renderer.domElement.height / (2 * Math.tan((camera ? camera.fov : 70) * Math.PI / 360));
     if (!sent.tear && t >= T_TEAR) { sent.tear = true; onEvent('tear'); }

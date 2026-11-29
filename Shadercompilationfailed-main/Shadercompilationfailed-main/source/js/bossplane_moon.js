@@ -84,7 +84,7 @@ vec3 shade(vec3 p, vec3 n, vec3 alb, float rough, float spk){
   float e = dot(n, DIR_E);
   vec3 c = vec3(0.010, 0.013, 0.018);
   c += BL_EC * 2.0 * BL_FL * (max(e, 0.0) * 0.82 + 0.18 * (e * 0.5 + 0.5)) * op;
-  c += vec3(0.16, 0.025, 0.015) * BL_FL;   // the red glow that fills the whole hall now
+  c += vec3(0.14, 0.021, 0.013) * BL_FL;   // the red glow that fills the whole hall now
   c += vec3(1.0, 0.40, 0.12) * 0.22 * BL_FL * max(dot(n, DIR_R), 0.0);   // through the broken roof
   c += vec3(1.0, 0.10, 0.05) * 0.20 * max(dot(n, DIR_O), 0.0) * (0.3 + 0.7 * smoothstep(3000.0, 11000.0, p.y));
   vec3 sp = vec3(clamp(p.x, -4300.0, 4800.0), ${STRIP_Y.toFixed(1)}, ${PZ1.toFixed(1)}); vec3 sd = sp - p; float dd = length(sd) + 1.0;
@@ -317,7 +317,7 @@ void main(){
   col *= 1.0 - 0.85 * burnt;
   col += hLit * (1.0 - burnt);
   float fl = 0.75 + 0.25 * noise3(vec3(vW.xz / 60.0, uTime * 1.3));
-  col += vec3(1.0, 0.30, 0.06) * (ember * ember * 3.2 + burnt * 0.10) * fl;   // the torn edges, still glowing
+  col += vec3(1.0, 0.24, 0.05) * (ember * ember * 1.25 + burnt * 0.08) * fl;   // the torn edges, still glowing
   glow = clamp(max(max(hLit.r, hLit.b) * (1.0 - burnt), ember), 0.0, 1.0);
 #elif KIND == 2
   // the cliff: bare dark rock. Nothing here is soft: it is broken into blocks, the blocks into smaller blocks and those again, each one
@@ -814,7 +814,7 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(30000, 64, 32), new THREE.Sh
         vec3 Tg = normalize(Ce - hd * dot(Ce, hd)), Bn = cross(hd, Tg); vec3 dv = rd - hd; float x = dot(dv, Tg), y = dot(dv, Bn);
         float fade = smoothstep(0.0, 0.1, ph) * (1.0 - smoothstep(0.8, 1.0, ph));
         float w = 0.0012 + 0.0008 * fract(fk * 0.91);
-        col += vec3(1.0, 0.75, 0.40) * 4.0 * exp(-(x * x + y * y) / (w * w)) * fade;
+        col += vec3(1.0, 0.62, 0.30) * 2.0 * exp(-(x * x + y * y) / (w * w)) * fade;
         if (x < 0.0) col += vec3(1.0, 0.22, 0.05) * 1.2 * exp(x / 0.05) * exp(-y * y / pow(w * (0.6 - x * 6.0), 2.0)) * fade;
       }
     }
@@ -898,9 +898,9 @@ void main(){
     vec3 c = mix(vec3(0.20, 0.05, 0.03), vec3(0.05, 0.02, 0.02), vAge);
     gl_FragColor = vec4(c, a * 0.55);
   } else {
-    vec3 c = mix(vec3(1.0, 0.80, 0.42) * 3.0, vec3(1.0, 0.20, 0.04) * 1.6, smoothstep(0.0, 0.40, vAge));
+    vec3 c = mix(vec3(1.0, 0.52, 0.18) * 1.5, vec3(1.0, 0.16, 0.03) * 1.0, smoothstep(0.0, 0.40, vAge));   // (was 3.0 and 1.6, near white: every fire a lamp)
     c = mix(c, vec3(0.30, 0.03, 0.01), smoothstep(0.40, 1.0, vAge));
-    gl_FragColor = vec4(c * a * uBright, 1.0);
+    gl_FragColor = vec4(c * a * min(uBright, 1.0) * 0.55, 1.0);   // added one on another: kept low, so a fire is a fire and not a glare
   }
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -1013,8 +1013,8 @@ const debris = [];
 
 /* ---------------- lights, for the boss page's own things ---------------- */
 {
-  const key = new THREE.DirectionalLight(new THREE.Color(1.0, 0.22, 0.10), 2.2); key.position.set(0.079 * 100, -0.1186 * 100, -0.9898 * 100).add(H0); key.target.position.copy(H0); root.add(key, key.target);
-  const fill = new THREE.DirectionalLight(new THREE.Color(1.0, 0.45, 0.15), 0.7); fill.position.set(-SN[0] * 100, -SN[1] * 100, 0).add(H0); fill.target.position.copy(H0); root.add(fill, fill.target);
+  const key = new THREE.DirectionalLight(new THREE.Color(1.0, 0.22, 0.10), 1.6); key.position.set(0.079 * 100, -0.1186 * 100, -0.9898 * 100).add(H0); key.target.position.copy(H0); root.add(key, key.target);
+  const fill = new THREE.DirectionalLight(new THREE.Color(1.0, 0.45, 0.15), 0.5); fill.position.set(-SN[0] * 100, -SN[1] * 100, 0).add(H0); fill.target.position.copy(H0); root.add(fill, fill.target);
   root.add(new THREE.HemisphereLight(new THREE.Color(0.30, 0.06, 0.04), new THREE.Color(0.10, 0.03, 0.03), 0.6));
 }
 

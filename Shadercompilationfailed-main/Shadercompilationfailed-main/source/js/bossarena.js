@@ -203,7 +203,7 @@ export function buildArena(scene, env, opts = {}) {
   }
 
   /* ---------------- the floor: dark stone, without end, level with the disk ---------------- */
-  // It does not glow: the light is all out on the horizon. Basalt-dark matte plates (Lambert: no specular glare off the disk), lit by the disk (key light) and
+  // It does not glow: the light is all out on the horizon. Basalt-dark matte stone, seamless (Lambert: no specular glare off the disk), lit by the disk (key light) and
   // taking the boss's shadow. The plane follows you in whole tiles so its texture stays put in the world.
   const TILE = 24;
   const ftex = (() => {
@@ -213,8 +213,7 @@ export function buildArena(scene, env, opts = {}) {
       const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf); return (I(xi, yi) * (1 - u) + I(xi + 1, yi) * u) * (1 - v) + (I(xi, yi + 1) * (1 - u) + I(xi + 1, yi + 1) * u) * v; };
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       let n = 0, a = 0.5, f = 1; for (let o = 0; o < 5; o++) { n += a * vn(x / N * grid * f, y / N * grid * f); a *= 0.5; f *= 2; }
-      const px = x % 128, py = y % 128, seam = (px < 2 || py < 2) ? 0.55 : 1;   // plate seams every quarter tile
-      const v = (0.55 + 0.6 * n) * seam, o = (y * N + x) * 4;
+      const v = 0.55 + 0.6 * n, o = (y * N + x) * 4;   // (no seams: one continuous surface)
       d[o] = Math.min(255, v * 92); d[o + 1] = Math.min(255, v * 84); d[o + 2] = Math.min(255, v * 82); d[o + 3] = 255;
     }
     g.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;

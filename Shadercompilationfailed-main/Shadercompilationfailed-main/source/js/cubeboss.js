@@ -4,7 +4,7 @@
 // It can come apart at any moment: the small cubes draw away from one another, nine of them (the eight corners and the one underneath)
 // leave to do its striking, and while it is open the core shows and can be shot. Shut, only the shell can be hit.
 // It stands in for the body js/fb_boss.js built, and hands js/finalboss.js the same things under the same names (`wings` are now the
-// nine striking cubes; `layWing` puts one where its `tipP` says), plus: update(), ray(), flash(), setVisible(), reset().
+// nine striking cubes; `layWing` puts one where its `tipP` says), plus: update(), ray(), flash(), setVisible(), reset(), makeAnchor().
 // Boss space: built at scale 1 round the origin, y up; js/finalboss.js scales the whole by ARENA.K.
 'use strict';
 import * as THREE from 'three';
@@ -287,11 +287,48 @@ export function buildBoss(scene, env) {
   function setVisible(v) { ST.visible = v; shell.visible = v; frag.visible = v; for (const s of sheets) s.m.visible = v; }
   function reset() { ST.collapse = false; ST.open = 0; ST.twist = null; ST.hy = CUBE.HY; for (const c of cubes) { c.rest = false; c.heat = 0; } for (const te of wings) { te.dock = 1; te.hot = 0; } core.visible = true; }
 
+  /* ---------- an anchor: what holds one of its planes together (js/finalboss.js: makeAnchors). The same stuff as the cube itself:
+     a small cube of red lamps tilted on a corner, eight smaller ones standing off its corners, two cages of light turning round it,
+     a line of light up into the sky. Shot, it goes white-hot for a moment and its pieces are thrown outward; nearly gone, it stutters. ---------- */
+  const cageG = [new THREE.EdgesGeometry(new THREE.BoxGeometry(2.7, 2.7, 2.7)), new THREE.EdgesGeometry(new THREE.BoxGeometry(3.3, 3.3, 3.3))];
+  const beamAG = new THREE.CylinderGeometry(0.05, 0.05, 120, 6, 1, true);
+  function makeAnchor() {
+    const g = new THREE.Group(), NA = 9;
+    const ag = BOXG.clone(), afx = new THREE.InstancedBufferAttribute(new Float32Array(NA * 3), 3); afx.setUsage(THREE.DynamicDrawUsage); ag.setAttribute('aFx', afx);
+    const im = new THREE.InstancedMesh(ag, mat, NA); im.frustumCulled = false; im.castShadow = true; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); g.add(im);
+    const cages = cageG.map((cg, i) => { const l = new THREE.LineSegments(cg, new THREE.LineBasicMaterial({ color: new THREE.Color(2.2, 0.16, 0.1), transparent: true, opacity: 0.85 })); g.add(l); return l; });
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xff1c0c, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending })); halo.scale.setScalar(6.5); g.add(halo);
+    const beam = new THREE.Mesh(beamAG, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.2, 0.07, 0.04), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false })); beam.position.y = 60; g.add(beam);
+    const light = new THREE.PointLight(0xff2010, 0, 16, 1.6); g.add(light);
+    const seeds = []; for (let i = 0; i < NA; i++) seeds.push(Math.random());
+    const A = { g, heat: 0, kick: 0, kv: 0, ph: Math.random() * TAU,
+      hit(a) { A.heat = Math.min(1, A.heat + (a || 0.5)); A.kv += 7; },
+      tick(dt, time, hp) {
+        A.heat = Math.max(0, A.heat - dt * 3.2);
+        A.kv += (-60 * A.kick - 9 * A.kv) * dt; A.kick += A.kv * dt;                       // the pieces spring out and come back
+        const low = 1 - clamp(hp, 0, 1), stut = low > 0.6 && Math.sin(time * 37 + A.ph) > 0.2 ? 0.25 : 1;
+        _e.set(0.62 + time * 0.5, time * 0.8 + A.ph, 0.5); _q.setFromEuler(_e);
+        const s0 = 1.5 * (1 + 0.08 * A.kick);
+        _m.compose(_p.set(0, 0, 0), _q, _s.setScalar(s0)); im.setMatrixAt(0, _m); setFx(afx, 0, seeds[0], A.heat, stut);
+        let k = 1;
+        for (let x = -1; x <= 1; x += 2) for (let y = -1; y <= 1; y += 2) for (let z = -1; z <= 1; z += 2) {
+          const d = 1.02 + 0.55 * Math.max(0, A.kick) + 0.35 * low + 0.05 * Math.sin(time * 2.2 + k);
+          _p.set(x, y, z).multiplyScalar(d).applyQuaternion(_q); _m.compose(_p, _q, _s.setScalar(0.42)); im.setMatrixAt(k, _m); setFx(afx, k, seeds[k], A.heat, stut * (0.7 + 0.3 * Math.sin(time * 3 + k * 2))); k++; }
+        im.instanceMatrix.needsUpdate = true; afx.needsUpdate = true;
+        cages[0].rotation.set(time * 0.9, time * 0.6, 0); cages[1].rotation.set(-time * 0.5, 0.4, time * 0.7);
+        for (const c of cages) { c.material.color.setRGB(2.2 + 6 * A.heat, 0.16 + 3 * A.heat, 0.1 + 2.2 * A.heat); c.material.opacity = 0.85 * stut; c.scale.setScalar(1 + 0.12 * A.kick); }
+        halo.material.opacity = (0.26 + 0.5 * A.heat) * stut; light.intensity = (30 + 160 * A.heat) * stut;
+        beam.material.opacity = (0.45 + 0.4 * A.heat) * stut; beam.scale.x = beam.scale.z = 1 + 2 * A.heat;
+      } };
+    A.tick(0, 0, 1);
+    return A;
+  }
+
   // a spike thrown down (js/finalboss.js: "feather fall"): a long black needle with lit edges, its point at +y 1
   const spikeG = (() => { const g = new THREE.CylinderGeometry(0.004, 0.085, 1, 4, 1); g.translate(0, 0.5, 0); return g; })();
   const spikeE = new THREE.EdgesGeometry(spikeG), spikeL = new THREE.LineBasicMaterial({ color: new THREE.Color(5, 0.3, 0.2) });
   function makeFeather() { const m = new THREE.Mesh(spikeG, M.porc); m.castShadow = true; m.add(new THREE.LineSegments(spikeE, spikeL)); scene.add(m); return m; }
 
   update(0, 0, { title: true, state: 'dormant' });
-  return { LAMPS: [], BOSS, ROOT, TORSO, HEAD, ARMS: [], EYES: [], M, core, coreLight, wings, cubes, layWing, rayWing, wingPose, makeFeather, update, ray, flash, setVisible, reset, ST, CUBE, isCube: true };
+  return { LAMPS: [], BOSS, ROOT, TORSO, HEAD, ARMS: [], EYES: [], M, core, coreLight, wings, cubes, layWing, rayWing, wingPose, makeFeather, makeAnchor, update, ray, flash, setVisible, reset, ST, CUBE, isCube: true };
 }
