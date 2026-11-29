@@ -44,11 +44,11 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 
 /* ================= the numbers (the balance: change here) ================= */
 const BAL = {
-  bossHP: 4200, phase2At: 0.5,
+  bossHP: 4200, phase2At: 2 / 3, phase3At: 1 / 3,   // three phases, a third of its health each (its time stop opens the second)
   dmgBody: 10, dmgShell: 4, dmgHead: 16, dmgCore: 30, dmgTentAir: 6, dmgTentDown: 16, staggerCoreMul: 2,
-  playerHP: 100, heals: 3, healAmt: 45, healTime: 1.0,
-  hitSlam: 35, hitWave: 18, hitSweep: 25, hitLaser: 22, hitBolt: 8, hitRoarWave: 15,
-  laserWarn: [1.1, 0.85], laserR: 1.0, gap: [[1.8, 2.8], [1.0, 1.8]], slamWind: [1.05, 0.75],
+  playerHP: 100, heals: 3, healAmt: 45, healTime: 1.0, shieldCD: 8,   // healAmt: what a lit face gives back (see litHit); Q: a shield around you that takes the next hit whole, then shieldCD s to raise it again
+  hitSlam: 35, hitWave: 18, hitSweep: 25, hitLaser: 1,   /* the floor lasers: 1 a touch (the user made the fight easier) */  hitBolt: 8, hitRoarWave: 15, hitRoll: 30,
+  laserWarn: [1.1, 0.85], laserR: 1.0, gap: [[1.8, 2.8], [1.0, 1.8], [0.9, 1.5]], slamWind: [1.05, 0.75, 0.7],
   tsDur: 5, tsCD: 15, bossTsCue: 0.7, bossTsDur: 4.5, bossTsCap: 10,   // its own time stop at half health: the cue, how long you are held, the most it can take from you meanwhile
    anchorHP: 70, dragCD: 45, staggerTime: 7,
 };
@@ -66,7 +66,9 @@ const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 9
 const FAR0 = camera.far;
 const env = makeEnv(renderer);
 const arena = buildArena(scene, env);
+const _preBoss = new Set(scene.children);
 const BS = buildBoss(scene, env);
+const BS_ADDED = scene.children.filter((o) => !_preBoss.has(o));   // (its shell, splinters and grid sheets: copied for the clones)
 const { BOSS, TORSO, HEAD, ARMS, EYES, M: BM, wings: WINGS } = BS;
 const K = ARENA.K;   // the boss is built at 1 and stands K times that: about 40 m to the tips of its crown
 BOSS.scale.setScalar(K);
@@ -82,9 +84,9 @@ renderer.toneMappingExposure = POST.exposure;
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), POST.bloom.strength, POST.bloom.radius, POST.bloom.threshold); composer.addPass(bloom);
 composer.addPass(new OutputPass());
 const grade = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uHurt: { value: 0 }, uDead: { value: 0 }, uStop: { value: 0 }, uWave: { value: 9 }, uTear: { value: 0 }, uGlitch: { value: 0 }, uAsp: { value: 1 }, uFade: { value: 1 } },
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uHurt: { value: 0 }, uDead: { value: 0 }, uStop: { value: 0 }, uYel: { value: 0 }, uWave: { value: 9 }, uTear: { value: 0 }, uGlitch: { value: 0 }, uAsp: { value: 1 }, uFade: { value: 1 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, uHurt, uDead, uStop, uWave, uTear, uGlitch, uAsp, uFade; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, uHurt, uDead, uStop, uYel, uWave, uTear, uGlitch, uAsp, uFade; varying vec2 vUv;
     float hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
     void main(){
       vec2 uv = vUv, c = vUv - 0.5; float r2 = dot(c, c);
@@ -98,8 +100,8 @@ const grade = new ShaderPass({
       vec3 col = vec3(texture2D(tDiffuse, uv - c * ca).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv + c * ca).b);
       // time stopped: drained to a cold grey-blue, the bright parts a little negative
       float l = dot(col, vec3(0.299, 0.587, 0.114));
-      vec3 st = vec3(l) * vec3(0.72, 0.9, 1.18) + vec3(0.01, 0.025, 0.05);
-      col = mix(col, st, uStop * 0.88); col += vec3(0.03, 0.08, 0.13) * uStop * smoothstep(0.08, 0.5, r2);
+      vec3 st = vec3(l) * mix(vec3(0.72, 0.9, 1.18), vec3(1.22, 1.0, 0.5), uYel) + mix(vec3(0.01, 0.025, 0.05), vec3(0.045, 0.03, 0.0), uYel);   // (the boss's own stop: amber instead)
+      col = mix(col, st, uStop * 0.88); col += mix(vec3(0.03, 0.08, 0.13), vec3(0.14, 0.1, 0.01), uYel) * uStop * smoothstep(0.08, 0.5, r2);
       // the tear: red, then black
       col = mix(col, col * vec3(1.4, 0.18, 0.12) + vec3(0.12, 0.0, 0.0) * hash(uv * 300.0 + uTime), clamp(uTear * 1.3, 0.0, 0.85));
       col *= 1.0 - smoothstep(0.65, 1.0, uTear);
@@ -130,14 +132,15 @@ if ('onThunder' in arena) arena.onThunder = (delay, k, close) => setTimeout(() =
 // half a second in the air) so it can be pressed again and again. [the numbers are a guess, to tune]
 const EYE = 1.62, WALK = 4.0, RUN = 9.5, GRAV = 26, JUMP = 6.8, BODY = 0.3;
 const DODGE = { dist: 7.5, dur: 0.35, inv: 0.3, cd: 0.6 };
-const RECALL = { back: 3, cd: 7, dur: 0.45 };   // E: back to where you were 3 s ago (only where you were: not your health), every 7 s (the user's numbers)
-const BLINKP = { range: 20, cd: 3, inv: 0.3 };   // F: a blink to where you look on the floor (at most 20 m), every 3 s (the user's number), a moment untouchable
+const RECALL = { back: 3, cd: 7, dur: 1.2 };   // E: back to where you were 3 s ago (only where you were: not your health), every 7 s (the user's numbers)
+const BLINKP = { range: 20, cd: 3, inv: 0.3, max: 3 };   // right click: a blink to where you look on the floor (at most 20 m); up to 3 held, each coming back 3 s after the last (one at a time), a moment untouchable
 const SPAWN = { x: 0, z: 30, yaw: 0 };
 const P = { pos: new V3(SPAWN.x, 0, SPAWN.z), vel: new V3(), yaw: 0, pitch: 0.05, ground: true, bob: 0 };
 let PLANE = null;   // the plane you are in (null: the deck)
+const PLANE_ROOM = 160;   // how far you may go in a plane (their floors go on for kilometres; the moon's own disc edge is not used)
 function canStand(x, z) {
   const r = Math.hypot(x, z);
-  if (PLANE) { if (r > PLANE._hard - BODY) return false; return PLANE.canStand ? !!PLANE.canStand(x, z) : true; }
+  if (PLANE) { if (r > PLANE._hard - BODY) return false; if (S.plane && S.plane.name === 'moon') return true; return PLANE.canStand ? !!PLANE.canStand(x, z) : true; }
   return r >= ARENA.PILLAR + BODY + 0.9 && (ARENA.BOUNDLESS || r <= ARENA.R - BODY);   // a boundless arena (the mirror floor) has no outer edge
 }
 function slideRound(x, z) {
@@ -158,7 +161,7 @@ function step(dt) {
   const spd = (sprint ? RUN : WALK) * (S.heal >= 0 ? 0.5 : 1) * (PG.ads > 0.5 ? 0.6 : 1), sy = Math.sin(P.yaw), cy = Math.cos(P.yaw);
   const wx = (-sy * fw + cy * st) * spd, wz = (-cy * fw - sy * st) * spd, k = 1 - Math.exp(-(P.ground ? 10 : 2) * dt);
   P.vel.x += (wx - P.vel.x) * k; P.vel.z += (wz - P.vel.z) * k;
-  S.dodgeCD = Math.max(0, S.dodgeCD - dt); S.blinkCD = Math.max(0, (S.blinkCD || 0) - dt); S.blinkFx = Math.max(0, (S.blinkFx || 0) - dt * 3); S.recallCD = Math.max(0, (S.recallCD || 0) - dt);
+  S.dodgeCD = Math.max(0, S.dodgeCD - dt); if ((S.blinkN ?? BLINKP.max) < BLINKP.max) { S.blinkCD = (S.blinkCD || 0) - dt; if (S.blinkCD <= 0) { S.blinkN = (S.blinkN ?? BLINKP.max) + 1; S.blinkCD = S.blinkN < BLINKP.max ? S.blinkCD + BLINKP.cd : 0; } } else S.blinkCD = 0; S.blinkFx = Math.max(0, (S.blinkFx || 0) - dt * 3); S.recallCD = Math.max(0, (S.recallCD || 0) - dt); if (!S.shield) S.shieldCD = Math.max(0, (S.shieldCD || 0) - dt);
   if (S.rw) { rewindTick(dt); return; }
   if (S.dodge >= 0) {   // the dash: fast at first, easing out, along the direction it was started in
     S.dodge += dt; const u = clamp(S.dodge / DODGE.dur, 0, 1), v = DODGE.dist / DODGE.dur * 2 * (1 - u);
@@ -173,9 +176,12 @@ function step(dt) {
   else { P.vel.x = P.vel.z = 0; }
   if (!canStand(P.pos.x, P.pos.z) && PLANE) { const r = Math.hypot(P.pos.x, P.pos.z), m = (PLANE._hard - BODY - 0.05) / Math.max(r, 1e-3); if (m < 1) { P.pos.x *= m; P.pos.z *= m; } }
   S.jumpBuf = Math.max(0, (S.jumpBuf || 0) - dt);   // a press just before landing still counts
-  if ((keys.Space || S.jumpBuf > 0) && P.ground && S.mode === 'fight') { P.vel.y = JUMP; P.ground = false; S.jumpBuf = 0; }
+  if ((keys.Space || S.jumpBuf > 0) && P.ground && S.mode === 'fight') { P.vel.y = JUMP; P.ground = false; S.jumpBuf = 0; S.dj = false; }
+  // a second jump in the air (once until you land): a fresh press of Space while off the floor
+  if (S.djReq && !P.ground && !S.dj && S.mode === 'fight' && S.dead < 0 && !S.rw) { S.dj = true; S.jumpBuf = 0; P.vel.y = Math.max(P.vel.y, JUMP * 0.92); SPK.emit(new V3(P.pos.x, P.pos.y + 0.1, P.pos.z), 10, 2.5); SND.whoosh(null, false); }
+  S.djReq = false;
   if (P.ground) { P.pos.y = 0; P.vel.y = 0; }
-  else { P.vel.y -= GRAV * dt; P.pos.y += P.vel.y * dt; if (P.pos.y <= 0) { if (P.vel.y < -2.5) footstep(1.4); P.pos.y = 0; P.vel.y = 0; P.ground = true; } }
+  else { P.vel.y -= GRAV * dt; P.pos.y += P.vel.y * dt; if (P.pos.y <= 0) { if (P.vel.y < -2.5) footstep(1.4); P.pos.y = 0; P.vel.y = 0; P.ground = true; S.dj = false; } }
   const hs = Math.hypot(P.vel.x, P.vel.z);
   if (P.ground && hs > 0.3) { const b0 = P.bob; P.bob += hs * dt; if (Math.floor(b0 / 0.72) !== Math.floor(P.bob / 0.72)) footstep(hs > 3 ? 1.0 : 0.6); }
   // where you have been (for E): a point every 0.05 s, the last RECALL.back seconds of it
@@ -214,9 +220,76 @@ function makeParticles(n, hot, cold, grav, size) {
 const SPK = makeParticles(900, '2.2, 1.4, 0.6', '0.9, 0.12, 0.03', 9.8, 5);
 const GORE = makeParticles(500, '1.2, 0.08, 0.04', '0.25, 0.01, 0.01', 12, 10);
 const DUST = makeParticles(500, '0.3, 0.32, 0.38', '0.05, 0.05, 0.06', 2.5, 18);
+const BLK = makeParticles(160, '0.7, 1.2, 2.0', '0.06, 0.16, 0.4', -0.8, 3);   // the blink's few cold motes (they rise a little)
 const glowTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 1, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.25, 'rgba(255,255,255,0.45)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
 const glow = (color, size) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); s.scale.setScalar(size); return s; };
 const coreHalo = glow(0xff4020, 2.2); coreHalo.material.opacity = 0; BS.core.add(coreHalo);
+// the core drawn as an angry pixel eye that never stops looking at you (the user's wish; js/cubeboss.js is left as it is:
+// its ball is only hidden, its cages, light and hit sphere stay, and the eye burns as bright as the ball would have)
+const EYE3 = (() => {
+  const N = 32, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'), img = g.createImageData(N, N);
+  const H = (u) => 9.5 * Math.sqrt(Math.max(0, 1 - (u / 14.5) ** 2)), TOP = (u) => Math.min(H(u), 1.5 + 0.62 * Math.abs(u));   // the upper lid comes down in a scowl
+  const inEye = (u, v) => v <= TOP(u) && v >= -H(u);
+  const put = (x, y, h) => { const i = (y * N + x) * 4, n = parseInt(h.slice(1), 16); img.data[i] = n >> 16; img.data[i + 1] = (n >> 8) & 255; img.data[i + 2] = n & 255; img.data[i + 3] = 255; };
+  let seed = 7; const rr = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const u = x - 15.5, v = 15.5 - y, t = TOP(u);
+    if (inEye(u, v)) {
+      const edge = !inEye(u - 1, v) || !inEye(u + 1, v) || !inEye(u, v + 1) || !inEye(u, v - 1);
+      const d = Math.hypot(u, v + 0.5);
+      if (edge) put(x, y, '#1a0303');
+      else if (Math.abs(u) <= 1 && Math.abs(v + 0.5) <= 5.5) put(x, y, '#050000');          // a slit of a pupil
+      else if (u >= 2 && u <= 3 && v >= 1 && v <= 2 && d < 6) put(x, y, '#fff6d0');         // its glint
+      else if (d <= 4.2) put(x, y, '#ffd84a');
+      else if (d <= 6.3) put(x, y, d > 5.5 ? '#c03a08' : '#ff9a18');
+      else put(x, y, rr() < 0.12 + 0.25 * (Math.abs(u) / 14) ? '#b0180c' : (v > t - 1.6 ? '#d84a28' : '#ff7a4a'));   // bloodshot white, shadowed under the lid
+    } else if (Math.abs(u) <= 13.5 && v > t + 1 && v <= t + 4 - Math.abs(u) * 0.08 && v < H(u) + 6) put(x, y, Math.abs(u) > 11 ? '#3a0606' : '#240404');   // the brow, drawn down hard
+  }
+  g.putImageData(img, 0, 0);
+  const mk = (cv) => { const t = new THREE.CanvasTexture(cv); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace; return t; };
+  const tex = mk(c);
+  // dead: the eye is an X
+  const cx = document.createElement('canvas'); cx.width = cx.height = N; const gx = cx.getContext('2d'), ix = gx.createImageData(N, N);
+  const inX = (u, v) => Math.abs(u) <= 11.5 && Math.abs(v) <= 11.5 && (Math.abs(u - v) <= 2.6 || Math.abs(u + v) <= 2.6);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const u = x - 15.5, v = 15.5 - y; if (!inX(u, v)) continue;
+    const edge = !inX(u - 1, v) || !inX(u + 1, v) || !inX(u, v + 1) || !inX(u, v - 1), mid = Math.min(Math.abs(u - v), Math.abs(u + v)) < 1.2;
+    const h = edge ? '#1a0303' : mid ? '#fff2c0' : '#ff9a18', i = (y * N + x) * 4, n = parseInt(h.slice(1), 16); ix.data[i] = n >> 16; ix.data[i + 1] = (n >> 8) & 255; ix.data[i + 2] = n & 255; ix.data[i + 3] = 255; }
+  gx.putImageData(ix, 0, 0); const texX = mk(cx);
+  // mending: a clock (drawn each frame, its hands turning)
+  const cc = document.createElement('canvas'); cc.width = cc.height = N; const texC = mk(cc);
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 2.3), new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide }));
+  face.position.z = 1.0;
+  const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.1, 0.01, 0.005) }));
+  const grp = new THREE.Group(); grp.add(ball); grp.add(face); BS.core.parent.add(grp);
+  BS.core.material.visible = false;
+  return { grp, face, ball, tex, texX, texC, cc, blink: 3, bt: -1 };
+})();
+const _eyeT = new V3();
+function clockDraw(E) {
+  const N = 32, g = E.cc.getContext('2d'), img = g.createImageData(N, N), t = WT;
+  const put = (x, y, h) => { if (x < 0 || y < 0 || x >= N || y >= N) return; const i = (y * N + x) * 4, n = parseInt(h.slice(1), 16); img.data[i] = n >> 16; img.data[i + 1] = (n >> 8) & 255; img.data[i + 2] = n & 255; img.data[i + 3] = 255; };
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const u = x - 15.5, v = 15.5 - y, r = Math.hypot(u, v);
+    if (r <= 13.5) put(x, y, r > 12.2 ? '#1a0303' : r > 10.6 ? '#ffb02a' : '#3a0a06');
+    if (r > 12.2 && r <= 13.5 && Math.abs(u) <= 1 && v > 0) put(x, y, '#ffb02a'); }
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const u = x - 15.5, v = 15.5 - y, r = Math.hypot(u, v); if (r > 8 && r < 10.3) { const a = Math.atan2(u, v), q = Math.round(a / (Math.PI / 6)); if (Math.abs(a - q * Math.PI / 6) * r < 0.7) put(x, y, '#ffe08a'); } }   // the twelve marks
+  const hand = (a, L, col) => { for (let i = 0; i <= L * 3; i++) { const d = i / 3, x = Math.round(15.5 + Math.sin(a) * d - 0.5), y = Math.round(15.5 - Math.cos(a) * d - 0.5); put(x, y, col); } };
+  hand(t * 0.6, 6, '#ffe08a'); hand(t * 6, 9, '#fff6d0');   // (it runs fast: time is its)
+  put(15, 15, '#fff6d0'); put(16, 15, '#fff6d0'); put(15, 16, '#fff6d0'); put(16, 16, '#fff6d0');
+  g.putImageData(img, 0, 0); E.texC.needsUpdate = true;
+}
+function eyeTick(dt) {
+  const E = EYE3; E.grp.visible = BS.core.visible && BS.core.parent.visible !== false;
+  if (!E.grp.visible) return;
+  E.grp.position.copy(BS.core.position); E.grp.scale.copy(BS.core.scale);
+  E.grp.lookAt(_eyeT.set(P.pos.x, P.pos.y + EYE, P.pos.z));   // always on you
+  const cc = BS.core.material.color, b = Math.max(0.08, cc.r * 0.75);   // as bright as the ball would burn
+  E.face.material.color.setRGB(b, b, b); E.ball.material.color.setRGB(cc.r * 0.25, cc.g * 0.25, cc.b * 0.25);
+  const dead = B.state === 'dead', mend = B.state === 'regen'; if (mend) clockDraw(E); const want = dead ? E.texX : mend ? E.texC : E.tex; if (E.face.material.map !== want) E.face.material.map = want;   // dead: an X
+  // now and then a quick blink
+  E.blink -= dt; if (E.blink <= 0) { E.blink = 2.5 + Math.random() * 4; E.bt = 0; }
+  if (E.bt >= 0) { E.bt += dt; if (E.bt > 0.16) E.bt = -1; }
+  E.face.scale.y = dead || mend ? 1 : E.bt >= 0 ? Math.max(0.08, Math.abs(1 - E.bt / 0.08)) : 1;
+}
 
 // marks on the floor (where a slam will land, a rift opening): a ring and a fill that grows as it comes
 const ringGeo = new THREE.RingGeometry(0.9, 1.0, 48); ringGeo.rotateX(-Math.PI / 2);
@@ -256,7 +329,8 @@ const XL = [];
 const xBox = new THREE.BoxGeometry(1, 1, 1);
 const xMat = (r, g, b) => new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
 const sheetTex = (() => { const c = document.createElement('canvas'); c.width = 4; c.height = 64; const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 64); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 4, 64); return new THREE.CanvasTexture(c); })();
-const XH = 0.45;   // how high the beams run (your feet clear them at the top of a jump)
+const XH = 0.35;   // how high the beams run (a jump clears them as soon as your feet are off the floor: see XCLEAR)
+const XCLEAR = 0.18;
 function makeX(kind, c, dur, warn) {
   const g = new THREE.Group(); g.position.set(c.x, XH, c.z); scene.add(g); const arms = [];
   for (let i = 0; i < 2; i++) {
@@ -295,11 +369,12 @@ function xTick(x, dt) {
   _xd.subVectors(to, from); const L = _xd.length(); x.src.position.copy(from).addScaledVector(_xd, 0.5); _xq.setFromUnitVectors(new V3(0, 1, 0), _xd.normalize()); x.src.quaternion.copy(_xq); x.src.scale.set(live ? 0.25 : 0.08, L, live ? 0.25 : 0.08); x.src.material.opacity = k;
   if (x.snd) x.snd.set(x.c, 0.12 * fade, 2.6 + Math.abs(x.w) * 0.4);
   // you: caught by an arm unless your feet are over it
-  if (live && !end && S.dead < 0 && P.pos.y < XH + 0.05) { const dx = P.pos.x - x.c.x, dz = P.pos.z - x.c.z;
+  if (live && !end && S.dead < 0 && P.pos.y < XCLEAR) { const dx = P.pos.x - x.c.x, dz = P.pos.z - x.c.z;
     for (const a of angs) { const cr = Math.abs(dx * -Math.sin(a) - dz * Math.cos(a)); if (cr < 0.12 + BODY) { damage(BAL.hitLaser, new V3(P.pos.x, XH, P.pos.z)); SPK.emit(new V3(P.pos.x, XH, P.pos.z), 10, 3); break; } } }
   if (x.t > x.dur + 0.3) removeX(x);
 }
 function removeX(x) { if (x.gone) return; x.gone = true; scene.remove(x.g); scene.remove(x.src); if (x.snd) { x.snd.stop(); x.snd = null; } }
+const XFREEZE = 3;   // each anchor broken holds the floor lasers still for this long (they still hurt; they turn cold blue)
 function clearX() { for (const x of XL) removeX(x); XL.length = 0; }
 
 /* ================= feathers thrown down ================= */
@@ -335,23 +410,50 @@ css.textContent = `
 #fbBoss .nm small{font-size:12px;letter-spacing:.2em;opacity:.6;margin-left:12px}
 #fbBoss .bar{height:7px;background:rgba(10,4,4,.75);border:1px solid rgba(255,220,210,.22);position:relative;overflow:hidden}
 #fbBoss .lag{position:absolute;inset:0;background:#e8c8a8;transform-origin:left}
-#fbBoss .fill{position:absolute;inset:0;background:linear-gradient(#a8241c,#5a0c08);transform-origin:left}
-#fbBoss .mark{position:absolute;top:-3px;bottom:-3px;width:1px;background:rgba(255,230,220,.5)}
+#fbBoss .fill{position:absolute;inset:0;background:linear-gradient(#a8241c,#5a0c08);transform-origin:left;transition:background .25s}
+#fbBoss.lock .fill{background:linear-gradient(#ffe08a,#b88a1c);box-shadow:0 0 8px rgba(255,210,110,.5)}
+#fbBoss .mark{position:absolute;top:-3px;bottom:-3px;width:3px;margin-left:-1px;background:#0a0404;box-shadow:0 0 0 1px rgba(255,230,220,.35)}
 #fbSlots{right:28px;bottom:24px;display:flex;gap:8px;align-items:flex-end}
-#fbSlots .s{position:relative;width:52px;height:52px;display:flex;align-items:center;justify-content:center;border:1px solid rgba(255,230,220,.12);background:rgba(10,8,10,.35);opacity:.5;transition:opacity .15s,border-color .15s;color:#e8dcd8}
-#fbSlots .s.on{opacity:1;border-color:rgba(255,230,220,.6)}
+#fbSlots .s{position:relative;width:52px;height:52px;display:flex;align-items:center;justify-content:center;border:1px solid rgba(255,230,220,.12);background:rgba(10,8,10,.35);transition:border-color .15s;color:#e8dcd8}
+#fbSlots .gun:not(.on) svg,#fbSlots .ts:not(.on):not(.act) svg{opacity:.45}
+#fbSlots .s.on{border-color:rgba(255,230,220,.6)}
 #fbSlots svg{display:block;overflow:visible}
 #fbSlots .ts{color:#9fe0ff}
 #fbSlots .ts.cool{color:#c08a80}
 #fbSlots .ts.act{color:#d8f4ff;border-color:rgba(160,220,255,.8);opacity:1;box-shadow:0 0 12px rgba(120,200,255,.35)}
 #fbSlots .ts .prog{transition:stroke .2s}
+#fbSlots .gd{color:#e8dcd8}
+#fbSlots .gd.on{color:#fff;border-color:rgba(255,255,255,.85);box-shadow:0 0 12px rgba(255,255,255,.3)}
+#fbSlots .gd.on{color:#bfe6ff;border-color:rgba(150,210,255,.9);box-shadow:0 0 14px rgba(120,190,255,.45)}
+#fbSlots .gd.cool svg{opacity:.4}
+#fbShieldRim{inset:0;opacity:0;pointer-events:none;background:radial-gradient(ellipse 75% 70% at 50% 50%,rgba(0,0,0,0) 62%,rgba(90,160,255,.14) 80%,rgba(140,200,255,.38) 100%)}
+#fbLit{left:0;right:0;top:20vh;text-align:center;font-size:18px;letter-spacing:.2em;color:#cfe4ff;text-shadow:0 0 10px rgba(120,170,255,.8);opacity:0;transition:opacity .2s}
+#fbLit small{display:block;font-size:11px;letter-spacing:.14em;opacity:.7;margin-top:4px}
+#fbSlots .key{position:absolute;left:3px;top:2px;font:600 10px/1 'Segoe UI',system-ui,sans-serif;color:#e8dcd8;opacity:.75;letter-spacing:0}
+#fbSlots .cdn{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:600 17px/1 'Segoe UI',system-ui,sans-serif;color:#fff;text-shadow:0 0 4px #000,0 0 2px #000;pointer-events:none}
+#fbSlots .ts.cool svg{opacity:.3}
 #fbSlots .bl .bar{position:absolute;left:4px;right:4px;bottom:4px;height:2px;background:#e8dcd8;transform-origin:left}
 #fbSlots .bl{opacity:.95}
-#fbSlots .bl.cool{opacity:.3}
+#fbSlots .bl .pips{position:absolute;left:0;right:0;bottom:10px;display:flex;justify-content:center;gap:4px}
+#fbSlots .bl .pip{width:4px;height:4px;border:1px solid #e8dcd8;transform:rotate(45deg);opacity:.7}
+#fbSlots .bl .pip.on{background:#e8dcd8;opacity:1}
+#fbWhite{inset:0;opacity:0;background:#fff;pointer-events:none}
+#fbSlots .bl.cool svg{opacity:.3}
 #fbSlots .rw{opacity:.95;color:#f0d9a8}
 #fbSlots .rw .bar{position:absolute;left:4px;right:4px;bottom:4px;height:2px;background:#f0d9a8;transform-origin:left}
-#fbSlots .rw.cool{opacity:.3}
+#fbSlots .rw.cool svg{opacity:.3}
 #fbFlash.rw{background:radial-gradient(ellipse at center,rgba(255,220,150,0) 25%,rgba(255,215,140,.4) 100%)}
+#fbVHS{inset:0;opacity:0;transition:opacity .12s;z-index:8;font-family:'VCR OSD Mono','Courier New',ui-monospace,monospace;color:#f4f4f4;text-shadow:2px 0 rgba(255,40,60,.75),-2px 0 rgba(40,200,255,.75)}
+#fbVHS.on{opacity:1}
+#fbVHS .scan{position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(0,0,0,.28) 0 2px,rgba(255,255,255,.03) 2px 4px);mix-blend-mode:multiply}
+#fbVHS .trk{position:absolute;left:0;right:0;height:9vh;top:-10vh;background:linear-gradient(transparent,rgba(255,255,255,.16) 40%,rgba(255,255,255,.08) 60%,transparent);filter:blur(1px)}
+#fbVHS.on .trk{animation:fbTrk .55s linear infinite}
+@keyframes fbTrk{from{top:105vh}to{top:-10vh}}
+#fbVHS .lbl{position:absolute;left:5vw;top:7vh;font-size:clamp(24px,3vw,44px);letter-spacing:.12em}
+#fbVHS.on .tri{animation:fbBlink .3s steps(1) infinite}
+@keyframes fbBlink{50%{opacity:0}}
+#fbVHS .tc{position:absolute;right:5vw;top:7vh;font-size:clamp(16px,1.6vw,24px);letter-spacing:.08em}
+#fbVHS .play{display:none}
 #fbFlash{inset:0;opacity:0;background:radial-gradient(ellipse at center,rgba(200,230,255,0) 30%,rgba(200,230,255,.35) 100%)}
 #fbXH{left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:rgba(255,235,230,.6);box-shadow:0 0 3px rgba(0,0,0,.8)}
 #fbHM{left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;opacity:0;transition:opacity .12s}
@@ -368,26 +470,36 @@ css.textContent = `
 document.head.appendChild(css);
 const el = (id, html) => { const d = document.createElement('div'); d.id = id; d.className = 'fb-hud'; d.innerHTML = html || ''; document.body.appendChild(d); return d; };
 const HUD = {
-  boss: el('fbBoss', '<div class="nm">THE KERNEL</div><div class="bar"><div class="lag"></div><div class="fill"></div><div class="mark" style="left:50%"></div></div>'),
-  slots: el('fbSlots', '<div class="s gun"><svg width="16" height="34" viewBox="0 0 16 34"><path d="M8 1C11.5 4 12.5 8 12.5 12H3.5C3.5 8 4.5 4 8 1Z" fill="currentColor" opacity=".95"/><rect x="3" y="13" width="10" height="16" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="2" y="29.5" width="12" height="3" rx=".6" fill="currentColor"/></svg></div><div class="s ts"><svg width="38" height="42" viewBox="0 0 38 42"><circle cx="19" cy="3.2" r="2.4" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="17.2" y="5.4" width="3.6" height="3.4" rx=".6" fill="currentColor"/><circle cx="19" cy="24" r="14.5" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="2.2"/><circle class="prog" cx="19" cy="24" r="14.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" pathLength="100" stroke-dasharray="100 100" transform="rotate(-90 19 24)"/><g stroke="currentColor" stroke-width="1.2" opacity=".7"><line x1="19" y1="12.5" x2="19" y2="14.6"/><line x1="30.5" y1="24" x2="28.4" y2="24"/><line x1="19" y1="35.5" x2="19" y2="33.4"/><line x1="7.5" y1="24" x2="9.6" y2="24"/></g><line class="hand" x1="19" y1="24" x2="19" y2="15.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><line x1="19" y1="24" x2="24" y2="26.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="19" cy="24" r="1.4" fill="currentColor"/></svg></div><div class="s rw"><svg width="34" height="34" viewBox="0 0 34 34"><path d="M9.5 10.5A10 10 0 1 1 7 17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M4.5 9.5l5.6 1.4-1.4 5.6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M17 11.5V17l3.6 2.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><i class="bar"></i></div><div class="s bl"><svg width="38" height="34" viewBox="0 0 38 34"><path d="M5 9l8 8-8 8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" opacity=".4"/><path d="M14 9l8 8-8 8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" opacity=".7"/><path d="M23 9l8 8-8 8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" opacity="1"/></svg><i class="bar"></i></div>'),   // icons only: a cartridge (it never runs dry), a pocket watch (its ring the time left or the recharge), three arrows for the blink (F) and a turning-back clock for the recall (E), their bars the recharge
+  boss: el('fbBoss', '<div class="nm">THE KERNEL<small class="ph">PHASE I</small></div><div class="bar"><div class="lag"></div><div class="fill"></div><div class="mark" style="left:33.333%"></div><div class="mark" style="left:66.667%"></div></div>'),
+  slots: el('fbSlots', '<div class="s gun"><b class="key">1</b><b class="cdn"></b><svg width="16" height="34" viewBox="0 0 16 34"><path d="M8 1C11.5 4 12.5 8 12.5 12H3.5C3.5 8 4.5 4 8 1Z" fill="currentColor" opacity=".95"/><rect x="3" y="13" width="10" height="16" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="2" y="29.5" width="12" height="3" rx=".6" fill="currentColor"/></svg></div><div class="s ts"><b class="key">R</b><b class="cdn"></b><svg width="38" height="42" viewBox="0 0 38 42"><circle cx="19" cy="3.2" r="2.4" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="17.2" y="5.4" width="3.6" height="3.4" rx=".6" fill="currentColor"/><circle cx="19" cy="24" r="14.5" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="2.2"/><circle class="prog" cx="19" cy="24" r="14.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" pathLength="100" stroke-dasharray="100 100" transform="rotate(-90 19 24)"/><g stroke="currentColor" stroke-width="1.2" opacity=".7"><line x1="19" y1="12.5" x2="19" y2="14.6"/><line x1="30.5" y1="24" x2="28.4" y2="24"/><line x1="19" y1="35.5" x2="19" y2="33.4"/><line x1="7.5" y1="24" x2="9.6" y2="24"/></g><line class="hand" x1="19" y1="24" x2="19" y2="15.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><line x1="19" y1="24" x2="24" y2="26.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="19" cy="24" r="1.4" fill="currentColor"/></svg></div><div class="s gd"><b class="key">Q</b><b class="cdn"></b><svg width="30" height="34" viewBox="0 0 30 34"><path d="M15 2.5L26 6.5V15.5C26 23 21 28.5 15 31.5C9 28.5 4 23 4 15.5V6.5Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><path d="M15 8V25" stroke="currentColor" stroke-width="1.6" opacity=".6"/></svg></div><div class="s rw"><b class="key">E</b><b class="cdn"></b><svg width="34" height="34" viewBox="0 0 34 34"><path d="M8.2 11.5A11 11 0 1 1 6 18.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M8.8 4.8v7.2h7.2" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 12.5l8 5-8 5z" fill="currentColor"/></svg><i class="bar"></i></div><div class="s bl"><b class="key">RMB</b><b class="cdn"></b><svg width="38" height="34" viewBox="0 0 38 34"><path d="M5 9l8 8-8 8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" opacity=".4"/><path d="M14 9l8 8-8 8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" opacity=".7"/><path d="M23 9l8 8-8 8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" opacity="1"/></svg><i class="bar"></i></div>'),   // icons only: a cartridge (it never runs dry), a pocket watch (its ring the time left or the recharge), three arrows for the blink (right click) and a player's replay sign for the recall (E), their bars the recharge
   flash: el('fbFlash', ''),
+  lit: el('fbLit', ''),
+  vhs: el('fbVHS', '<div class="scan"></div><div class="trk"></div><div class="lbl"><span class="tri">&#9664;&#9664;</span> REWIND</div><div class="tc">TAPE -00:00:03.00</div><div class="play">PLAY</div>'),
   xh: el('fbXH'), hm: el('fbHM'), msg: el('fbMsg'), sub: el('fbSub'), anch: el('fbAnch'),
-  title: el('fbTitle', '<h1>THE KERNEL</h1><p style="margin-top:28px">CLICK TO BEGIN</p><p style="font-size:12px;opacity:.5">WASD move · Shift sprint · Right click aim · Space jump · Hold left click fire · 2 time stop · F blink · E recall · Q heal</p>'),
+  title: el('fbTitle', '<h1>THE KERNEL</h1><p style="margin-top:28px">CLICK TO BEGIN</p><p style="font-size:12px;opacity:.5">WASD move · Shift sprint · Space jump · Hold left click fire · R time stop · Right click blink · E recall · Q shield · F view</p>'),
 };
 const Q = (e, s) => e.querySelector(s);
 function showMsg(main, small, dur) { HUD.msg.innerHTML = main + (small ? '<small>' + small + '</small>' : ''); HUD.msg.style.opacity = '1'; S.msgT = dur || 3.5; }
 function showSub(txt, dur) { HUD.sub.textContent = txt; HUD.sub.style.opacity = txt ? '1' : '0'; S.subT = dur || 3; }
 let hmT = 0; function hitmark(core) { HUD.hm.style.opacity = '1'; HUD.hm.style.filter = core ? 'drop-shadow(0 0 4px #ff8040) sepia(1) saturate(6) hue-rotate(-20deg)' : ''; hmT = 0.12; SND.hitmark(core); }
-const PHP = createHPBar({ heals: true });   // your health: the shared bar, lower left (js/hpbar.js)
+HUD.vhsTc = Q(HUD.vhs, '.tc');
+Q(HUD.slots, '.bl').insertAdjacentHTML('beforeend', '<span class="pips"><i class="pip on"></i><i class="pip on"></i><i class="pip on"></i></span>');
+HUD.white = el('fbWhite');
+const PHP = createHPBar({ heals: false });   // your health: the shared bar, lower left (js/hpbar.js)
 function hudTick(dt) {
   S.hpShown = S.hpShown > S.hp ? Math.max(S.hp, S.hpShown - dt * 30) : S.hp;
-  PHP.update(dt, S.hp, BAL.playerHP); PHP.setHeals(S.heals, BAL.heals);
+  PHP.update(dt, S.hp, BAL.playerHP);
   B.hpShown = B.hpShown > B.hp ? Math.max(B.hp, B.hpShown - dt * 260) : B.hp;
-  Q(HUD.boss, '.fill').style.transform = `scaleX(${B.hp / BAL.bossHP})`; Q(HUD.boss, '.lag').style.transform = `scaleX(${B.hpShown / BAL.bossHP})`;
+  Q(HUD.boss, '.fill').style.transform = `scaleX(${B.hp / BAL.bossHP})`; { const lock = B.state === 'transition' || B.hidden || !!PLANE || (B.planes < PLANE_ORDER.length && B.hp <= BAL.bossHP * (PLANE_AT(B.planes) - 0.03) + 0.5); HUD.boss.classList.toggle('lock', lock); }
+  { const ph = Q(HUD.boss, '.ph'), t = 'PHASE ' + ['I', 'II', 'III'][B.phase - 1]; if (ph.textContent !== t) ph.textContent = t; } Q(HUD.boss, '.lag').style.transform = `scaleX(${B.hpShown / BAL.bossHP})`;
   const gs = Q(HUD.slots, '.gun'), ts = Q(HUD.slots, '.ts'); gs.classList.toggle('on', S.slot === 0); ts.classList.toggle('on', S.slot === 1);
   { const act = S.ts > 0, cool = !act && S.tsCD > 0, k = act ? S.ts / BAL.tsDur : cool ? 1 - S.tsCD / BAL.tsCD : 1;
     ts.classList.toggle('act', act); ts.classList.toggle('cool', cool);
-    { const bl = Q(HUD.slots, '.bl'), kb = 1 - (S.blinkCD || 0) / BLINKP.cd; bl.classList.toggle('cool', kb < 1); Q(bl, '.bar').style.transform = `scaleX(${kb.toFixed(3)})`; }
+    { const gd = Q(HUD.slots, '.gd'); gd.classList.toggle('on', !!S.shield); gd.classList.toggle('cool', !S.shield && (S.shieldCD || 0) > 0); }
+    { const bl = Q(HUD.slots, '.bl'), n = S.blinkN ?? BLINKP.max, kb = n >= BLINKP.max ? 1 : 1 - (S.blinkCD || 0) / BLINKP.cd; bl.classList.toggle('cool', n <= 0); bl.querySelectorAll('.pip').forEach((e, i) => e.classList.toggle('on', i < n)); Q(bl, '.bar').style.transform = `scaleX(${kb.toFixed(3)})`; }
+    // the seconds left on each one that is recharging (and on the watch while your stop runs)
+    { const cdn = (el2, v) => { const t = v > 0 ? (v < 1 ? v.toFixed(1) : String(Math.ceil(v))) : ''; const c = Q(el2, '.cdn'); if (c.textContent !== t) c.textContent = t; };
+      cdn(ts, act ? S.ts : cool ? S.tsCD : 0); cdn(Q(HUD.slots, '.bl'), (S.blinkN ?? BLINKP.max) <= 0 ? S.blinkCD || 0 : 0); cdn(Q(HUD.slots, '.rw'), S.recallCD || 0); cdn(Q(HUD.slots, '.gd'), S.shield ? 0 : S.shieldCD || 0); }
     { const rw = Q(HUD.slots, '.rw'), kr = 1 - (S.recallCD || 0) / RECALL.cd; rw.classList.toggle('cool', kr < 1); Q(rw, '.bar').style.transform = `scaleX(${kr.toFixed(3)})`; }
     Q(ts, '.prog').setAttribute('stroke-dasharray', `${(k * 100).toFixed(1)} 100`);
     Q(ts, '.hand').setAttribute('transform', `rotate(${act ? ((1 - k) * 360).toFixed(1) : (performance.now() / 1000 * 6 % 360).toFixed(1)} 19 24)`); }
@@ -405,7 +517,7 @@ VM.scene.add(VM.cam); VM.cam.add(VM.rig);
 const VL = { hemi: new THREE.HemisphereLight(0x5a6c90, 0x1a0806, 0.6), key: new THREE.DirectionalLight(0xff4a30, 1.2), sky: new THREE.DirectionalLight(0xa8c0ff, 0.5), muz: new THREE.PointLight(0xffb070, 0, 1.6, 2), dev: new THREE.PointLight(0x80d8ff, 0, 0.8, 2) };
 for (const k in VL) VM.scene.add(VL[k]); VL.muz.position.set(0.08, -0.05, -0.42); VM.cam.add(VL.muz); VL.dev.position.set(0.09, -0.04, -0.2); VM.cam.add(VL.dev);
 VM.scene.environment = env; VM.scene.environmentIntensity = 0.35;
-{ const vmPass = new RenderPass(VM.scene, VM.cam); vmPass.clear = false; vmPass.clearDepth = true; composer.insertPass(vmPass, 1);
+{ const vmPass = new RenderPass(VM.scene, VM.cam); vmPass.clear = false; vmPass.clearDepth = true; composer.insertPass(vmPass, 1); VM.pass = vmPass;
   // a guard before the bloom: any NaN pixel (a degenerate normal somewhere) would be smeared by it into a black square
   composer.insertPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main(){ vec4 c = texture2D(tDiffuse, vUv); if (!(c.r >= 0.0 && c.r < 6e4) || !(c.g >= 0.0 && c.g < 6e4) || !(c.b >= 0.0 && c.b < 6e4)) c = vec4(0.0, 0.0, 0.0, 1.0); gl_FragColor = c; }' }), 2); }
@@ -533,7 +645,7 @@ function tentTick(te, dt) {
     case 'sweep': {
       const k = ease(te.t / te.dur), a = te.a0 + te.dir * te.arc * k; te.tipP.set(Math.cos(a) * SWR, 0.3, Math.sin(a) * SWR); te.low = 1; te.glow.visible = true;
       if (Math.random() < dt * 40) DUST.emit(te.tipP, 2, 2);
-      if (!te.hitDone && S.dead < 0 && P.pos.y < 0.5) { const pa = Math.atan2(P.pos.z, P.pos.x), pr = Math.hypot(P.pos.x, P.pos.z), da = Math.abs(wrapPi(pa - a)) * pr; if (pr > ARENA.PILLAR && pr < SWR + 2 && da < 1.3) { te.hitDone = true; damage(BAL.hitSweep, te.tipP); } }
+      if (!te.hitDone && S.dead < 0 && P.pos.y < XCLEAR) { const pa = Math.atan2(P.pos.z, P.pos.x), pr = Math.hypot(P.pos.x, P.pos.z), da = Math.abs(wrapPi(pa - a)) * pr; if (pr > ARENA.PILLAR && pr < SWR + 2 && da < 1.3) { te.hitDone = true; damage(BAL.hitSweep, te.tipP); } }
       if (te.t >= te.dur) { te.mode = 'recover'; te.t = 0; te.glow.visible = false; }
       break;
     }
@@ -572,12 +684,12 @@ function sweep(n) {
 // when that is done it steps back to its place the same way. Hidden, it cannot be hit. (The body itself, js/cubeboss.js, is
 // untouched: this only moves it, hides its pieces and stretches the whole.) Its light stays on at nothing while it is hidden:
 // taking a light out would rebuild every shader in view.
-const BLINK = { out: 0.7, gone: 0.9, warn: 0.45, inn: 0.4, dist: 13 };
+const BLINK = { out: 0.8, gone: 0.9, warn: 0.5, inn: 0.65, dist: 13 };
 const ghostG = new THREE.EdgesGeometry(new THREE.BoxGeometry(9, 9, 9));
 function makeGhost() { const g = new THREE.Group(); for (const k of [1, 0.62]) { const l = new THREE.LineSegments(ghostG, new THREE.LineBasicMaterial({ color: new THREE.Color(2.0, 0.12, 0.06), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })); l.scale.setScalar(k); g.add(l); } g.visible = false; scene.add(g); return g; }
 const GHOSTS = [makeGhost(), makeGhost()];
-function ghostAt(g, pos, yaw) { g.position.copy(pos).setY(BS.CUBE.HY); g.rotation.set(0.42, yaw, 0.3); g.visible = true; }
-function ghostSet(g, k, sc) { for (const l of g.children) l.material.opacity = k; g.scale.setScalar(sc); if (k <= 0.001) g.visible = false; }
+function ghostAt(g, pos, yaw) { g.position.copy(pos).setY(BS.CUBE.HY * K); g.rotation.set(0.42, yaw, 0.3); g.visible = true; }
+function ghostSet(g, k, sc) { for (const l of g.children) l.material.opacity = k; g.scale.setScalar(sc * K); if (k <= 0.001) g.visible = false; }
 function phantomHide(v) { B.hidden = v; BS.setVisible(!v); BS.core.visible = !v && B.state !== 'dead'; for (const te of WINGS) te.g.visible = !v; }
 function blinkSpot() {
   const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw), to = new V3(P.pos.x - fx * BLINK.dist, 0, P.pos.z - fz * BLINK.dist);
@@ -590,32 +702,57 @@ function startBlink() {
   B.blink = { t: 0, leg: 'go', from: BOSS.position.clone(), to: null, warned: false, shown: false, struck: false, homeAt: 0 };
   SND.roar(coreW(), false); ghostAt(GHOSTS[0], BOSS.position, B.yaw);
 }
+// Light columns: where it goes from and where it comes out, a red shaft from the sky that swells and thins away.
+const COL = (() => {
+  const g = new THREE.CylinderGeometry(1, 1, 1, 14, 1, true); g.translate(0, 0.5, 0);
+  const pool = []; for (let i = 0; i < 14; i++) { const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 0.12, 0.06), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })); m.frustumCulled = false; m.visible = false; scene.add(m); pool.push({ m, live: false }); }
+  return { pool };
+})();
+function colStart(pos, o) { const c = COL.pool.find((x) => !x.live) || COL.pool[0]; Object.assign(c, { live: true, t: 0, x: pos.x, z: pos.z, y0: Math.min(0, pos.y - 40), w: o.w || 2, grow: o.grow || 0.2, hold: o.hold || 0, fade: o.fade || 0.4 }); c.m.visible = true; return c; }
+function colTick(dt) {
+  for (const c of COL.pool) { if (!c.live) continue; c.t += dt; const e = c.t < c.grow ? ease(c.t / c.grow) : c.t < c.grow + c.hold ? 1 : 1 - ease((c.t - c.grow - c.hold) / c.fade);
+    if (c.t > c.grow + c.hold + c.fade) { c.live = false; c.m.visible = false; continue; }
+    const w = c.w * K * (c.t < c.grow ? 0.15 + 0.85 * e : e * e); c.m.position.set(c.x, c.y0, c.z); c.m.scale.set(w, 260, w); c.m.material.opacity = 0.2 * Math.min(1, e * 1.4); }
+}
+function colClear() { for (const c of COL.pool) { c.live = false; c.m.visible = false; } }
+const elasticOut = (x) => { x = clamp(x, 0, 1); return x === 0 ? 0 : x === 1 ? 1 : Math.pow(2, -10 * x) * Math.sin((x * 10 - 0.75) * (TAU / 3)) + 1; };
+const rootCenter = () => BS.ROOT.getWorldPosition(new V3());
+// going: drawn up and thin, motes streaming off it upward, flickering only at the very end
+function goOut(k, dt) {
+  const e = ease(k); BOSS.scale.set(1 - 0.78 * e, 1 + 1.5 * e, 1 - 0.78 * e).multiplyScalar(K);
+  phantomHide(k > 0.62 && Math.sin(WT * 95) > 1 - (k - 0.62) * 5.2);
+  if (Math.random() < dt * (20 + 60 * k)) { const c = rootCenter(); SPK.emit(c.add(new V3(rnd(-7, 7), rnd(-8, 8), rnd(-7, 7)).multiplyScalar(K * (1 - 0.6 * e))), 1, 2.5); }
+}
+// arriving: a thin column of it that swells out to its shape, overshooting a little and settling
+const arriveScale = (ki, out) => out.set(0.22 + 0.78 * elasticOut(ki), 2.4 - 1.4 * (1 - Math.pow(1 - clamp(ki, 0, 1), 3)), 0.22 + 0.78 * elasticOut(ki)).multiplyScalar(K);
 function blinkTick(dt) {
   const b = B.blink; b.t += dt; const t = b.t, O = BLINK.out, G = BLINK.gone, W = BLINK.warn, I = BLINK.inn;
-  if (t < O) {   // going: flicker and stretch up into nothing
-    const k = t / O; BOSS.scale.set(1 - 0.55 * k, 1 + 1.1 * k, 1 - 0.55 * k); phantomHide(Math.random() < k * 0.85);
-    ghostSet(GHOSTS[0], 0.9 * k, 1 + 0.2 * k);
+  if (t < O) {   // going
+    const k = t / O; goOut(k, dt); ghostSet(GHOSTS[0], 0.9 * ease(k), 1 + 0.2 * k);
+    if (!b.colOut && k > 0.45) { b.colOut = true; colStart(BOSS.position, { w: 2.4, grow: 0.3, hold: 0.12, fade: 0.45 }); }
     return;
   }
   if (t < O + G) {   // gone
-    phantomHide(true); BOSS.scale.set(0.45, 2.1, 0.45);
-    const kg = (t - O) / G; ghostSet(GHOSTS[0], 0.9 * (1 - kg), 1.2 + 0.6 * kg);
-    if (!b.warned && t >= O + G - W) {   // the warning, behind you
+    if (!b.gone) { b.gone = true; const c = rootCenter(); SPK.emit(c, 40, 7); SND.whoosh(c, true); if (!b.colOut) { b.colOut = true; colStart(BOSS.position, { w: 2.4, grow: 0.05, hold: 0.1, fade: 0.45 }); } }
+    phantomHide(true); BOSS.scale.set(0.22, 2.4, 0.22).multiplyScalar(K);
+    const kg = (t - O) / G; ghostSet(GHOSTS[0], 0.9 * (1 - ease(kg)), 1.2 + 0.6 * kg);
+    if (!b.warned && t >= O + G - W) {   // the warning, behind you: its outline and a thin shaft of light where it will be
       b.warned = true; b.to = b.leg === 'go' ? blinkSpot() : b.from.clone();
-      const y = Math.atan2(P.pos.x - b.to.x, P.pos.z - b.to.z); ghostAt(GHOSTS[1], b.to, y);
+      const y = Math.atan2(P.pos.x - b.to.x, P.pos.z - b.to.z); ghostAt(GHOSTS[1], b.to, y); b.colIn = colStart(b.to, { w: 0.8, grow: W, hold: 0.05, fade: 0.5 });
       SND.whoosh(b.to.clone().setY(BS.CUBE.HY), true); if (b.leg === 'go') SND.whoosh(b.to.clone().setY(2), false);
     }
-    if (b.warned) { const kw = clamp((t - (O + G - W)) / W, 0, 1); ghostSet(GHOSTS[1], 0.95 * kw, 1.8 - 0.8 * kw); }
+    if (b.warned) { const kw = clamp((t - (O + G - W)) / W, 0, 1); ghostSet(GHOSTS[1], 0.95 * ease(kw), 1.8 - 0.8 * ease(kw)); }
     return;
   }
   if (!b.shown) {   // there
     b.shown = true; BOSS.position.copy(b.to); B.yaw = Math.atan2(P.pos.x - b.to.x, P.pos.z - b.to.z); BOSS.rotation.y = B.yaw;
     for (const te of WINGS) if (te.mode === 'idle') idleTip(te, te.tipP);
     ghostSet(GHOSTS[0], 0, 1); phantomHide(false);
+    colStart(b.to, { w: 3.2, grow: 0.06, hold: 0.05, fade: 0.5 }); DUST.emit(b.to.clone().setY(0.3), 50, 10);
     if (b.leg === 'go') { SND.roar(coreW(), false); S.shake = Math.max(S.shake, 0.5); SPK.emit(coreW(), 50, 9); }
   }
-  const ki = clamp((t - O - G) / I, 0, 1); BOSS.scale.set(0.45 + 0.55 * ki, 2.1 - 1.1 * ki, 0.45 + 0.55 * ki); ghostSet(GHOSTS[1], 0.95 * (1 - ki), 1);
-  if (b.leg === 'home') { if (ki >= 1) { BOSS.scale.set(1, 1, 1); B.blink = null; B.attackDur = B.t; } return; }
+  const ki = clamp((t - O - G) / I, 0, 1); arriveScale(ki, BOSS.scale); ghostSet(GHOSTS[1], 0.95 * (1 - ease(ki * 1.6)), 1 + 0.15 * ki);
+  if (b.leg === 'home') { if (ki >= 1) { BOSS.scale.setScalar(K); B.blink = null; B.attackDur = B.t; } return; }
   if (!b.struck && t >= O + G + I + 0.15) { b.struck = true; b.homeAt = t + slam(B.phase > 1 ? 2 : 1, 0.55) + 0.2; }
   if (b.struck && t >= b.homeAt) {   // and back to its place, the same way
     B.blink = { t: 0, leg: 'home', from: new V3(0, 0, 0), to: null, warned: false, shown: false, struck: false, homeAt: 0 };
@@ -624,9 +761,195 @@ function blinkTick(dt) {
 }
 // back in its place at once (when something bigger happens: its own time stop, a plane, its death, a restart)
 function blinkCancel() {
-  for (const g of GHOSTS) ghostSet(g, 0, 1);
-  if (B.hidden || B.blink || BOSS.position.lengthSq() > 1e-6) { phantomHide(false); BOSS.position.set(0, 0, 0); BOSS.scale.set(1, 1, 1); B.blink = null; for (const te of WINGS) if (te.mode === 'idle') idleTip(te, te.tipP); }
+  for (const g of GHOSTS) ghostSet(g, 0, 1); colClear();
+  if (B.giant) { if (B.giant.strip) scene.remove(B.giant.strip); B.giant = null; BOSS.quaternion.identity(); BOSS.rotation.y = B.yaw; BOSS.scale.setScalar(K); for (const te of WINGS) te.g.visible = !B.hidden; }
+  if (B.clone) { for (const f of CLONE.sets) cloneShow(f, false); B.clone = null; CLHL.visible = false; for (const te of WINGS) te.g.visible = !B.hidden; }
+  if (B.hidden || B.blink || BOSS.position.lengthSq() > 1e-6 || Math.abs(BOSS.scale.x - K) > 1e-4) { phantomHide(false); BOSS.position.set(0, 0, 0); BOSS.scale.setScalar(K); B.blink = null; for (const te of WINGS) if (te.mode === 'idle') idleTip(te, te.tipP); }
 }
+
+/* ---- the giant: it grows to three times its size, shut, settles flat on the floor and rolls at you face by face: each time it turns
+   on the floor to face you, shows the square where it will land (red), then tips over its edge and comes down flat with a crash (3 tips
+   in the first phase, 4 after). Under it when it lands: hurt (get out of the square, or take it on your shield). Then it shrinks where
+   it stopped and steps back to its place. (Only the whole is moved, turned and scaled: the cube's own slow tilt is undone here so it
+   can lie flat; js/cubeboss.js is left as it is.) ---- */
+const GIANT = { grow: 1.8, scale: 3, turn: 0.4, warn: 0.75, tip: 0.6, settle: 0.2, shrink: 1.3, cd: 26, cd3: 9 };   // cd3: in the third phase it does it often (the user's call)
+const GHALF = 1.5 * (BS.CUBE.S + BS.CUBE.SEAM);   // half the shut cube's width, at scale 1
+const stripMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 0.08, 0.04), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+const stripGeo = (() => { const g = new THREE.PlaneGeometry(1, 1); g.rotateX(-Math.PI / 2); return g; })();
+const _gq = new THREE.Quaternion(), _gq2 = new THREE.Quaternion(), _gq3 = new THREE.Quaternion(), _gv = new V3(), _gv2 = new V3(), _gup = new V3(0, 1, 0), _ge = new THREE.Euler();
+// the cube's own turn, as js/cubeboss.js sets it each frame (so it can be undone)
+const rootQ = (out) => out.setFromEuler(_ge.set(0.42 + Math.sin(WT * 0.23) * 0.07, WT * (B.phase > 1 ? 0.2 : 0.11), 0.30 + Math.sin(WT * 0.19 + 1) * 0.06, 'YXZ'));
+const giantA = (g) => GHALF * K * g;   // half its width now
+function startGiant() {
+  B.giantCD = B.phase === 3 ? GIANT.cd3 : GIANT.cd; B.flare = 1.5;
+  B.giant = { t: 0, leg: 'grow', g: 1, c: new V3(BOSS.position.x, 0, BOSS.position.z), Q: new THREE.Quaternion().setFromAxisAngle(_gup, B.yaw), tips: B.phase > 1 ? 4 : 3, strip: null, dir: new V3(), axis: new V3(), d0: 0, q0: new THREE.Quaternion(), qs: null };
+  for (const te of WINGS) te.g.visible = false;
+  SND.roar(coreW(), true); S.shake = Math.max(S.shake, 1.2);
+}
+function giantNextTip() {   // face you: turn on the floor so a face looks at you
+  const G = B.giant, to = predictPlayer(0.6); G.dir.set(to.x - G.c.x, 0, to.z - G.c.z); if (G.dir.lengthSq() < 1e-4) G.dir.set(0, 0, 1); G.dir.normalize();
+  const want = Math.atan2(G.dir.x, G.dir.z); let best = 9;
+  for (const e of [new V3(1, 0, 0), new V3(0, 1, 0), new V3(0, 0, 1)]) { const n = e.applyQuaternion(G.Q); if (Math.abs(n.y) > 0.5) continue; let dl = wrapPi(want - Math.atan2(n.x, n.z)); dl = dl - Math.round(dl / (Math.PI / 2)) * (Math.PI / 2); if (Math.abs(dl) < Math.abs(best)) best = dl; }
+  G.turnBy = best === 9 ? 0 : best; G.q0.copy(G.Q); G.leg = 'turn'; G.t = 0; SND.whoosh(G.c.clone().setY(2), true);
+}
+function giantShowLanding() {
+  const G = B.giant, a = giantA(G.g); G.axis.crossVectors(_gup, G.dir).normalize();
+  G.strip = new THREE.Mesh(stripGeo, stripMat.clone()); G.strip.position.set(G.c.x + G.dir.x * 2 * a, 0.05, G.c.z + G.dir.z * 2 * a); G.strip.rotation.y = Math.atan2(G.dir.x, G.dir.z); G.strip.scale.set(2 * a, 1, 2 * a); scene.add(G.strip);
+  G.leg = 'warn'; G.t = 0; SND.charge(G.strip.position);
+}
+function giantTick(dt) {
+  const G = B.giant; G.t += dt; const a = giantA(G.g);
+  let Qw = G.Q, cx = G.c.x, cz = G.c.z, cy = a;   // its middle and how it lies (in the world)
+  if (G.leg === 'grow') {
+    const k = ease(G.t / GIANT.grow); G.g = 1 + (GIANT.scale - 1) * k;
+    if (!G.qs) G.qs = new THREE.Quaternion();
+    G.qs.setFromAxisAngle(_gup, B.yaw).multiply(rootQ(_gq3)); Qw = _gq.copy(G.qs).slerp(G.Q, k);   // from its own tilt to lying flat
+    cy = lerp(BS.ST.hy * K, giantA(G.g), k);
+    if (Math.random() < dt * 10) S.shake = Math.max(S.shake, 0.4);
+    if (G.t >= GIANT.grow) { SND.slam(G.c); DUST.emit(G.c.clone().setY(0.3), 50, 10); S.shake = Math.max(S.shake, 1.6); giantNextTip(); }
+  }
+  else if (G.leg === 'turn') { const k = ease(G.t / GIANT.turn); G.Q.copy(G.q0).premultiply(_gq2.setFromAxisAngle(_gup, G.turnBy * k)); if (Math.random() < dt * 30) DUST.emit(G.c.clone().setY(0.3).addScaledVector(new V3(rnd(-1, 1), 0, rnd(-1, 1)), a), 2, 3); if (G.t >= GIANT.turn) giantShowLanding(); }
+  else if (G.leg === 'warn') { G.strip.material.opacity = 0.16 + 0.2 * Math.max(0, Math.sin(WT * 18)); if (G.t >= GIANT.warn) { G.leg = 'tip'; G.t = 0; G.q0.copy(G.Q); SND.whoosh(G.c.clone().setY(a), true); } }
+  else if (G.leg === 'tip' || G.leg === 'settle') {
+    // over its leading bottom edge: the middle swings round the edge, a quarter turn
+    const k = G.leg === 'tip' ? clamp(G.t / GIANT.tip, 0, 1) : 1, ph = (Math.PI / 2) * k * k;   // (slow to start, falling faster)
+    const px = G.c.x + G.dir.x * a, pz = G.c.z + G.dir.z * a, f = -a * Math.cos(ph) + a * Math.sin(ph), up = a * Math.cos(ph) + a * Math.sin(ph);
+    cx = px + G.dir.x * f; cz = pz + G.dir.z * f; cy = up; Qw = _gq.copy(G.q0).premultiply(_gq2.setFromAxisAngle(G.axis, ph));
+    if (G.leg === 'tip' && k >= 1) {   // down: flat on its next face
+      G.c.set(G.c.x + G.dir.x * 2 * a, 0, G.c.z + G.dir.z * 2 * a); G.Q.copy(Qw); G.leg = 'settle'; G.t = 0;
+      const at = G.c.clone().setY(0.3); SND.slam(at); SND.boom(at, false); DUST.emit(at, 70, 14); S.shake = Math.max(S.shake, 2.2 * clamp(1 - at.distanceTo(P.pos) / 120, 0.3, 1));
+      if (G.strip) { scene.remove(G.strip); G.strip = null; }
+      const lx = (P.pos.x - G.c.x) * G.dir.x + (P.pos.z - G.c.z) * G.dir.z, ls = (P.pos.x - G.c.x) * G.axis.x + (P.pos.z - G.c.z) * G.axis.z;
+      if (S.dead < 0 && Math.abs(lx) < a * 0.95 && Math.abs(ls) < a * 0.95 && P.pos.y < 2 * a) damage(BAL.hitRoll, at);
+      cx = G.c.x; cz = G.c.z; cy = a;
+    }
+    if (G.leg === 'settle') { cx = G.c.x; cz = G.c.z; cy = a; Qw = G.Q; if (G.t >= GIANT.settle) { G.tips--; if (G.tips > 0) giantNextTip(); else { G.leg = 'shrink'; G.t = 0; G.q0.copy(G.Q); } } }
+  }
+  else if (G.leg === 'shrink') {
+    const k = ease(G.t / GIANT.shrink); G.g = GIANT.scale - (GIANT.scale - 1) * k;
+    Qw = _gq.copy(G.q0).slerp(_gq2.setFromAxisAngle(_gup, B.yaw).multiply(rootQ(_gq3)), k); cy = lerp(giantA(GIANT.scale), BS.ST.hy * K, k);
+    if (G.t >= GIANT.shrink) {
+      B.giant = null; BOSS.quaternion.identity(); BOSS.scale.setScalar(K); BOSS.position.set(G.c.x, 0, G.c.z); BOSS.rotation.y = B.yaw;
+      if (Math.hypot(G.c.x, G.c.z) > 1) { B.blink = { t: BLINK.out, leg: 'home', from: new V3(0, 0, 0), to: null, warned: false, shown: false, struck: false, homeAt: 0, colOut: true }; ghostAt(GHOSTS[0], BOSS.position, B.yaw); SND.whoosh(coreW(), true); phantomHide(true); }
+      else { BOSS.position.set(0, 0, 0); for (const te of WINGS) te.g.visible = true; B.attackDur = B.t + 1.2; }
+      return;
+    }
+  }
+  // the whole: its own tilt undone (so the cube lies as Qw says), scaled, its middle at (cx, cy, cz)
+  const sc = K * G.g; BOSS.scale.setScalar(sc); BOSS.quaternion.copy(Qw).multiply(rootQ(_gq3).invert());
+  _gv.set(0, (BS.ST.hy + Math.sin(WT * 0.6) * 0.25) * sc, 0).applyQuaternion(BOSS.quaternion); BOSS.position.set(cx, cy, cz).sub(_gv);
+}
+
+/* ---- the clones (third phase, once): it goes, and nine of it hang in the sky round and over you for 7 s, every one firing at you. Only one is
+   real; all of them fire at you. The false ones break after a few rounds each; hit the real one (it is lit gold while your time stop holds)
+   and the rest go at once. It lasts until one or the other: every false one broken, or the real one hit. The false ones are drawn
+   from the real one's own pieces each frame (its shell, splinters, sheets, core and eye), moved to their places. ---- */
+const CLONE = { n: 9, hp: 90, tiers: [[5, 66, 24, 0], [3, 42, 68, 0.6], [1, 12, 100, 0]], sets: [] };   // hp: a false one's (a round does 4.5: about 20 rounds)
+{
+  const shell = BS_ADDED.find((o) => o.isInstancedMesh && o.count === 26), frag = BS_ADDED.find((o) => o.isInstancedMesh && o !== shell), sheets = BS_ADDED.filter((o) => o.isMesh && !o.isInstancedMesh && o.geometry && o.geometry.type === 'PlaneGeometry');
+  CLONE.src = { shell, frag, sheets };
+  for (let k = 0; k < CLONE.n - 1; k++) {
+    const f = { off: new V3(), alive: false, parts: [] };
+    if (shell) { f.shell = new THREE.InstancedMesh(shell.geometry, shell.material, shell.count); f.shell.frustumCulled = false; f.parts.push(f.shell); }
+    if (frag) { f.frag = new THREE.InstancedMesh(frag.geometry, frag.material, frag.count); f.frag.frustumCulled = false; f.parts.push(f.frag); }
+    f.sheets = sheets.map((m) => { const c = new THREE.Mesh(m.geometry, m.material); c.frustumCulled = false; f.parts.push(c); return c; });
+    f.core = BS.core.clone(); f.parts.push(f.core); f.eye = EYE3.grp.clone(); f.parts.push(f.eye);
+    for (const o of f.parts) { o.visible = false; scene.add(o); }
+    CLONE.sets.push(f);
+  }
+}
+function cloneShow(f, v) { f.alive = v; f.burst = false; f.hp = CLONE.hp; f.dieT = null; for (const o of f.parts) o.visible = v; }
+const _cm = new THREE.Matrix4(), _cp = new V3(), _cq = new THREE.Quaternion(), _cs = new V3();
+function cloneMirror() {   // after BS.update: each false one takes the real one's pose, moved to its place and scaled by its own S
+  const src = CLONE.src, C = B.clone; if (!C) return; const frozen = C.leg === 'end';
+  const rc = frozen ? C.rc : BS.ROOT.getWorldPosition(_cr);
+  const srcParts = [...src.sheets, BS.core, EYE3.grp];
+  for (const f of CLONE.sets) {
+    if (!f.alive) continue;
+    const S = f.S, sl = C.slots[f.slot], vis = !!f.vis;
+    if (!frozen) {
+      if (f.shell) { f.shell.instanceMatrix.array.set(src.shell.instanceMatrix.array); f.shell.instanceMatrix.needsUpdate = true; }
+      if (f.frag) { f.frag.instanceMatrix.array.set(src.frag.instanceMatrix.array); f.frag.instanceMatrix.needsUpdate = true; }
+      srcParts.forEach((m, i) => { m.updateMatrixWorld(); m.matrixWorld.decompose(_cp, _cq, _cs); const r = f.rel[i] || (f.rel[i] = { p: new V3(), q: new THREE.Quaternion(), s: new V3(), v: true }); r.p.copy(_cp).sub(rc); r.q.copy(_cq); r.s.copy(_cs); r.v = i < src.sheets.length ? m.visible : true; });
+      BS.core.children.forEach((ch, i) => { if (f.core.children[i]) f.core.children[i].rotation.copy(ch.rotation); });
+      f.eye.children[1].scale.y = EYE3.face.scale.y;
+    }
+    for (const im of [f.shell, f.frag]) { if (!im) continue; im.position.set(sl.x - S.x * rc.x, sl.y - S.y * rc.y, sl.z - S.z * rc.z); im.scale.copy(S); im.visible = vis; }
+    const parts = [...f.sheets, f.core, f.eye];
+    parts.forEach((c, i) => { const r = f.rel[i]; if (!r) return; c.position.set(sl.x + S.x * r.p.x, sl.y + S.y * r.p.y, sl.z + S.z * r.p.z); c.quaternion.copy(r.q); c.scale.set(r.s.x * S.x, r.s.y * S.y, r.s.z * S.z); c.visible = vis && r.v; });
+    f.eye.lookAt(P.pos.x, P.pos.y + EYE, P.pos.z);
+  }
+}
+const _cr = new V3();
+const rootRel = () => BS.ST.hy * K;   // the cube's middle above its feet
+function startClones() {
+  B.flare = 1.5; B.cloneUsed = true;
+  const a0 = Math.random() * TAU, real = Math.floor(Math.random() * CLONE.n), c = P.pos.clone().setY(0), slots = [];
+  // not one flat ring: a dome over you, five low round you, three higher, one nearly straight overhead (look up)
+  for (const [n, r, h, da] of CLONE.tiers) for (let i = 0; i < n; i++) { const a = a0 + da + i * TAU / n + rnd(-0.12, 0.12); slots.push(new V3(c.x + Math.cos(a) * r, h + rnd(-4, 4), c.z + Math.sin(a) * r)); }
+  // they come out one after another (each with its own shaft of light), in no order you can learn
+  const order = slots.map((_, i) => i).sort(() => Math.random() - 0.5), delay = []; order.forEach((si, n) => { delay[si] = 0.12 + n * 0.11; });
+  B.clone = { t: 0, leg: 'out', slots, real, delay, shown: slots.map(() => false), fireT: slots.map(() => rnd(1.2, 2.6)), from: BOSS.position.clone() };
+  SND.roar(coreW(), true); ghostAt(GHOSTS[0], BOSS.position, B.yaw);
+}
+function clonePop(f, at) { cloneShow(f, false); SPK.emit(at, 50, 9); SND.boom(at, false); colStart(at, { w: 1.2, grow: 0.05, hold: 0, fade: 0.35 }); }
+function clonesEnd() {
+  const C = B.clone; C.leg = 'end'; C.t = 0; C.rc = BS.ROOT.getWorldPosition(new V3());
+  CLHL.visible = false;
+  const order = CLONE.sets.filter((f) => f.alive).sort(() => Math.random() - 0.5); order.forEach((f, n) => { f.endAt = 0.15 + n * 0.08; });
+  // the real one back to its place, the way it steps
+  B.blink = { t: 0, leg: 'home', from: new V3(0, 0, 0), to: null, warned: false, shown: false, struck: false, homeAt: 0 }; ghostAt(GHOSTS[0], BOSS.position, B.yaw); SND.whoosh(coreW(), true);
+}
+function cloneTick(dt) {
+  const C = B.clone; C.t += dt;
+  if (C.leg === 'out') {
+    const k = C.t / BLINK.out; goOut(k, dt); ghostSet(GHOSTS[0], 0.9 * ease(k), 1 + 0.2 * k);
+    if (!C.colOut && k > 0.45) { C.colOut = true; colStart(BOSS.position, { w: 2.4, grow: 0.3, hold: 0.12, fade: 0.45 }); }
+    if (C.t >= BLINK.out) {   // gone; it is placed (hidden) where the real one will be, and they come out one by one
+      C.leg = 'hold'; C.t = 0; ghostSet(GHOSTS[0], 0, 1); phantomHide(true); SPK.emit(rootCenter(), 40, 7);
+      const rs = C.slots[C.real]; BOSS.scale.setScalar(K * 0.02); BOSS.position.set(rs.x, rs.y - rootRel() * 0.02, rs.z); B.yaw = Math.atan2(P.pos.x - rs.x, P.pos.z - rs.z); BOSS.rotation.y = B.yaw;
+      let k2 = 0; C.slots.forEach((sl, i) => { if (i === C.real) return; const f = CLONE.sets[k2++]; f.slot = i; f.vis = false; f.rel = []; f.S = f.S || new V3(); f.S.setScalar(0.02); cloneShow(f, true); for (const o of f.parts) o.visible = false; });
+      SND.roar(rs, true);
+    }
+    return;
+  }
+  if (C.leg === 'end') {   // the false ones fold up one after another and are gone
+    let any = false;
+    for (const f of CLONE.sets) { if (!f.alive) continue; any = true; const x = clamp((C.t - f.endAt) / 0.42, 0, 1), e = ease(x);
+      f.S.set(1 - 0.85 * e, 1 + 1.3 * e, 1 - 0.85 * e);
+      if (x > 0.6 && Math.random() < dt * 30) SPK.emit(C.slots[f.slot].clone().add(new V3(rnd(-5, 5), rnd(-8, 8), rnd(-5, 5))), 1, 2);
+      if (x >= 1) clonePop(f, C.slots[f.slot].clone()); }
+    if (!any) B.clone = null;
+    return;
+  }
+  // coming out: each in turn, a shaft of light, then it swells out of a thin line to its shape
+  const rs = C.slots[C.real], tIn = 0.55;
+  const sOf = (i) => { const x = (C.t - C.delay[i]) / tIn; return x <= 0 ? 0.02 : Math.max(0.02, elasticOut(x)); };
+  C.slots.forEach((sl, i) => { if (!C.shown[i] && C.t >= C.delay[i] - 0.18) { C.shown[i] = true; colStart(sl, { w: 2.2, grow: 0.18, hold: 0.08, fade: 0.5 }); SND.whoosh(sl, i === C.real); } });
+  const sR = sOf(C.real);
+  if (C.t < C.delay[C.real] + tIn + 0.1) { BOSS.scale.setScalar(K * sR); BOSS.position.set(rs.x, rs.y - rootRel() * sR, rs.z); if (C.t >= C.delay[C.real] && B.hidden) { phantomHide(false); for (const te of WINGS) te.g.visible = false; SPK.emit(rs, 30, 8); } }
+  else if (BOSS.scale.x !== K) { BOSS.scale.setScalar(K); BOSS.position.set(rs.x, rs.y - rootRel(), rs.z); }
+  for (const f of CLONE.sets) { if (!f.alive) continue; const i = f.slot; f.vis = C.t >= C.delay[i]; if (f.vis && !f.burst) { f.burst = true; SPK.emit(C.slots[i], 30, 8); } f.S.setScalar(sOf(i) / sR); }
+  if (C.leg !== 'hold') return;
+  // everyone fires (the false ones' shots hurt as much: you cannot tell by them)
+  C.slots.forEach((sl, i) => {
+    const f = i === C.real ? null : CLONE.sets.find((x) => x.slot === i); if (f && !f.alive) return; if (C.t < C.delay[i] + 0.4) return;
+    C.fireT[i] -= dt; if (C.fireT[i] <= 0 && S.dead < 0) { C.fireT[i] = rnd(1.8, 2.8); const v = chest().sub(sl).normalize().multiplyScalar(24); shootBolt(sl.clone(), v); SND.zap(sl); }
+  });
+  // the false ones the player broke fold up and burst; when none is left, or the real one has been hit, it is over
+  for (const f of CLONE.sets) { if (!f.alive || f.dieT == null) continue; f.dieT += dt; const e = ease(f.dieT / 0.4); f.S.set(1 - 0.85 * e, 1 + 1.3 * e, 1 - 0.85 * e); if (f.dieT >= 0.4) clonePop(f, C.slots[f.slot].clone()); }
+  // the real one: lit gold while your time stop holds (the only way to tell)
+  const lit = S.ts > 0; CLHL.visible = lit; if (lit) { BS.ROOT.matrixWorld.decompose(_cp, _cq, _cs); CLHL.position.copy(_cp); CLHL.quaternion.copy(_cq); CLHL.scale.setScalar(_cs.x * 1.08); const pk = 0.6 + 0.4 * Math.sin(performance.now() * 0.008); CLHL.children.forEach((l) => { l.material.opacity = pk; }); CLHL.userData.halo.material.opacity = 0.35 * pk; }
+  const allOut = C.t > Math.max(...C.delay) + 0.6;
+  if (allOut && (C.found || !CLONE.sets.some((f) => f.alive && f.dieT == null))) { CLHL.visible = false; if (C.found) { SND.roar(coreW(), true); S.shake = Math.max(S.shake, 0.8); } clonesEnd(); }
+}
+// the real one's gold outline (in your time stop)
+const CLHL = (() => {
+  const g = new THREE.Group(), eg = new THREE.EdgesGeometry(new THREE.BoxGeometry(9, 9, 9));
+  for (const k of [1, 0.66]) { const l = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: new THREE.Color(5, 4, 1.4), transparent: true, opacity: 0, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending })); l.scale.setScalar(k); g.add(l); }
+  const h = glow(0xffd060, 26); h.material.opacity = 0; h.material.depthTest = false; g.add(h); g.userData.halo = h;
+  g.visible = false; g.renderOrder = 10; scene.add(g); return g;
+})();
 // the queue of things to happen (in world time: held while time is stopped)
 const EV = [];
 function later(dt, fn) { EV.push({ at: WT + dt, fn }); }
@@ -635,10 +958,11 @@ function evTick() { for (let i = 0; i < EV.length; i++) if (WT >= EV[i].at) { co
 function chooseAttack() {
   const p2 = B.phase > 1, d = Math.hypot(P.pos.x, P.pos.z), alive = drones.filter((x) => x.dead < 0).length;
   const opts = [
-    ['slam', d < 28 ? 3 : 1.2], ['xspin', 1.7], ['xroam', 1.3], ['xscissor', p2 ? 1.4 : 0.8], ['feathers', 1.5], ['sweep', p2 ? 1.8 : 0.8], ['blink', B.blinkCD <= 0 ? (p2 ? 1.6 : 1.1) : 0],
+    ['slam', d < 28 ? 3 : 1.2], ['xspin', 1.7], ['xroam', 1.3], ['xscissor', p2 ? 1.4 : 0.8], ['feathers', 1.5], ['sweep', p2 ? 1.8 : 0.8], ['blink', B.blinkCD <= 0 ? (p2 ? 1.6 : 1.1) : 0], ['giant', (B.giantCD ?? 20) <= 0 ? (B.phase === 3 ? 4 : p2 ? 1.4 : 1.0) : 0],
     ['drones', 0]   /* no drones in this fight (the user's call) */, ['drag', 0],   // never by chance: see planeDue()
   ];
   if (planeDue() && !S.trans && !PLANE) return 'drag';
+  if (B.phase === 3 && !B.cloneUsed) return 'clones';   // once, as the third phase opens
   let sum = 0; for (const o of opts) { if (o[0] === B.last) o[1] *= 0.25; sum += o[1]; }
   let r = Math.random() * sum; for (const o of opts) { r -= o[1]; if (r <= 0) return o[0]; } return 'slam';
 }
@@ -653,11 +977,13 @@ function doAttack(kind) {
   else if (kind === 'drones') { B.droneCD = 28; SND.roar(coreW(), false); const n = p2 ? 4 : 3; for (let i = 0; i < n; i++) later(0.5 + i * 0.35, () => makeDrone(new V3(P.pos.x + rnd(-16, 16), 70 + rnd(0, 12), P.pos.z + rnd(-16, 16)), i, n));   /* they come down out of the sky, not out of it */ dur = 2.5; }
   else if (kind === 'drag') { dur = 99; startDrag(); }
   else if (kind === 'blink') { dur = 99; startBlink(); }
+  else if (kind === 'giant') { dur = 99; startGiant(); }
+  else if (kind === 'clones') { dur = 99; startClones(); }
   B.state = 'attack'; B.t = 0; B.attackDur = dur;
 }
 function bossTick(dt, rdt) {
   const p2 = B.phase > 1;
-  B.droneCD -= dt; B.dragCD -= dt; B.blinkCD -= dt; if (B.blink) blinkTick(dt); B.flare = Math.max(0, B.flare - dt);
+  B.droneCD -= dt; B.dragCD -= dt; B.blinkCD -= dt; B.giantCD = (B.giantCD ?? 20) - dt; colTick(dt); if (B.blink) blinkTick(dt); B.flare = Math.max(0, B.flare - dt);
   // turning to face you (slowly; it is huge)
   if (B.state !== 'dormant' && B.state !== 'dead' && !PLANE) { const want = Math.atan2(P.pos.x - BOSS.position.x, P.pos.z - BOSS.position.z); B.yaw += clamp(wrapPi(want - B.yaw), -dt * (p2 ? 0.75 : 0.55), dt * (p2 ? 0.75 : 0.55)); }
   BOSS.rotation.y = B.yaw;
@@ -678,7 +1004,9 @@ function bossTick(dt, rdt) {
     const ck = (p2 ? 2.6 : 1.8) * (1 + beat * 0.4) * (stag ? 1.8 + Math.sin(WT * 14) * 0.5 : 1); BM.core.color.setRGB(ck, ck * 0.28, ck * 0.08); BS.coreLight.intensity = 160 + beat * 220 + stag * 500; if (B.hidden) BS.coreLight.intensity = 0; if (arena.under) arena.under.intensity = 140 + beat * 140; coreHalo.material.opacity = 0.15 + beat * 0.1 + stag * 0.25;
   }
   // the cube: it comes apart to attack (and when staggered, and for as long as a laser of its is lit); its core shows while it is apart
-  BS.update(dt, WT, { open: B.state === 'attack' || B.state === 'transition' || B.stagger > 0 || XL.length > 0, p2, flare: B.flare, stagger: B.stagger > 0, state: B.state, deadT: B.t, intro: S.mode === 'intro' ? S.intro : -1, title: S.mode === 'title' });
+  if (B.giant) giantTick(dt); if (B.clone) cloneTick(dt);
+  BS.update(dt, WT, { open: (B.state === 'attack' || B.state === 'transition' || B.state === 'regen' || B.stagger > 0 || XL.length > 0) && !(B.giant && B.giant.leg !== 'shrink'), p2, flare: B.flare, stagger: B.stagger > 0, state: B.state, deadT: B.state === "dead" && !B.burst ? Math.min(B.t, 2.9) : B.t, intro: S.mode === 'intro' ? S.intro : -1, title: S.mode === 'title' });
+  if (B.clone && CLONE.sets.some((f) => f.alive)) { cloneMirror(); BS.coreLight.intensity = 0; }   // (its light would give it away)
   if (B.stagger > 0) { B.stagger -= dt; if (B.stagger <= 0) showSub('', 0.1); }
   // what it does
   B.t += dt;
@@ -687,6 +1015,8 @@ function bossTick(dt, rdt) {
     if (B.stagger <= 0 && !PLANE && S.dead < 0) { B.next -= dt; if (B.next <= 0) doAttack(chooseAttack()); }
   }
   if (B.state === 'transition') { if (B.t > (B.tsEnd || 3.4)) { B.state = 'fight'; B.next = 0.6; B.dragCD = 0; } }
+  if (B.state === 'regen') regenTick(dt);
+  if (B.regenDue && B.state === 'fight' && B.stagger <= 0 && !PLANE && !S.trans && S.dead < 0) startRegen();
   if (B.state === 'dead') deathTick(dt);
 }
 function hurtBoss(dmg, p, part) {
@@ -699,6 +1029,29 @@ function hurtBoss(dmg, p, part) {
   if (part === 'core') { GORE.emit(p, 14, 4); SND.flesh(p, true); SPK.emit(p, 8, 4); } else { SPK.emit(p, 7, 3); SND.ping(p, false); }   // the shell rings; the core bleeds
   if (B.hp <= 0) { bossDie(); return; }
   if (B.phase === 1 && B.hp <= BAL.bossHP * BAL.phase2At) phase2();
+  else if (B.phase === 2 && B.hp <= BAL.bossHP * BAL.phase3At && B.state !== 'transition') phase3();
+}
+// The moment you are back from the last plane (the pool), it mends itself for REGEN.dur s: no attacks, it only heals
+// (never past the top of the third phase's share, and never back over a plane's mark: those are all done by then). Its eye becomes a
+// clock. Start your time stop while it mends and it takes it from you (see useTimeStop). Shoot it meanwhile to undo what it gains.
+const REGEN = { dur: 10, rate: 150 };   // about what nonstop fire on its core takes off (13.5 a round at up to 15 rounds a second, ~200 at best): you must keep on the core just to hold it
+function startRegen() {
+  blinkCancel(); B.regenDue = false; B.regenDone = true; B.state = 'regen'; B.t = 0; EV.length = 0; clearX(); clearFeathers();
+  for (const te of WINGS) if (te.mode !== 'idle') { te.mode = 'recover'; te.t = 0; if (te.dec) { te.dec.kill = true; te.dec = null; } te.glow.visible = false; }
+  SND.roar(headW(), false); showSub('It is mending itself. Do not stop time now.', REGEN.dur);
+}
+function regenTick(dt) {
+  B.hp = Math.min(BAL.bossHP * BAL.phase3At, B.hp + REGEN.rate * dt);
+  if (Math.random() < dt * 14) { const c = coreW(); SPK.emit(c.clone().add(new V3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize().multiplyScalar(14)), 1, 1); }
+  if (B.t >= REGEN.dur) { B.state = 'fight'; B.next = 1.2; showSub('', 0.1); }
+}
+// the third phase: a roar and a short pause, then the clones (see startClones), then everything faster
+function phase3() {
+  blinkCancel();
+  B.phase = 3; B.giantCD = Math.min(B.giantCD ?? 0, 4); B.state = 'transition'; B.t = 0; B.tsEnd = 2.6; EV.length = 0; clearX(); clearFeathers();
+  for (const te of WINGS) if (te.mode !== 'idle') { te.mode = 'recover'; te.t = 0; if (te.dec) { te.dec.kill = true; te.dec = null; } te.glow.visible = false; }
+  SND.roar(headW(), true); S.shake = 2.2; B.flare = 2;
+  showMsg('KERNEL OVERFLOW', '', 2.8);
 }
 function phase2() {
   blinkCancel();
@@ -718,6 +1071,7 @@ function bossTimeStop() {
   const D = BAL.bossTsDur;
   S.bossTS = D; S.bossDmg = 0; S.tickN = Math.ceil(D); S.tsWave = 0; SND.tsOn(); AU.setMuffle(true); PG.fireUp(); PG.aimUp(); keysClear();
   showSub('It has stopped time. You cannot move.', D);
+  if (B.state === 'regen') return;   // (mending: it only holds you; no attacks)
   later(0.4, () => featherFall(3, 2.5, 0.3));                                              // on you, now
   later(1.6, () => makeX('spin', P.pos.clone().setY(0), 1.8, 0.6));                        // through you, now (gone before you are free)
   later(D - 0.3, () => featherFall(5, 6, 0.25));                                           // marked as you wait, they land just after you come free
@@ -731,13 +1085,68 @@ function bossDie() {
   for (const d of drones) if (d.dead < 0) killDrone(d);
   SND.roar(headW(), true); S.shake = 2;
 }
+// Its death: light breaks out of it in white shafts, more and longer, the cube comes apart and its pieces and the core rise slowly into
+// the air, burning white; then a flash, and the pieces fall and lie on the floor, going dark. (Its shell is hidden and drawn here
+// instead, from where its cubes were at that moment: js/cubeboss.js is left as it is.)
+const DTH = (() => {
+  const src = CLONE.src.shell, im = new THREE.InstancedMesh(src.geometry, src.material, src.count); im.frustumCulled = false; im.visible = false; scene.add(im);
+  const cone = new THREE.ConeGeometry(1, 1, 5, 1, true); cone.rotateX(Math.PI); cone.translate(0, 0.5, 0);
+  const shafts = []; const NS = 18;
+  for (let i = 0; i < NS; i++) {
+    const m = new THREE.Mesh(cone, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.45, 1.35), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    const u = Math.random() * 1.6 - 0.6, th = Math.random() * TAU, r = Math.sqrt(1 - u * u);   // (mostly sideways and up)
+    m.userData = { dir: new V3(r * Math.cos(th), u, r * Math.sin(th)), w: rnd(0.5, 1.6), L: rnd(45, 90), at: (i / NS) * 4.2, sp: rnd(-0.25, 0.25) };
+    m.frustumCulled = false; m.visible = false; scene.add(m); shafts.push(m);
+  }
+  return { im, shafts, cubes: [] };
+})();
+const _dm = new THREE.Matrix4(), _dq = new THREE.Quaternion(), _dq2 = new THREE.Quaternion(), _dv = new V3(), _ds = new V3(), _dup = new V3(0, 1, 0);
+const D_RISE = 2.5, D_BURST = 6.5;   // when the pieces come loose, when it bursts
+function deathClear() { DTH.im.visible = false; for (const m of DTH.shafts) m.visible = false; DTH.cubes = []; HUD.white.style.opacity = '0'; }
 function deathTick(dt) {
   const t = B.t, flick = Math.random() < 0.5 ? 1 : 0.2;
-  if (t < 3) { const ck = 8 * flick; BM.core.color.setRGB(ck, ck * 0.3, ck * 0.1); BS.coreLight.intensity = 1200 * flick; if (Math.random() < dt * 20) GORE.emit(coreW(), 4, 4); }
-  if (t >= 3 && !B.burst) { B.burst = true; const c = coreW(); SND.boom(c, true); SND.boom(c, true); SPK.emit(c, 160, 12); GORE.emit(c, 160, 9); BS.core.visible = false; coreHalo.visible = false; BS.coreLight.intensity = 0; S.shake = 2.5; AU.musicEnd(); }
-  if (t > 3) { BM.flesh.emissiveIntensity = Math.max(0, BM.flesh.emissiveIntensity - dt * 0.4); BM.crownGlow.color.multiplyScalar(Math.exp(-dt * 2)); EYES.forEach((e, i) => { if (t > 3.3 + i * 0.3) e.material.color.setRGB(0, 0, 0); }); HEAD.rotation.x = lerp(HEAD.rotation.x, 0.9, 1 - Math.exp(-dt)); }
-  if (t > 4.5 && !B.said) { B.said = true; showMsg('PROCESS TERMINATED', '', 7); HUD.boss.style.opacity = '0'; S.mode = 'victory'; }
-  if (t > 11 && !B.said2) { B.said2 = true; showSub('Press E to fight again', 999); }
+  const c0 = coreW();
+  // the light coming out of it
+  const pre = t < D_BURST;
+  for (const m of DTH.shafts) {
+    const u = m.userData, k = pre ? clamp((t - u.at) / 1.2, 0, 1) : 0; m.visible = k > 0.001;
+    if (!m.visible) continue;
+    u.dir.applyAxisAngle(_dup, u.sp * dt); m.position.copy(c0); m.quaternion.setFromUnitVectors(_dup, u.dir);
+    const grow = ease(k) * (0.6 + 0.4 * clamp((t - D_RISE) / (D_BURST - D_RISE), 0, 1)); m.scale.set(u.w * K * (0.5 + grow), u.L * K * grow, u.w * K * (0.5 + grow));
+    m.material.opacity = (0.15 + 0.1 * Math.sin(WT * 23 + u.at * 7)) * grow;
+  }
+  if (t < D_BURST) { const w = 1 + 6 * clamp((t - D_RISE) / (D_BURST - D_RISE), 0, 1); const ck = (8 + w) * flick; BM.core.color.setRGB(ck, ck * (0.3 + 0.08 * w), ck * (0.1 + 0.1 * w)); BS.coreLight.intensity = 1200 * flick; if (Math.random() < dt * 8) S.shake = Math.max(S.shake, 0.35); }
+  // loose: its cubes are taken over here and float up with the core
+  if (t >= D_RISE && !B.loose) {
+    B.loose = true; const sh = CLONE.src.shell; DTH.im.instanceMatrix.array.set(sh.instanceMatrix.array); DTH.im.instanceMatrix.needsUpdate = true; DTH.im.visible = true; BS.setVisible(false); DTH.cubes = [];
+    for (let i = 0; i < sh.count; i++) { sh.getMatrixAt(i, _dm); const p = new V3(), q = new THREE.Quaternion(), sc = new V3(); _dm.decompose(p, q, sc);
+      const out = p.clone().sub(c0).setY(0).normalize(); DTH.cubes.push({ p, q, sc, v: out.multiplyScalar(rnd(0.3, 1.2)).setY(rnd(2.2, 4.2)), w: new V3(rnd(-0.6, 0.6), rnd(-0.6, 0.6), rnd(-0.6, 0.6)), rest: false }); }
+    SND.roar(c0, true); SND.charge(c0);
+  }
+  if (B.loose && t < D_BURST) { BOSS.position.y += dt * 3.0 * ease((t - D_RISE) / 1.5); }   // the core rises with them
+  // burst
+  if (t >= D_BURST && !B.burst) {
+    B.burst = true; SND.boom(c0, true); SND.boom(c0, true); SPK.emit(c0, 200, 14); BS.core.visible = false; coreHalo.visible = false; BS.coreLight.intensity = 0; S.shake = 2.5; AU.musicEnd(); B.flashT = 1;
+    for (const c of DTH.cubes) { const o = c.p.clone().sub(c0).normalize(); c.v.copy(o.multiplyScalar(rnd(6, 14))).setY(rnd(2, 8)); c.w.multiplyScalar(5); }
+  }
+  B.flashT = Math.max(0, (B.flashT || 0) - dt * 1.4); HUD.white.style.opacity = (0.75 * B.flashT * B.flashT).toFixed(3);
+  // the pieces
+  if (B.loose) {
+    const fx = CLONE.src.shell.geometry.getAttribute('aFx'), heat = t < D_BURST ? clamp((t - D_RISE) / (D_BURST - D_RISE), 0, 1) : Math.max(0, 1 - (t - D_BURST) * 1.5), pw = t < D_BURST ? 1.4 : Math.max(0, 1 - (t - D_BURST) * 0.35);
+    DTH.cubes.forEach((c, i) => {
+      if (!c.rest) {
+        if (t < D_BURST) { c.v.multiplyScalar(Math.exp(-0.4 * dt)); }
+        else c.v.y -= 22 * dt;
+        c.p.addScaledVector(c.v, dt); c.q.multiply(_dq.setFromEuler(new THREE.Euler(c.w.x * dt, c.w.y * dt, c.w.z * dt)));
+        const half = c.sc.y * 0.5; if (t >= D_BURST && c.p.y < half) { c.p.y = half; if (c.v.y < -6) { c.v.y *= -0.3; c.v.x *= 0.6; c.v.z *= 0.6; c.w.multiplyScalar(0.5); SND.slam(c.p); DUST.emit(c.p, 8, 3); } else { c.rest = true; } }
+      }
+      _dm.compose(c.p, c.q, c.sc); DTH.im.setMatrixAt(i, _dm);
+      if (fx) { fx.array[i * 3 + 1] = heat * (0.6 + 0.4 * Math.sin(WT * 9 + i)); fx.array[i * 3 + 2] = pw; }
+    });
+    DTH.im.instanceMatrix.needsUpdate = true; if (fx) fx.needsUpdate = true;
+  }
+  if (t > D_BURST + 1.5 && !B.said) { B.said = true; showMsg('PROCESS TERMINATED', '', 7); HUD.boss.style.opacity = '0'; S.mode = 'victory'; }
+  if (t > D_BURST + 8 && !B.said2) { B.said2 = true; showSub('Press E to fight again', 999); }
 }
 
 /* ================= drones (the tower's, as in js/towercombat.js; a bigger, finer one may come from the drone thread later) ================= */
@@ -853,7 +1262,7 @@ function anchorTick(a, dt) {
 }
 function hurtAnchor(a, p) {
   a.hp -= BAL.dmgBody * PHYREX.dmgMul; a.ax.hit(0.55); SPK.emit(p, 12, 4); SND.ping(p, false); hitmark(true);
-  if (a.hp <= 0) { a.dead = true; SND.boom(a.g.position, true); GORE.emit(a.g.position, 80, 7); SPK.emit(a.g.position, 60, 8); S.shake = 1;
+  if (a.hp <= 0) { a.dead = true; S.xFreeze = XFREEZE; if (XL.length) SND.tsOn(); SND.boom(a.g.position, true); GORE.emit(a.g.position, 80, 7); SPK.emit(a.g.position, 60, 8); S.shake = 1;
     const left = anchors.filter((x) => !x.dead).length; anchorHud(); if (left === 0) { S.plane.done = true; later(0.8, () => startTrans('out')); } }
 }
 function anchorHud() { const left = anchors.filter((x) => !x.dead).length; HUD.anch.innerHTML = `ANCHORS ${anchors.length - left} / ${anchors.length}<br><span style="font-size:11px;opacity:.7">break the anchors to tear your way out</span>`; HUD.anch.style.opacity = PLANE ? '1' : '0'; }
@@ -889,7 +1298,7 @@ async function enterPlane(name) {
   for (const te of WINGS) { te.mode = 'idle'; te.t = 0; te.glow.visible = false; te.from = null; }
   arena.root.visible = false; bossVisible(false);
   // how far you may go: a plane whose spawn lies outside its flat radius (the pool's deck) keeps you in with its own canStand
-  { const sd = Math.hypot(pl.spawn.x, pl.spawn.z); pl._hard = sd > pl.radius - 1 ? Math.max(75, sd + 10) : pl.radius; pl._walk = Math.max(pl.radius, sd + 3); }
+  { const sd = Math.hypot(pl.spawn.x, pl.spawn.z); pl._hard = Math.max(PLANE_ROOM, sd + 10); pl._walk = PLANE_ROOM; }   // no walls in the air: room to get away (the user's call); the plane's own real walls still hold (the pool room, the hub's screen)
   scene.add(pl.root); PLANE = pl; S.plane = { name, t: 0, done: false, next: 2.5 };
   S.saved = { bg: scene.background, fog: scene.fog };
   scene.background = pl.background || new THREE.Color(0); scene.fog = pl.fog || null;
@@ -909,6 +1318,7 @@ function exitPlane(won) {
   for (const te of WINGS) { te.mode = 'idle'; te.t = 0; te.glow.visible = false; te.from = null; idleTip(te, te.tipP); }
   const a = Math.atan2(P.pos.x, P.pos.z) || 0; P.pos.set(Math.sin(B.yaw) * 27, 0, Math.cos(B.yaw) * 27); P.yaw = B.yaw; P.vel.set(0, 0, 0);
   B.dragCD = BAL.dragCD; B.state = 'fight'; B.next = won ? BAL.staggerTime + 1 : 2;
+  if (won && B.planes >= PLANE_ORDER.length && !B.regenDone) { startRegen(); return; }   // back from the last plane: it mends itself at once (no exposed core first: it could die before it mended)
   if (won) { B.stagger = BAL.staggerTime; showMsg('CORE EXPOSED', '', 2.5); showSub('Shoot the core: double damage', BAL.staggerTime); SND.roar(headW(), false); }
 }
 function planeTick(dt) {
@@ -936,12 +1346,14 @@ function fire(shot) {   // one round from the machine gun: a ray (spread already
   if (!PLANE && BOSS.visible && !B.hidden) {
     const h = BS.ray(o, d, best); if (h) { best = h.t; hit = { kind: 'boss', part: h.part, idx: h.idx, dmg: h.part === 'core' ? BAL.dmgCore : BAL.dmgShell }; }   // shut, only the shell can be hit; apart, the core shows between the cubes
   }
-  for (const te of (BOSS.visible ? WINGS : [])) { const t = BS.rayWing(te, o, d, best, K); if (t >= 0 && t < best) { best = t; hit = { kind: 'boss', part: 'tent', idx: te.c.i, dmg: te.low > 0.8 ? BAL.dmgTentDown : BAL.dmgTentAir }; } }
+  for (const f of CLONE.sets) if (f.alive && f.vis && f.dieT == null && B.clone && B.clone.leg === 'hold') { const t = raySphere(o, d, B.clone.slots[f.slot], 9); if (t >= 0 && t < best) { best = t; hit = { kind: 'clone', f }; } }
+  for (const te of (BOSS.visible ? WINGS : [])) { if (!te.g.visible) continue; const t = BS.rayWing(te, o, d, best, K); if (t >= 0 && t < best) { best = t; hit = { kind: 'boss', part: 'tent', idx: te.c.i, dmg: te.low > 0.8 ? BAL.dmgTentDown : BAL.dmgTentAir }; } }
   for (const dr of drones) if (dr.dead < 0) { const t = raySphere(o, d, dr.g.position, 0.7); if (t >= 0 && t < best) { best = t; hit = { kind: 'drone', dr }; } }
   for (const a of anchors) if (!a.dead) { const t = raySphere(o, d, a.g.position, 1.3 * (a.k || 1)); if (t >= 0 && t < best) { best = t; hit = { kind: 'anchor', a }; } }
   const p = o.clone().addScaledVector(d, best);
   PG.tracer(p);
-  if (hit && hit.kind === 'boss') { hurtBoss(hit.dmg * MUL, p, hit.part); if (hit.idx != null) BS.flash(hit.idx, 0.35); }
+  if (hit && hit.kind === 'clone') { SPK.emit(p, 7, 3); SND.ping(p, false); hitmark(false); hit.f.hp -= BAL.dmgBody * MUL; if (hit.f.hp <= 0 && hit.f.dieT == null) { hit.f.dieT = 0; SND.roar(p, false); } }   // a false one breaks after a few rounds
+  else if (hit && hit.kind === 'boss') { if (B.clone && B.clone.leg === 'hold') B.clone.found = true; hurtBoss(hit.dmg * MUL, p, hit.part); if (hit.idx != null) BS.flash(hit.idx, 0.35); if (S.ts > 0 && hit.idx != null && hit.part !== 'core') litHit(hit.idx, p); }
   else if (hit && hit.kind === 'drone') hurtDrone(hit.dr, p);
   else if (hit && hit.kind === 'anchor') hurtAnchor(hit.a, p);
   else if (best < 299) { SPK.emit(p, 7, 3); SND.ricochet(p); }
@@ -953,6 +1365,13 @@ function ejectShell() { if (!VM.ready) return; const m = new THREE.Mesh(shellGeo
 function useTimeStop() {
   if (S.swap >= 0 || S.dead >= 0) return;
   if (S.ts > 0 || S.tsCD > 0) { SND.deny(); return; }
+  // while it mends itself (after the last plane): it takes your stop from you as you start it (yours is spent, and time is its own: amber)
+  if (B.state === 'regen' && !PLANE && !(S.bossTS > 0) && S.mode === 'fight') {
+    S.tsCD = BAL.tsCD; S.tsWave = 0; showMsg('', 'it takes your time', 1.6); bossTimeStop(); return;
+  }
+  // held in its time stop, yours (if it is charged) takes it from it: its stop ends and yours begins, everything stands still but you
+  // (what it had laid waits in the stopped world). Only this works while it holds you; nothing else does.
+  if (S.bossTS > 0) { S.bossTS = 0; S.inv = Math.max(S.inv, 0.3); showSub('', 0.1); showMsg('', 'time is yours now', 1.6); }
   S.ts = BAL.tsDur; S.tsWave = 0; SND.tsOn(); AU.setMuffle(true); S.tickN = Math.ceil(BAL.tsDur);
 }
 function tsTick(rdt) {
@@ -960,6 +1379,7 @@ function tsTick(rdt) {
   else if (S.tsCD > 0) S.tsCD = Math.max(0, S.tsCD - rdt);
   if (S.bossTS > 0) { S.bossTS -= rdt; if (Math.ceil(S.bossTS) < S.tickN) { S.tickN = Math.ceil(S.bossTS); if (S.tickN > 0) SND.tick(); } if (S.bossTS <= 0 || S.dead >= 0 || B.state === 'dead') { S.bossTS = 0; S.inv = Math.max(S.inv, 0.6); S.tsWave = 0;   /* a breath to move before anything can touch you */ SND.tsOff(); AU.setMuffle(false); showSub('', 0.1); } }
   S.stopK = lerp(S.stopK, S.ts > 0 || S.bossTS > 0 ? 1 : 0, 1 - Math.exp(-rdt * 10));
+  S.stopY = lerp(S.stopY || 0, S.bossTS > 0 && !(S.ts > 0) ? 1 : S.ts > 0 ? 0 : S.stopY || 0, 1 - Math.exp(-rdt * 10)); grade.uniforms.uYel.value = S.stopY;
   S.tsWave += rdt * 1.6; grade.uniforms.uStop.value = S.stopK; grade.uniforms.uWave.value = S.tsWave;
 }
 function dodge() {
@@ -972,19 +1392,21 @@ function dodge() {
 // that far straight ahead). If the spot is not floor you can stand on (the pillar, past an edge, a wall in a plane) it comes back
 // towards you until it is. Not while its time stop holds you.
 function blinkTo() {
-  if (S.mode !== 'fight' || S.dead >= 0 || S.bossTS > 0 || S.blinkCD > 0 || S.trans) { if (S.mode === 'fight' && S.blinkCD > 0) SND.deny(); return; }
+  if (S.mode !== 'fight' || S.dead >= 0 || S.bossTS > 0 || (S.blinkN ?? BLINKP.max) <= 0 || S.trans) { if (S.mode === 'fight' && (S.blinkN ?? BLINKP.max) <= 0) SND.deny(); return; }
   const cp = Math.cos(P.pitch), d = new V3(-Math.sin(P.yaw) * cp, Math.sin(P.pitch), -Math.cos(P.yaw) * cp), eye = P.pos.y + EYE;
   let dist = BLINKP.range; if (d.y < -1e-3) dist = Math.min(dist, (eye / -d.y) * cp);   // how far along the floor
   const hx = -Math.sin(P.yaw), hz = -Math.cos(P.yaw); let x = P.pos.x, z = P.pos.z, ok = false;
   for (let k = dist; k >= 1; k -= 0.5) { const tx = P.pos.x + hx * k, tz = P.pos.z + hz * k; if (canStand(tx, tz)) { x = tx; z = tz; ok = true; break; } }
   if (!ok) { SND.deny(); return; }
   const from = P.pos.clone().setY(P.pos.y + 1);
-  SPK.emit(from, 30, 5); P.pos.set(x, 0, z); P.vel.set(0, Math.min(P.vel.y, 0), 0); P.ground = true; S.dodge = -1;
-  SPK.emit(P.pos.clone().setY(1), 30, 5); S.blinkCD = BLINKP.cd; S.blinkFx = 1; S.inv = Math.max(S.inv, BLINKP.inv);
+  { const to = new V3(x, 1, z); for (let q = 0; q < 14; q++) BLK.emit(from.clone().lerp(to, q / 13).add(new V3(rnd(-0.2, 0.2), rnd(-0.5, 0.5), rnd(-0.2, 0.2))), 1, 0.4); BLK.emit(from, 8, 1.2); }   // a faint line of motes where you went, a few at either end
+  P.pos.set(x, 0, z); P.vel.set(0, Math.min(P.vel.y, 0), 0); P.ground = true; S.dodge = -1;
+  BLK.emit(P.pos.clone().setY(1), 10, 1.4); S.blinkN = (S.blinkN ?? BLINKP.max) - 1; if (!(S.blinkCD > 0)) S.blinkCD = BLINKP.cd; S.blinkFx = 1; S.inv = Math.max(S.inv, BLINKP.inv);
   SND.whoosh(null, true); HUD.flash.style.transition = 'none'; HUD.flash.style.opacity = '1'; void HUD.flash.offsetWidth; HUD.flash.style.transition = 'opacity .35s'; HUD.flash.style.opacity = '0';
 }
 // E: back along the way you came, to where you were RECALL.back seconds ago. Only where you stood comes back, not your health. You run
-// back through it in RECALL.dur and nothing can hurt you meanwhile. With no place that long ago yet (just started, just in or out of
+// back through it in RECALL.dur, as on a tape being rewound (REWIND on the screen, the picture torn in bands, the timecode running
+// back, the deck's whine), and nothing can hurt you meanwhile. With no place that long ago yet (just started, just in or out of
 // a plane) it only flashes where you are.
 function recall() {
   if (S.mode !== 'fight' || S.dead >= 0 || S.bossTS > 0 || S.trans || S.rw) return;
@@ -995,31 +1417,182 @@ function recall() {
     return;
   }
   S.rw = { t: 0, path: H.slice().reverse() }; S.hist = []; S.recallCD = RECALL.cd; S.dodge = -1; S.inv = Math.max(S.inv, RECALL.dur + 0.2);
-  SND.whoosh(null, false); SND.tsOff(); HUD.flash.classList.add('rw'); HUD.flash.style.transition = 'none'; HUD.flash.style.opacity = '1';
+  tapeSound(RECALL.dur); HUD.vhs.classList.add('on');
+}
+// a tape rewinding: a high whine sliding up and wobbling, under a hiss, and the clunk of the deck at either end
+function tapeSound(d) {
+  if (!AU.running()) return; const a = AU.ac, t = a.currentTime;
+  const o = a.createOscillator(), g = a.createGain(), lfo = a.createOscillator(), lg = a.createGain(); o.type = 'sawtooth';
+  o.frequency.setValueAtTime(380, t); o.frequency.exponentialRampToValueAtTime(2400, t + d * 0.8); o.frequency.exponentialRampToValueAtTime(900, t + d);
+  lfo.frequency.value = 13; lg.gain.value = 60; lfo.connect(lg); lg.connect(o.frequency);
+  const f = a.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1500; f.Q.value = 0.8;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.09, t + 0.08); g.gain.setValueAtTime(0.09, t + d - 0.1); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.05);
+  o.connect(f); f.connect(g); g.connect(AU.sfx); o.start(t); lfo.start(t); o.stop(t + d + 0.1); lfo.stop(t + d + 0.1);
+  for (const at of [0, d]) { const c = a.createOscillator(), cg = a.createGain(); c.type = 'square'; c.frequency.setValueAtTime(140, t + at); c.frequency.exponentialRampToValueAtTime(50, t + at + 0.06); cg.gain.setValueAtTime(0.08, t + at); cg.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.09); c.connect(cg); cg.connect(AU.sfx); c.start(t + at); c.stop(t + at + 0.1); }
+  SND.whoosh(null, false);
 }
 function rewindTick(dt) {
   const R = S.rw; R.t += dt; const k = clamp(R.t / RECALL.dur, 0, 1), u = (1 - Math.pow(1 - k, 2)) * (R.path.length - 1), i = Math.floor(u), f = u - i;
   const a = R.path[i], b = R.path[Math.min(i + 1, R.path.length - 1)];
-  P.pos.set(lerp(a[0], b[0], f), lerp(a[1], b[1], f), lerp(a[2], b[2], f)); P.vel.set(0, 0, 0); S.blinkFx = Math.max(S.blinkFx || 0, 0.6 * (1 - k));
-  if (k >= 1) { S.rw = null; P.ground = P.pos.y <= 0.02; if (P.ground) P.pos.y = 0; HUD.flash.style.transition = 'opacity .4s'; HUD.flash.style.opacity = '0'; setTimeout(() => HUD.flash.classList.remove('rw'), 420); }
+  P.pos.set(lerp(a[0], b[0], f), lerp(a[1], b[1], f), lerp(a[2], b[2], f)); P.vel.set(0, 0, 0);
+  // the tape: picture torn in bands (the grade's glitch), the timecode running back, the bob running backwards too
+  grade.uniforms.uGlitch.value = Math.max(grade.uniforms.uGlitch.value, 0.55 + 0.35 * Math.sin(R.t * 37) * Math.sin(R.t * 11)); P.bob -= dt * 6;
+  const tc = Math.max(0, RECALL.back * (1 - k)); HUD.vhsTc.textContent = 'TAPE -00:00:' + String(Math.ceil(tc)).padStart(2, '0') + '.' + String(Math.floor((tc % 1) * 30)).padStart(2, '0');
+  if (k >= 1) { S.rw = null; P.ground = P.pos.y <= 0.02; if (P.ground) P.pos.y = 0; HUD.vhs.classList.remove('on'); if (!(PLANE && PLANE.glitch)) grade.uniforms.uGlitch.value = 0; S.inv = Math.max(S.inv, 0.25); }
+}
+// Healing: in your own time stop, shoot the cube's small cubes. Each face of a small cube you hit (on the outside of the big cube)
+// stays lit (the glow it has when hit); light all nine of one side of the big cube and it gives you BAL.healAmt back, then that side
+// goes dark again. When your stop ends whatever is lit goes out. (js/cubeboss.js is not touched: this only keeps its own hit glow up.)
+const LIT = { on: new Map(), fade: 0, flashT: 0, face: '' };
+const _rq = new THREE.Quaternion(), _ln = new V3(), _ax = new V3(), _pq = new THREE.Quaternion();
+const AX = [['x', 0], ['y', 1], ['z', 2]];
+// the big cube's sides as they stand now, from where its small cubes are: the normal of each axis and the spacing of the cubes
+const FN = [new V3(), new V3(), new V3()], FSP = [2, 2, 2];
+function litFrame() {
+  for (let k = 0; k < 3; k++) { const pl = new V3(), mi = new V3(); let a = 0, b = 0; for (const c of BS.cubes) { const h = Math.round(c.home.getComponent(k)); if (h > 0) { pl.add(c.pos); a++; } else if (h < 0) { mi.add(c.pos); b++; } }
+    if (a && b) { FN[k].copy(pl.divideScalar(a)).sub(mi.divideScalar(b)); FSP[k] = FN[k].length() / 2; FN[k].normalize(); } }
+}
+function litFaceOf(c, p) {   // which outside face of this small cube the point p is on: 'x+', 'y-', ...
+  litFrame(); let best = '', bd = 0.25;
+  for (const [a, k] of AX) { const h = Math.round(c.home.getComponent(k)); if (!h) continue; _ln.copy(FN[k]).multiplyScalar(h); const d = _ln.dot(_ax.copy(p).sub(c.pos).normalize()); if (d > bd) { bd = d; best = a + (h > 0 ? '+' : '-'); } }
+  return best;
+}
+function litHit(idx, p) {
+  const c = BS.cubes[idx]; if (!c || !c.pos) return; const f = litFaceOf(c, p); if (!f) return;
+  const key = f + ':' + idx; if (LIT.on.has(key)) return; LIT.on.set(key, { idx, f, t: 0 }); SND.ping(p, false);
+  const n = [...LIT.on.values()].filter((v) => v.f === f).length;
+  if (n >= 9) {   // a whole side lit: health back
+    S.hp = Math.min(BAL.playerHP, S.hp + BAL.healAmt); LIT.face = f; LIT.flashT = 1; SND.tsOff(); showSub('+' + BAL.healAmt, 1.2);
+    setTimeout(() => { for (const [k, v] of LIT.on) if (v.f === f) LIT.on.delete(k); LIT.face = ''; }, 600);
+  }
+}
+function litBest() { const cnt = {}; for (const v of LIT.on.values()) cnt[v.f] = (cnt[v.f] || 0) + 1; return Math.max(0, ...Object.values(cnt)); }
+function litTick(dt) {
+  if (!(S.ts > 0) && LIT.on.size) LIT.fade += dt * 2.5; else if (S.ts > 0) LIT.fade = 0;
+  if (LIT.fade >= 1) { LIT.on.clear(); LIT.fade = 0; }
+  LIT.flashT = Math.max(0, LIT.flashT - dt * 1.6);
+  // a lit small cube keeps the glow it has when it is hit (the cube's own; nothing drawn over it), brighter as its side fills
+  for (const v of LIT.on.values()) { const c = BS.cubes[v.idx]; if (!c) continue; v.t += dt; const big = LIT.face === v.f ? LIT.flashT : 0; c.heat = Math.max(c.heat, (0.55 + 0.45 * Math.max(0, 1 - v.t * 4) + big * 0.45) * (1 - LIT.fade)); }
+  // the count while your stop runs
+  const show = S.ts > 0 && !PLANE && S.mode === 'fight'; HUD.lit.style.opacity = show ? '1' : '0';
+  if (show) { const t = `HEAL ${litBest()} / 9 <small>light one whole side of it</small>`; if (HUD.lit.innerHTML !== t) HUD.lit.innerHTML = t; }
 }
 function swapTo(slot) { if (slot === S.slot && S.swap < 0) return; if (PG.reloading || S.heal >= 0) return; PG.fireUp(); PG.aimUp(); S.swapTo = slot; S.swap = 0; SND.swap(); }
+
+
+// Q: a bubble of light around you that takes the next hit whole. A sphere around your body (seen whole from behind in third person,
+// as a rim of light round the edges of the screen in first person), with motes drifting on it; it bursts when it is hit.
+const SHB = (() => {
+  const U = { uT: { value: 0 }, uK: { value: 0 }, uB: { value: 0 } };
+  const mat = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    vertexShader: `#include <common>
+      #include <logdepthbuf_pars_vertex>
+      varying vec3 vN, vV, vP; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vP = position; vN = normalize(mat3(modelMatrix) * normal); vV = cameraPosition - w.xyz;
+      gl_Position = projectionMatrix * viewMatrix * w;
+      #include <logdepthbuf_vertex>
+      }`,
+    fragmentShader: `#include <logdepthbuf_pars_fragment>
+      uniform float uT, uK, uB; varying vec3 vN, vV, vP; void main(){
+      #include <logdepthbuf_fragment>
+      vec3 v = normalize(vV); float f = 1.0 - abs(dot(normalize(vN), v)); f = pow(f, 2.5);
+      // a faint hexagonal weave, drifting
+      vec2 q = vec2(atan(vP.z, vP.x) * 3.0, vP.y * 5.0) + vec2(uT * 0.15, 0.0); vec2 h = abs(fract(q * vec2(1.0, 0.577) + vec2(0.5 * floor(q.y * 0.577), 0.0)) - 0.5);
+      float edge = smoothstep(0.42, 0.5, max(h.x, h.y));
+      float a = uK * (0.05 + 0.55 * f + 0.10 * edge * (0.5 + f)) * (0.85 + 0.15 * sin(uT * 3.0 + vP.y * 4.0)) * (1.0 - uB);
+      gl_FragColor = vec4(vec3(0.45, 0.75, 1.5) * a + vec3(1.2, 1.4, 1.8) * uB * (1.0 - uB) * 0.6 * f, a); }` });
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 24), mat); ball.frustumCulled = false; ball.renderOrder = 5;
+  const N = 160, pos = new Float32Array(N * 3); for (let i = 0; i < N; i++) { const u = Math.random() * 2 - 1, t = Math.random() * TAU, r = Math.sqrt(1 - u * u); pos[i * 3] = r * Math.cos(t); pos[i * 3 + 1] = u; pos[i * 3 + 2] = r * Math.sin(t); }
+  const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const motes = new THREE.Points(pg, new THREE.PointsMaterial({ color: new THREE.Color(0.5, 0.8, 1.6), size: 0.035, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const g = new THREE.Group(); g.add(ball); g.add(motes); g.visible = false; scene.add(g);
+  const rim = el('fbShieldRim');
+  return { g, U, motes, rim };
+})();
+function raiseShield() {
+  if (S.shield || (S.shieldCD || 0) > 0 || S.dead >= 0 || S.mode !== 'fight' || S.bossTS > 0) return;
+  S.shield = true; S.shieldK = Math.max(S.shieldK || 0, 0.01); S.shieldBrk = 0; SND.ping(chest(), false); SPK.emit(chest(), 12, 2);
+}
+function breakShield() {
+  S.shield = false; S.shieldCD = BAL.shieldCD; S.shieldBrk = 1; S.inv = Math.max(S.inv, 0.5); S.shake = Math.max(S.shake, 0.5);
+  const c = chest(); SPK.emit(c, 40, 7); SND.ping(c, true); hitmark(true);
+}
+function fpShieldTick(dt, t) {
+  S.shieldK = lerp(S.shieldK || 0, S.shield ? 1 : 0, 1 - Math.exp(-dt * (S.shield ? 10 : 20)));
+  S.shieldBrk = Math.max(0, (S.shieldBrk || 0) - dt * 3);
+  const k = S.shieldK, br = S.shieldBrk, on = k > 0.01 || br > 0;
+  SHB.g.visible = on; SHB.rim.style.opacity = on ? ((S.shield ? k : 0) * 0.9 + br * 0.8) * (1 - TP.k) : 0;
+  if (!on) return;
+  SHB.g.position.set(P.pos.x, P.pos.y + 0.95, P.pos.z); SHB.g.scale.set(1.05, 1.2, 1.05).multiplyScalar((0.8 + 0.2 * k) * (1 + 0.5 * (1 - br) * (br > 0 ? 1 : 0)));
+  SHB.g.rotation.y = t * 0.3;
+  SHB.U.uT.value = t; SHB.U.uK.value = Math.max(k, br); SHB.U.uB.value = S.shield ? 0 : 1 - br;
+  SHB.motes.material.opacity = 0.8 * k;
+}
+
+/* ================= third person (F) ================= */
+// The fight is first person; F turns the view round to look at yourself from behind the shoulder (the user's one exception), and F again
+// goes back. Your body is only drawn then: a dark armoured figure with the machine gun, walking, jumping and guarding as you do.
+const TP = { on: false, dist: 5.5, side: 0.8, up: 0.8, k: 0 };   // (pulled further back: the user asked)
+const ME = (() => {
+  const g = new THREE.Group(); g.visible = false; scene.add(g);
+  const armor = new THREE.MeshStandardMaterial({ color: 0x6a6e78, metalness: 0.6, roughness: 0.4, envMap: env, envMapIntensity: 0.9 });
+  const cloth = new THREE.MeshStandardMaterial({ color: 0x34363c, metalness: 0.1, roughness: 0.9 });
+  const trim = new THREE.MeshStandardMaterial({ color: 0x3a1210, metalness: 0.5, roughness: 0.5, emissive: new THREE.Color(0.5, 0.06, 0.03), emissiveIntensity: 0.6 });
+  const visor = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 0.25, 0.12) });
+  const gunM = new THREE.MeshStandardMaterial({ color: 0x1b1c20, metalness: 0.85, roughness: 0.35, envMap: env, envMapIntensity: 0.7 });
+  const box = (w, h, d, m, x, y, z, par) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; (par || g).add(o); return o; };
+  const pivot = (x, y, z, par) => { const o = new THREE.Group(); o.position.set(x, y, z); (par || g).add(o); return o; };
+  const hips = pivot(0, 0.95, 0);
+  box(0.36, 0.16, 0.22, cloth, 0, 0, 0, hips);
+  const chest = pivot(0, 0.08, 0, hips);
+  box(0.44, 0.5, 0.26, armor, 0, 0.3, 0, chest); box(0.46, 0.06, 0.28, trim, 0, 0.12, 0, chest); box(0.3, 0.2, 0.06, armor, 0, 0.36, -0.15, chest);
+  const neck = pivot(0, 0.6, 0, chest);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.25, 0.24), armor); head.position.set(0, 0.13, 0); head.castShadow = true; neck.add(head);
+  box(0.18, 0.04, 0.02, visor, 0, 0.15, -0.125, neck); box(0.26, 0.06, 0.26, trim, 0, 0.27, 0, neck);
+  const limb = (x, y, par, len, w, m, foot) => { const top = pivot(x, y, 0, par); box(w, len, w, m, 0, -len / 2, 0, top); const mid = pivot(0, -len, 0, top); box(w * 0.9, len, w * 0.9, m === cloth ? armor : m, 0, -len / 2, 0, mid); if (foot) box(w, 0.08, w * 1.6, armor, 0, -len - 0.02, -0.05, mid); return { top, mid }; };
+  const legL = limb(-0.11, -0.04, hips, 0.44, 0.15, cloth, true), legR = limb(0.11, -0.04, hips, 0.44, 0.15, cloth, true);
+  box(0.16, 0.12, 0.2, armor, 0, 0.0, 0, pivot(-0.31, 0.52, 0, chest)); box(0.16, 0.12, 0.2, armor, 0, 0.0, 0, pivot(0.31, 0.52, 0, chest));   // pauldrons
+  const armL = limb(-0.3, 0.48, chest, 0.3, 0.11, armor), armR = limb(0.3, 0.48, chest, 0.3, 0.11, armor);
+  const gun = pivot(0, -0.3, 0, armR.mid); box(0.09, 0.12, 0.62, gunM, 0, -0.02, -0.18, gun); box(0.05, 0.05, 0.42, gunM, 0, 0.0, -0.66, gun); box(0.06, 0.16, 0.08, gunM, 0, -0.12, 0.02, gun);
+  box(0.03, 0.03, 0.03, visor, 0, 0.0, -0.88, gun);
+  const shield = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.04, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 0.85, 1.6), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+  shield.rotation.x = Math.PI / 2; shield.position.set(0, 0.32, -0.45); chest.add(shield);
+  return { g, hips, chest, neck, legL, legR, armL, armR, shield, ph: 0 };
+})();
+function meTick(dt) {
+  const show = TP.k > 0.02 && S.mode !== 'intro' && S.mode !== 'title'; ME.g.visible = show; if (!show) return;
+  ME.g.position.set(P.pos.x, P.pos.y, P.pos.z); ME.g.rotation.y = P.yaw;
+  const hs = Math.hypot(P.vel.x, P.vel.z), run = clamp(hs / RUN, 0, 1); if (P.ground) ME.ph += dt * (2 + hs * 1.25);
+  const sw = Math.sin(ME.ph) * (0.25 + 0.6 * run) * clamp(hs / 1.5, 0, 1), air = P.ground ? 0 : 1;
+  ME.legL.top.rotation.x = sw - air * 0.5; ME.legR.top.rotation.x = -sw - air * 0.2;
+  ME.legL.mid.rotation.x = Math.max(0, -sw) * 0.9 + air * 0.9; ME.legR.mid.rotation.x = Math.max(0, sw) * 0.9 + air * 0.6;
+  ME.hips.position.y = 0.95 - Math.abs(Math.cos(ME.ph)) * 0.04 * clamp(hs / 2, 0, 1); ME.chest.rotation.x = -0.12 * run;
+  const pt = clamp(P.pitch, -0.9, 0.9), g = 0;
+  ME.neck.rotation.x = pt * 0.5;
+  // the gun held out in both hands, raised with your look; the left arm comes up across you to guard
+  ME.armR.top.rotation.set(lerp(1.35 + pt * 0.8, 0.6, g), lerp(0, -0.4, g), -0.1); ME.armR.mid.rotation.set(lerp(0.15, 1.3, g), 0, 0);
+  ME.chest.rotation.x = -0.12 * run + 0.18 * g; ME.hips.position.y -= 0.08 * g; ME.legL.mid.rotation.x += 0.35 * g; ME.legR.mid.rotation.x += 0.35 * g; ME.legL.top.rotation.x -= 0.25 * g;
+  ME.armL.top.rotation.set(lerp(1.2 + pt * 0.8, 1.7, g), lerp(0.55, 0.2, g), lerp(0.35, 0.1, g)); ME.armL.mid.rotation.set(lerp(0.5, 1.4, g), 0, 0);
+  ME.shield.visible = false;
+}
+function toggleTP() { if (S.mode === 'intro' || S.mode === 'title') return; TP.on = !TP.on; }
 
 /* ================= being hurt, healing, dying ================= */
 function damage(n, from, inv) {
   if (S.dead >= 0 || S.mode !== 'fight' || S.inv > 0 || S.rw) return;   // (nothing touches you while you rewind: E)
   if (window.SCF_INFHP && window.SCF_INFHP()) return;   // Admin settings: Unlimited health
+  if (S.shield) { breakShield(); return; }   // Q: the shield takes this hit whole, from wherever it comes
   if (S.bossTS > 0) { n = Math.min(n, BAL.bossTsCap - S.bossDmg); if (n <= 0) return; S.bossDmg += n; inv = 0.25; }   // held in its time stop: 10 at most in all
   S.hp -= n; S.hurtT = 1; S.inv = inv == null ? 0.6 : inv; S.shake = Math.max(S.shake, 1.0); SND.hurt();
   if (S.hp <= 0) { S.hp = 0; S.dead = 0; S.mode = 'dead'; showMsg('<span style="color:#b8201a;letter-spacing:.5em">YOU DIED</span>', '', 3.2); }
 }
 function heal() { if (S.heals <= 0 || S.heal >= 0 || S.hp >= BAL.playerHP || S.dead >= 0 || S.reload >= 0 || S.swap >= 0) return; S.heal = 0; S.heals--; S.healed = false; }
 function resetFight() {
-  S.hist = []; S.rw = null; S.recallCD = 0; S.blinkCD = 0;
+  deathClear(); S.hist = []; S.rw = null; S.recallCD = 0; S.blinkCD = 0; S.blinkN = BLINKP.max; S.shield = false; S.shieldCD = 0; S.shieldK = 0; S.shieldBrk = 0; S.dj = false;
   clearHazards(); clearAnchors();
   if (PLANE) { try { PLANE.exit && PLANE.exit(); } catch (e) {} scene.remove(PLANE.root); PLANE = null; scene.background = S.saved.bg; scene.fog = S.saved.fog; camera.far = FAR0; camera.updateProjectionMatrix(); arena.root.visible = true; }
   bossVisible(true); BS.reset(); BS.core.visible = true; coreHalo.visible = true; HUD.anch.style.opacity = '0'; grade.uniforms.uTear.value = 0; grade.uniforms.uGlitch.value = 0; S.trans = null;
-  blinkCancel(); Object.assign(B, { hp: BAL.bossHP, hpShown: BAL.bossHP, phase: 1, state: 'fight', t: 0, next: 3.5, last: '', blinkCD: 14, droneCD: 12, dragCD: 0, planes: 0, stagger: 0, burst: false, said: false, said2: false, flare: 0 });
+  blinkCancel(); Object.assign(B, { regenDue: false, regenDone: false, giantCD: 20, cloneUsed: false, hp: BAL.bossHP, hpShown: BAL.bossHP, phase: 1, state: 'fight', t: 0, next: 3.5, last: '', blinkCD: 14, droneCD: 12, dragCD: 0, planes: 0, stagger: 0, burst: false, loose: false, flashT: 0, said: false, said2: false, flare: 0 });
+  BS.core.visible = true; coreHalo.visible = true;   // (again: blinkCancel above ran while it was still 'dead' and hid its core)
   for (const te of WINGS) { te.mode = 'idle'; te.t = 0; te.glow.visible = false; te.live = true; }
   Object.assign(S, { hp: BAL.playerHP, hpShown: BAL.playerHP, heals: BAL.heals, heal: -1, inv: 0, dead: -1, mode: 'fight', ts: 0, tsCD: 0, mag: MAG, reload: -1, slideLock: false, plane: null, end: -1, draw: 0, dodge: -1, dodgeCD: 0, bossTS: 0, bossDmg: 0 }); PG.reset();
   AU.setMuffle(false);
@@ -1030,8 +1603,14 @@ function resetFight() {
 /* ================= the entrance ================= */
 // You stand before it; your eyes are drawn up to its head (closer, as if you lean in to look), it wakes eye by eye, the head lifts,
 // the light runs down its neck to the core, which catches; the wings unfold; it roars. Then you are free.
+// after a win, E: everything as new, and the entrance again (the close-up on it waking)
+function rematch() {
+  resetFight();
+  B.state = 'dormant'; B.t = 0; B.next = 999; S.coreLit = false; S.roared = false; S.named = false; S.introAim = null; HUD.boss.style.opacity = '0'; showSub('', 0.1);
+  startIntro();
+}
 function startIntro() {
-  S.mode = 'intro'; S.intro = 0; HUD.title.style.display = 'none'; AU.musicIntro();
+  S.mode = 'intro'; S.intro = 0; TP.on = false; HUD.title.style.display = 'none'; AU.musicIntro();
   for (const te of WINGS) te.mode = 'dormant';
 }
 const INTRO_END = 10.6;
@@ -1063,8 +1642,8 @@ function start() { AU.init(); if (S.mode === 'title') startIntro(); }
 canvas.addEventListener('mousedown', (e) => {
   AU.init();
   if (!locked()) { try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => { dragging = true; }); } catch (err) { dragging = true; } }
-  if (S.bossTS > 0) return;   // held in its time stop
-  if (e.button === 2 && !paused() && S.mode === 'fight' && S.slot === 0) { PG.aimDown(); return; }   // right button: aim down the sights
+  if (S.bossTS > 0) { if (e.button === 0 && S.slot === 1 && !paused()) useTimeStop(); return; }   // held in its time stop: only your own time stop (the watch in hand)
+  if (e.button === 2) { if (!paused() && S.mode === 'fight') blinkTo(); return; }   // right button: the blink (no aiming down the sights in this fight)
   if (e.button !== 0 || paused() || !locked() || S.mode !== 'fight') return;
   if (S.slot === 0) PG.fireDown(); else useTimeStop();
 });
@@ -1081,14 +1660,15 @@ addEventListener('mousemove', (e) => {
 let wheelT = 0;
 addEventListener('wheel', (e) => { if (paused() || S.mode !== 'fight' || S.bossTS > 0 || Math.abs(e.deltaY) < 1) return; const now = performance.now(); if (now - wheelT < 180) return; wheelT = now; swapTo(1 - (S.swap >= 0 ? S.swapTo : S.slot)); }, { passive: true });
 addEventListener('keydown', (e) => {
-  keys[e.code] = true; AU.init(); if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) S.jumpBuf = 0.15; }
+  keys[e.code] = true; AU.init(); if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) { S.jumpBuf = 0.15; if (!P.ground && !(S.bossTS > 0)) S.djReq = true; } }
   if (paused() || e.repeat) return;
-  if (S.mode === 'fight' && !(S.bossTS > 0)) { if (e.code === 'KeyR' && S.slot === 0) startReload(); if (e.code === 'Digit1') swapTo(0); if (e.code === 'Digit2' && !e.repeat) useTimeStop(); if (e.code === 'KeyQ') heal(); if (e.code === 'KeyF' && !e.repeat) blinkTo(); if (e.code === 'KeyE' && !e.repeat) recall(); }   // 2: the time stop at once, the gun stays in your hands
-  if (S.mode === 'victory' && e.code === 'KeyE' && B.said2) { resetFight(); }
+  if (S.mode === 'fight' && S.bossTS > 0 && e.code === 'KeyR' && !e.repeat) useTimeStop();   // the one thing you can do while it holds you
+  if (S.mode === 'fight' && !(S.bossTS > 0)) { if (e.code === 'Digit1') swapTo(0); if (e.code === 'KeyR' && !e.repeat) useTimeStop(); if (e.code === 'KeyQ' && !e.repeat) raiseShield(); if (e.code === 'KeyE' && !e.repeat) recall(); if (e.code === 'KeyF' && !e.repeat) toggleTP(); }   // R: the time stop at once, the gun stays in your hands
+  if (S.mode === 'victory' && e.code === 'KeyE' && B.said2) { rematch(); }
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; dragging = false; PG.fireUp(); PG.aimUp(); });
-if (window.SCF_G) window.SCF_G.setPages(() => [{ t: 'The Kernel', html: '<p>A cube of red light in a black frame. It comes apart to strike, and what it keeps inside shows.</p><p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to move, <kbd>Shift</kbd> to sprint, <kbd>Space</kbd> to jump (shockwaves and floor sweeps can be jumped).</p><p>Hold left click to fire the machine gun (it never runs dry). Shut, only its shell can be hit, for little. When it comes apart to attack, shoot the core between the cubes.</p><p><kbd>2</kbd>: time stop at once (or switch to the watch with the mouse wheel and left click): everything but you stands still for 5 s; then 15 s to recharge, counted from when it ends.</p><p><kbd>F</kbd> to blink to where you are looking on the floor (up to 20 m, every 3 s). <kbd>E</kbd> to go back to where you were 3 s ago, untouchable on the way (every 7 s; your health stays as it is). <kbd>Q</kbd> to heal (three times).</p><p>Red X on the floor: two laser beams about to sweep; jump them or dodge through. Red rings: a cube or a spike about to land. A cube sweeping the floor drags a beam: jump it. Dragged into another plane: break the seven anchors to get back (look up: three float high in the sky), and its core is left open.</p>' }]);
+if (window.SCF_G) window.SCF_G.setPages(() => [{ t: 'The Kernel', html: '<p>A cube of red light in a black frame. It comes apart to strike, and what it keeps inside shows.</p><p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to move, <kbd>Shift</kbd> to sprint, <kbd>Space</kbd> to jump (shockwaves and floor sweeps can be jumped).</p><p>Hold left click to fire the machine gun (it never runs dry). Shut, only its shell can be hit, for little. When it comes apart to attack, shoot the core between the cubes.</p><p><kbd>R</kbd>: time stop at once (even while its own time stop holds you: yours takes it over) (or switch to the watch with the mouse wheel and left click): everything but you stands still for 5 s; then 15 s to recharge, counted from when it ends.</p><p>Right click to blink to where you are looking on the floor (up to 20 m; up to 3 held, one back every 3 s). <kbd>E</kbd> to go back to where you were 3 s ago, untouchable on the way (every 7 s; your health stays as it is). <kbd>F</kbd> to look at yourself from behind (third person), <kbd>F</kbd> again for first person. <kbd>Q</kbd>: a shield around you that takes the next hit whole, from any side (it stays up until something hits it; then 8 s to raise it again). Press <kbd>Space</kbd> again in the air for a second jump. To heal: in your time stop, shoot the small cubes until one whole side of it is lit pale blue (+45).</p><p>Red X on the floor: two laser beams about to sweep; jump them or dodge through. Red rings: a cube or a spike about to land. A cube sweeping the floor drags a beam: jump it. Dragged into another plane: break the seven anchors to get back (look up: three float high in the sky), and its core is left open.</p>' }]);
 
 /* ================= every frame ================= */
 canvas.style.display = 'block';
@@ -1115,14 +1695,14 @@ function frame(now) {
     evTick();
     bossTick(wdt, rdt);
     for (const te of WINGS) if (te.g.visible) tentTick(te, wdt);
-    for (const x of XL) xTick(x, wdt); for (let i = XL.length - 1; i >= 0; i--) if (XL[i].gone) XL.splice(i, 1);
+    S.xFreeze = Math.max(0, (S.xFreeze || 0) - wdt); for (const x of XL) { xTick(x, S.xFreeze > 0 ? 0 : wdt); x.arms.forEach((A) => A.core.material.color.setRGB(...(S.xFreeze > 0 ? [1.2, 1.6, 2.4] : [2.4, 0.6, 0.3]))); } for (let i = XL.length - 1; i >= 0; i--) if (XL[i].gone) XL.splice(i, 1);
     for (const f of feathers) featherTick(f, wdt); for (let i = feathers.length - 1; i >= 0; i--) if (feathers[i].gone) feathers.splice(i, 1);
     for (const d of decals) decalTick(d, wdt); for (let i = decals.length - 1; i >= 0; i--) if (decals[i].gone) decals.splice(i, 1);
     for (const w of waves) waveTick(w, wdt); for (let i = waves.length - 1; i >= 0; i--) if (waves[i].gone) waves.splice(i, 1);
     for (const d of drones) droneTick(d, wdt); for (let i = drones.length - 1; i >= 0; i--) if (drones[i].gone) drones.splice(i, 1);
     for (const b of bolts) boltTick(b, wdt); for (let i = bolts.length - 1; i >= 0; i--) if (bolts[i].gone) bolts.splice(i, 1);
-    for (const a of anchors) anchorTick(a, wdt); for (let i = anchors.length - 1; i >= 0; i--) if (anchors[i].gone) anchors.splice(i, 1);
-    SPK.tick(wdt); GORE.tick(wdt); DUST.tick(wdt);
+    litTick(rdt); for (const a of anchors) anchorTick(a, wdt); for (let i = anchors.length - 1; i >= 0; i--) if (anchors[i].gone) anchors.splice(i, 1);
+    SPK.tick(wdt); GORE.tick(wdt); DUST.tick(wdt); BLK.tick(rdt);
     if (B.state === 'dead') B.t += 0;   // (its own clock runs in bossTick)
     planeTick(wdt); transTick(rdt);
     if (!PLANE) arena.tick(wdt, WT, B.phase > 1 ? 1 : 0); else if (PLANE.tick) PLANE.tick(wdt, WT);
@@ -1134,6 +1714,12 @@ function frame(now) {
   let dip = 0, roll = 0; if (S.dodge >= 0) { const u = S.dodge / DODGE.dur; dip = Math.sin(u * Math.PI) * 0.28; roll = -Math.sin(u * Math.PI) * 0.06 * (S.dodgeTilt || 0); }
   camera.position.y -= dip; camera.rotation.set(P.pitch, P.yaw, roll);
   if (S.shake > 0) { S.shake = Math.max(0, S.shake - rdt * 2.5); const k = S.shake * S.shake; camera.rotation.x += (Math.random() - 0.5) * 0.02 * k + S.kick * 0.012; camera.rotation.z += (Math.random() - 0.5) * 0.02 * k; }
+  // third person (F): the camera eased out behind your right shoulder, kept off the floor
+  TP.k = lerp(TP.k, TP.on && S.mode !== 'intro' && S.mode !== 'title' ? 1 : 0, 1 - Math.exp(-rdt * 10));
+  if (TP.k > 0.001) { camera.updateMatrixWorld(); const bk = new V3(0, 0, 1).applyQuaternion(camera.quaternion), rt = new V3(1, 0, 0).applyQuaternion(camera.quaternion);
+    camera.position.addScaledVector(bk, TP.dist * TP.k).addScaledVector(rt, TP.side * TP.k); camera.position.y = Math.max(0.3, camera.position.y + TP.up * TP.k); }
+  if (VM.pass) VM.pass.enabled = TP.k < 0.5;   // your hands and gun up close only in first person
+  meTick(rdt); fpShieldTick(rdt, grade.uniforms.uTime.value); eyeTick(rdt);
   camera.updateMatrixWorld();
   if (!pz) vmTick(rdt, grade.uniforms.uTime.value);
   hudTick(rdt);
@@ -1141,7 +1727,7 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 // a handle for testing from the console
-window.__bossPos = () => BOSS.position.toArray().map((v) => v.toFixed(1)).join(","); window.__R = renderer; window.__SC = scene; window.__boss = { PG, P, S, B, anchors, BAL, BS, WINGS, camera, doAttack, startIntro, resetFight, damage, hurtBoss, enterPlane, exitPlane, startTrans, makeX, featherFall, phase2, get PLANE() { return PLANE; }, skip() { S.intro = INTRO_END - 0.01; } };
+window.__bossPos = () => BOSS.position.toArray().map((v) => v.toFixed(1)).join(","); window.__R = renderer; window.__SC = scene; window.__boss = { CLONE, PG, P, S, B, anchors, litHit, LIT, canStand, BAL, BS, WINGS, camera, doAttack, startIntro, resetFight, damage, hurtBoss, enterPlane, exitPlane, startTrans, makeX, featherFall, phase2, get PLANE() { return PLANE; }, skip() { S.intro = INTRO_END - 0.01; } };
 
 // Everything the planes need is made while the loading screen is still up, so being dragged into one mid-fight never stalls: each plane is
 // built, then put in the scene for a moment with its own sky, fog and lights (and an anchor), opened (enter), everything in it shown, its

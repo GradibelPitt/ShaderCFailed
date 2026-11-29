@@ -2,7 +2,7 @@
 // fight. The file is 1:08.26 to 2:58.02 of the user's chosen track (the loop end moved from 3:00 to the nearest matching beat, with a
 // 0.1 s crossfade baked into its head), so an AudioBufferSourceNode with loop = true runs on forever with no gap or click.
 // installBGM(AU) takes over AU.musicIntro / musicBattle / musicStop / musicEnd / musicTick of js/fb_audio.js:
-//  - the entrance keeps the synthesized score timed to the boss waking (js/fb_audio.js); the track starts as the fight begins.
+//  - the track starts with the entrance (the user's call: no synthesized score any more, the two overlapped).
 //  - dying no longer cuts the music: it dips while you are dead and comes back up when you start again, without restarting.
 //  - only the boss's death really stops it (a slow fade), before the closing chord.
 //  - if the file can't be loaded, the old synthesized orchestra plays instead.
@@ -40,9 +40,8 @@ export function installBGM(AU) {
   }
   const bossDead = () => { const b = window.__boss; return !!(b && b.B && b.B.state === 'dead'); };
 
-  AU.musicIntro = function () {   // the entrance stays the synthesized score timed to the waking; the track follows it
-    decode(); M.want = false; kill(0.5);
-    old.intro.call(AU); M.introUntil = AU.ac ? AU.ac.currentTime + 9.4 : 0; M.want = true;
+  AU.musicIntro = function () {   // only the user's track, from the entrance on (no synthesized score: the two would play over each other)
+    decode(); M.introUntil = 0; M.want = true; start();
   };
   AU.musicBattle = function (phase) {
     decode(); M.want = true;
