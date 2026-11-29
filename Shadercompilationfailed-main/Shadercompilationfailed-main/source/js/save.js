@@ -15,6 +15,7 @@
 //              screen then lists every place, and the G book's Level select button opens, visited or not
 //   allItems   true when Admin settings has put every thing there is to carry in your hands; adminItems: the ids it gave (taken back when it is turned off)
 //   ach        the achievements earned in this save (ids; js/achieve.js)
+//   infHP      true while Admin settings' Unlimited health is on: no damage, no dying (ask window.SCF_INFHP())
 //   adminUsed  true once Admin settings has unlocked all levels in this save, even if it was turned off again
 //   gun        true once the size gun (伸缩枪) at the end of the flooded passages behind the pool has been found (js/sizegun.js: Z smaller, X bigger)
 'use strict';
@@ -82,4 +83,6 @@
       if (made.length) write(); return made;
     },
   };
+  // Admin settings > Unlimited health (无限血量): true while this save takes no damage. Every combat scene asks this in its damage().
+  window.SCF_INFHP = () => !!(window.SCF_SAVE && window.SCF_SAVE.get('infHP'));
 })();

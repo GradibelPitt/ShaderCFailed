@@ -541,26 +541,6 @@ function panel(w, h, x, y, z, ry = 0) { return rbox(w, h, 0.045, 0.02, M.orange,
   rbox(1.5, 0.08, 1.5, 0.03, M.mintPale, 5.4, 1.35, -3.6);
 })();
 
-// the little booklet leaning on the pink cushion — it flashes until it has been picked up once
-const bookMats = []; let bookPivot = null, bookArrow = null, bookSeen = false;   // the book turns slowly; a short white arrow bobs over it until it has been read
-(function () {
-  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 332; const c = cv.getContext('2d');
-  c.fillStyle = '#ffd84a'; c.fillRect(0, 0, 256, 332); c.fillStyle = '#fff8dc'; c.fillRect(16, 16, 224, 300);
-  for (const [x, y, r, col] of [[70, 215, 40, '#d993c2'], [150, 235, 48, '#7fe3a8'], [200, 180, 30, '#e8742e'], [112, 170, 26, '#c4d232']]) { c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); c.fillStyle = 'rgba(255,255,255,.55)'; c.beginPath(); c.arc(x - r * 0.3, y - r * 0.35, r * 0.22, 0, 7); c.fill(); }
-  c.fillStyle = '#e0692a'; c.textAlign = 'center'; c.font = 'bold 40px "Comic Sans MS", "Trebuchet MS", sans-serif'; c.fillText('WELCOME', 128, 70); c.fillText('BACK!', 128, 112);
-  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
-  const paper = std({ color: 0xfff3cf, roughness: 0.8, emissive: 0xffd84a, emissiveIntensity: 0 }), cover = std({ map: tex, roughness: 0.55, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0 });
-  bookMats.push(paper, cover);
-  bookPivot = new THREE.Group(); bookPivot.position.set(-5.32, 0, 5.25); bookPivot.rotation.y = Math.PI / 2 - 0.25; scene.add(bookPivot);
-  const m = add(new THREE.BoxGeometry(0.2, 0.26, 0.014), [paper, paper, paper, paper, cover, paper], 0, 0.128, 0, { parent: bookPivot, cast: false });
-  m.rotateX(-0.3);
-  // the arrow: a short white shaft and head, pointing down at the book
-  const am = std({ color: 0xffffff, roughness: 0.35 });
-  bookArrow = new THREE.Group(); bookArrow.position.set(-5.32, 0.42, 5.25); scene.add(bookArrow);
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.07, 20), am); shaft.position.y = 0.075; bookArrow.add(shaft);
-  const head = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.075, 28), am); head.rotation.x = Math.PI; head.position.y = 0.0; bookArrow.add(head);
-})();
-
 // left: tall ladder posts, a foam roller, loose bits
 (function () {
   post(-5.7, -1.7, 0, [1.2, 2.4, 3.42]); post(-4.7, -1.7, 0, [1.2, 2.4, 3.42]); post(-5.7, 0.3, 0, [1.2, 2.4, 3.42]);
@@ -650,7 +630,8 @@ const causticMat = new THREE.ShaderMaterial({
 });
 // What carries over between scenes (js/save.js). Shrunk on the little stairs in the checkerboard rooms, you come here shrunk too.
 const SAVE = window.SCF_SAVE || { get: () => undefined, set() {}, add() {} };
-SAVE.set('scene', 'playroom');   // Continue on the main menu brings you back here
+SAVE.set('scene', 'playroom');
+if (window.SCF_PROG) window.SCF_PROG.where(() => (RH.k > 0.5 ? 'river' : 'pool'));   // the G book's Progress page: up the shaft is the river, the rest is the pool   // Continue on the main menu brings you back here
 let small = !!SAVE.get('small');   // changes with the size gun (window.__sizeGunScene below)
 // Behind the pool: a round mesh door hanging open low on the deep-end wall, and behind it a pipe and a small flooded maze under the deck.
 // The way in is a circle GR.r across: someone your usual size (taller than it is wide) does not fit; shrunk, you swim straight in.
@@ -902,6 +883,7 @@ const mazePipeMat = mazeMat.clone(); mazePipeMat.uniforms = mazeUni; mazePipeMat
     door.position.set(-(GR.r + 0.012), 0, 0); door.rotation.y = Math.PI; pivot.add(door);
     const dr = new THREE.Mesh(new THREE.TorusGeometry(GR.r + 0.005, 0.014, 10, 40), rim); dr.position.copy(door.position); pivot.add(dr);
     const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.12, 12), rim); pivot.add(hinge);
+    grate.glow = [door.material, rim]; for (const m of grate.glow) { m.emissive = new THREE.Color(0xd8fff0); m.emissiveIntensity = 0; }   // a faint slow shimmer so it can be found (see frame)
     grate.pivot = pivot; pivot.rotation.y = -1.95 * grate.t;   // shut flat against the wall, or (once opened) hanging open out into the pool
     for (const m of [door, dr, hinge]) { m.castShadow = true; m.receiveShadow = true; }
     // at your usual size you are taller than the opening is wide, so only the shrunk you fits through (and see stepPlayer: no growing in there)
@@ -996,7 +978,7 @@ let scaleK = small ? 0.42 : 1, PS, PR, H_STAND, H_CROUCH, EYE;
 function setScale(k) { scaleK = k; PS = PS0 * k; PR = 0.28 * PS; H_STAND = 1.7 * PS; H_CROUCH = 0.86 * PS; EYE = 0.1 * PS; }
 setScale(scaleK);
 const player = {
-  // you start by the welcome booklet, the room ahead of you
+  // you start by the pink cushion in the corner, the room ahead of you
   pos: new V3(-4.75, 0.08, 7.75), vel: new V3(), yaw: -0.13, pitch: 0.05, h: H_STAND, crouch: false, onGround: false, ground: 0,
   swim: false, mode: 'walk', slip: 0, bob: 0, rideCool: 0, frozen: false, blocked: 0, hop: 0, mantle: null,
 };
@@ -1197,7 +1179,7 @@ function abcStep(dt) {
   if (!abcArmed || abcCool > 0 || !player.onGround) return;
   abcArmed = false; abcCool = 0.6;
   const to = !small, S = window.__sizeGunScene; if (!to && !S.can(false)) return;
-  S.apply(to); SAVE.set('small', to); if (window.SizeGun) window.SizeGun.refresh();
+  S.apply(to); SAVE.set('small', to); if (window.SizeGun) window.SizeGun.refresh(); if (window.SCF_PROG) window.SCF_PROG.mark('pool.blocks');
   if (AC) try { const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(to ? 660 : 330, t); o.frequency.exponentialRampToValueAtTime(to ? 1320 : 165, t + 0.25);
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.06, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3); o.connect(g); g.connect(acOut); o.start(t); o.stop(t + 0.35); } catch (e) { /* sound is optional */ }
 }
@@ -1258,19 +1240,39 @@ window.__sizeGunScene = {
   },
   apply(toSmall) { if (awayStore) { small = toSmall; window.__storeSize.apply(toSmall); return; } small = toSmall; if (!toSmall && growY !== null) { player.pos.y = growY; player.pos.x = growXZ[0]; player.pos.z = growXZ[1]; } growY = null; },
 };
-const BOOK = new V3(-5.32, 0.13, 5.25), bookEl = document.getElementById('book'), epEl = document.getElementById('ep'), _bp = new V3();
-function bookAim() { camera.getWorldDirection(_cd); const c = camera.position, dx = BOOK.x - c.x, dy = BOOK.y - c.y, dz = BOOK.z - c.z, d = Math.hypot(dx, dy, dz); return d < 1.5 && (dx * _cd.x + dy * _cd.y + dz * _cd.z) / d > 0.6; } let bookOpen = false;
-function setBook(on) { bookOpen = on; if (on && !bookSeen) { bookSeen = true; bookArrow.visible = false; epEl.style.display = 'none'; } bookEl.style.display = on ? 'block' : 'none'; bookEl.style.filter = `grayscale(${grade.uniforms.uGray.value.toFixed(2)})`; }
+const epEl = document.getElementById('ep'), _bp = new V3();
+// The welcome booklet is now the G book's first pages here: in the pool itself (not up the shaft, not through the glass, not off in the store).
+// Until this save has opened the G book once, a line low on the screen says to press G (older saves that read the booklet count as read).
+const POOL_PAGES = [
+  { t: 'Welcome back!', html: '<p>This was your favorite place to play when you were little.</p>'
+    + '<p>Walk up to a ball and press <kbd>E</kbd> to pick it up, then <kbd>E</kbd> again to throw it.</p>'
+    + '<p class="gbFun">Have fun throwing balls into different places!</p>'
+    + '<div class="gbDots"><i style="background:#d993c2"></i><i style="background:#c4d232"></i><i style="background:#7fe3a8"></i><i style="background:#e8742e"></i></div>' },
+  { t: 'The slides', html: '<p>Stand on a slide, or look at one up close, and press <kbd>E</kbd> to ride it down.</p>'
+    + '<p>The water is warm. Swim anywhere you like; <kbd>Space</kbd> takes you up, <kbd>C</kbd> down.</p>'
+    + '<p>There is more to this room than it looks. Look low, look in corners.</p>' },
+];
+const inPool = () => !awayStore && RH.k < 0.5 && !(MIR && MIR.on);
+if (window.SCF_G) window.SCF_G.setPages(() => (inPool() ? POOL_PAGES : []));
+{ const st = document.createElement('style'); st.textContent = "#gmenu .gbFun{font-size:26px;color:#c2478f;margin-top:12px}#gmenu .gbDots{display:flex;gap:8px;justify-content:center;margin-top:10px}#gmenu .gbDots i{width:20px;height:20px;border-radius:50%;display:block}"
+  + "#ghint{position:fixed;left:50%;bottom:calc(16vh + env(safe-area-inset-bottom));transform:translateX(-50%) rotate(-1.5deg);padding:10px 20px 11px;border-radius:10px;background:#fff8dc;color:#35424a;font:24px/1.2 'Gochi Hand','Comic Sans MS',cursive;box-shadow:0 10px 30px rgba(0,0,0,.45),inset 0 0 0 4px #ffd84a;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .8s;z-index:8}"
+  + "#ghint.on{opacity:1}#ghint kbd{display:inline-block;padding:0 9px;margin:0 3px;border-radius:7px;background:#74e3a0;color:#17402b;box-shadow:0 3px 0 #3fae72;animation:epb .9s ease-in-out infinite}";
+  document.head.appendChild(st); }
+const gHintEl = document.createElement('div'); gHintEl.id = 'ghint'; gHintEl.innerHTML = 'Press <kbd class="gk">G</kbd> for help'; document.body.appendChild(gHintEl);
+let gRead = !!SAVE.get('gRead') || (Array.isArray(SAVE.get('found')) && SAVE.get('found').includes('pool.book'));
+function gHint() {
+  if (!gRead && window.SCF_G && window.SCF_G.isOpen() && inPool()) { gRead = true; SAVE.set('gRead', true); }
+  const on = !gRead && inPool() && !player.frozen && !(window.SCF_LOADING && window.SCF_LOADING.active);
+  if (gHintEl.classList.contains('on') !== on) gHintEl.classList.toggle('on', on);
+}
 function interact() {
   if (player.frozen) return;
-  if (bookOpen) { setBook(false); return; }
   if (gunNear()) { takeGun(); return; }
   if (grateNear()) { openGrate(); return; }
   if (RH.doorNear(camera.position, camera.getWorldDirection(_cd))) { openRiverDoor(); return; }
   if (held >= 0) { throwBall(); return; }
   if (player.mode === 'sit') { standUp(); return; }
   if (chairNear()) { sitDown(); return; }
-  if (bookAim()) { setBook(true); return; }
   const b = pickBall(); if (b >= 0) { held = b; bsleep[b] = 0; return; }
   if (player.mode !== 'walk' || blink) return;
   for (const sl of slides) { const k = nearestOnSlide(sl, player.pos, 0.5); if (k >= 0 && sl.samples[k].s < sl.L - 0.5) { startRide(sl, sl.samples[k].s, 1.6); return; } }
@@ -1322,7 +1324,7 @@ function ballStep(dt) {
     if (tk >= 0) {
       const T = TUN[tk], dirn = bOut[i] ? -1 : 1;
       bv[o] += T.ix * 3.2 * dirn * dt; bv[o + 2] += T.iz * 3.2 * dirn * dt;        // something draws it in, then lets it go
-      if (!bIn[i]) { bIn[i] = 1; tintBall(i, 0.015); if (!bOut[i]) { if (dread >= 8 && grade.uniforms.uGray.value > 0.97) startTeleport(); dread++; if (dread === 1) { musicDead = true; tapeStop(); grade.uniforms.uGray.value = 0.38; grade.uniforms.uHappy.value = 0; } try { wail(tk); } catch (e) { /* sound is optional */ } } }
+      if (!bIn[i]) { bIn[i] = 1; tintBall(i, 0.015); if (!bOut[i] && !(MIR && MIR.on)) { if (dread >= 8 && grade.uniforms.uGray.value > 0.97) startTeleport(); dread++; if (dread === 1) { musicDead = true; tapeStop(); grade.uniforms.uGray.value = 0.38; grade.uniforms.uHappy.value = 0; } try { wail(tk); } catch (e) { /* sound is optional */ } } }
       if (!bOut[i] && (bp[o] - T.mx) * T.ix + (bp[o + 2] - T.mz) * T.iz > BALL_D) {
         const B = TUN[1 - tk], u = (bp[o] - T.mx) * -T.iz + (bp[o + 2] - T.mz) * T.ix, sp = Math.max(2.4, Math.hypot(bv[o], bv[o + 2]));
         bp[o] = B.mx + B.ix * BALL_D + B.iz * u; bp[o + 2] = B.mz + B.iz * BALL_D - B.ix * u; bv[o] = -B.ix * sp; bv[o + 2] = -B.iz * sp; bOut[i] = 1;
@@ -1654,7 +1656,7 @@ function startHum() {
 }
 function startTeleport() {
   if (leaving || RH.k > 0.2) return;   // not while you are up in the river hall
-  leaving = performance.now();
+  leaving = performance.now(); if (window.SCF_PROG) window.SCF_PROG.mark('pool.end');
   if (hum) { try { hum.g.gain.value = 0; } catch (e) {} }
   startCollapse();   // the playroom caves in on you in black and white blocks; the collapse section below sends you on to level1.html
 }
@@ -1685,7 +1687,7 @@ function groundBelow(x, y, z) { _cRay.origin.set(x, y, z); _cRay.direction.copy(
 const cellOf = (x, z) => { const i = Math.floor((x + RX) / CS), j = Math.floor((z - Z0) / CS); return i < 0 || j < 0 || i >= CNX || j >= CNZ ? -1 : j * CNX + i; };
 function startCollapse() {
   const cam = camera.position.clone();
-  player.frozen = true; held = -1; if (bookOpen) setBook(false); epEl.style.display = 'none';
+  player.frozen = true; held = -1; epEl.style.display = 'none';
   const feet = player.mode === 'walk' && !player.swim ? player.pos.y : groundBelow(cam.x, cam.y + 0.05, cam.z);
   const pc = cellOf(cam.x, cam.z);
   const B = [];   // blocks: {p, v, q, w, kind, state, delay, white, col}
@@ -1874,7 +1876,6 @@ addEventListener('keydown', (e) => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
   if (e.repeat) return; keys[e.code] = true; initAudio(); startMusic();
   if (e.code === 'KeyM') musicPick.click();
-  if (e.code === 'Escape' && bookOpen) setBook(false);
   if (e.code === 'KeyE') interact();
   if (e.code === 'KeyC' && !player.swim && player.mode === 'walk') { cDownAt = performance.now(); if (player.crouch) { player.crouch = false; cToggledOn = false; } else { player.crouch = true; cToggledOn = true; } }
 });
@@ -1965,20 +1966,43 @@ placeCamera(0);
   scene.remove(cubeCam);
 }
 // the mirror pool: the glass at the end of the low pink tube, in the right-hand frame by the back wall
-MIR = buildMirror({ renderer, scene, camera, a: 4.195, disc: [4.195, 0.62, -2.0], skip: [causticMat], waters: [waterTop, waterUnder], glass: M.glass,
+MIR = buildMirror({ renderer, scene, camera, a: 4.195, disc: [4.195, 0.62, -2.0], skip: [causticMat], waters: [waterTop, waterUnder], glass: M.glass, discReflect: 'stare',
   pool: { x0: -PX, x1: PX, z0: PZ0, z1: PZ1, y0: PBOT, y1: WATER_Y } });
-// Back up to the glass and keep backing into it (S, facing away): the slime gathers in from the edges, more the longer you keep at it, and when
-// it has closed over the screen you are through. In or out, the same way. Your body stays in the real room: going through reflects it in the glass.
+// Get up close to the glass and look into it (re-align it, as in Antichamber), or walk into it: the slime closes in round your view, slowly
+// while you look, fast if you push on into it (W); the glass gives way to the true reflection, and the view pulls in a little; when
+// only a small hole is left you are through, carrying on the way you were looking. In or out, the same way. Your body stays in the real room:
+// going through reflects it in the glass. (Seen from your body, looking into the glass from inside the reflection is the same test.)
+const _ma = new V3();
+function mirrorAim() {   // 0..1: how much the glass fills where you look (0 when you are not near it)
+  const p = player.pos;
+  if (!(player.mode === 'walk' && !player.swim && !player.mantle && !blink && !CL && !leaving && !player.frozen
+    && Math.abs(p.z - MIR.disc.z) < 0.9 && p.x > MIR.a - 1.3 && p.x < MIR.a && p.y < 1.0)) return 0;
+  camera.getWorldDirection(_cd); const c = camera.position, dx = MIR.a - c.x;
+  if (dx < 0.005 || dx > 1.25 || _cd.x < 0.25) return 0;   // near, and turned toward it
+  // where the middle of your view meets the glass's plane: on the glass counts fully, a little off it still counts some
+  // (pressed right up against it, it fills the view wherever you look: that counts too)
+  const t = dx / _cd.x, hy = c.y + _cd.y * t - MIR.disc.y, hz = c.z + _cd.z * t - MIR.disc.z, off = Math.hypot(hy, hz);
+  const R = 0.36, onIt = sstep(R + 0.06 + 0.5 * dx, R * 0.7, off), close = sstep(0.32, 0.12, dx) * sstep(0.2, 0.55, _cd.x);
+  return Math.max(onIt, close) * sstep(1.25, 0.7, dx);
+}
+// pushing into it (W held while it is in front of you, close): the dark comes fast
+function mirrorRush(q) { return q > 0.25 && keys.KeyW && !keys.KeyS && MIR.a - camera.position.x < 0.45; }
 function mirrorStep(dt) {
   if (MIR.on && (CL || leaving || RH.k > 0.02 || player.pos.y > H)) { MIR.exit(); return; }   // the room coming down, or up the shaft: back to the real thing
-  const p = player.pos, zone = player.mode === 'walk' && !player.swim && !player.mantle && !blink && !CL && !leaving && !player.frozen
-    && Math.abs(p.z - MIR.disc.z) < 0.7 && p.x > MIR.a - 1.8 && p.x < MIR.a && p.y < 1.0;
-  const backing = zone && keys.KeyS && !keys.KeyW && -Math.sin(player.yaw) < -0.25;   // facing away from the glass, stepping back towards it
-  const touching = backing && p.x > MIR.a - PR - 0.09 && Math.abs(p.z - MIR.disc.z) < 0.34;
-  if (MIR.slimeStep(dt, backing, touching)) {
+  const q = mirrorAim();
+  if (MIR.slimeStep(dt, q, mirrorRush(q))) {
     MIR.cross(); player.yaw = -player.yaw; player.vel.x = -player.vel.x; heldSnap = true;
     if (MIR.on) markVisited('mirror');
   }
+}
+// while you stare, the view narrows a little, as if drawn into the glass, by about what the step through will take you forward;
+// at the crossing it is back to normal, so the picture in the hole carries on into the picture on the other side
+const FOV0 = camera.fov;
+function stareFov() {
+  const pull = MIR.pull; let t = 1;
+  if (pull > 0) { const d = clamp(MIR.a - camera.position.x, 0.05, 1.2), m = (d + 3) / (3 - d); t = 1 / (1 + (m - 1) * pull); }
+  const f = 2 * Math.atan(Math.tan(FOV0 * Math.PI / 360) * t) * 180 / Math.PI;
+  if (Math.abs(camera.fov - f) > 0.01) { camera.fov = f; camera.updateProjectionMatrix(); }
 }
 
 
@@ -2059,11 +2083,8 @@ function frame(now) {
   if (music) { const gn = music.out && music.out.gain; const mq = MIR && MIR.on ? 0 : 1;   /* no music at all in the mirror */ if (gn) { if (music.g0 === undefined) music.g0 = gn.value; gn.value = music.g0 * (1 - 0.85 * RH.k) * mq; } else if (music.el) music.el.volume = 0.3 * (1 - 0.85 * RH.k) * mq; }   // the playroom's music is far away up here
   wUni.uTime.value = time; wUni.uCam.value.copy(cp);
   grade.uniforms.uTime.value = time; grade.uniforms.uUnder.value = under; grade.uniforms.uFade.value = leaving ? grade.uniforms.uFade.value : Math.max(fade, corrDark());
-  if (!bookSeen) {
-    bookArrow.position.y = 0.4 + Math.abs(Math.sin(time * 3.6)) * 0.07; bookArrow.rotation.y = time * 1.2;   // hop, hop
-    if (bookAim()) { _bp.copy(BOOK).project(camera); epEl.style.display = 'block'; epEl.style.left = ((_bp.x * 0.5 + 0.5) * innerWidth) + 'px'; epEl.style.top = ((-_bp.y * 0.5 + 0.5) * innerHeight) + 'px'; }
-    else epEl.style.display = 'none';
-  }
+  gHint();   // "Press G for help", until the G book has been opened here once
+  if (grate.glow) { const k = 0.5 + 0.5 * Math.sin(time * 2.1); const gi = 0.04 + 0.15 * k * k; for (const m of grate.glow) m.emissiveIntensity = gi; }   // the round door: a faint slow shimmer, never bright
   if (grate.open && grate.t < 1) { grate.t = Math.min(1, grate.t + dt / 1.2); const e = 1 - Math.pow(1 - grate.t, 3); grate.pivot.rotation.y = -1.95 * e - Math.sin(e * Math.PI) * 0.12; }
   if (gun.group) { gun.group.rotation.y = time * 0.9; gun.group.position.y = gun.y + Math.sin(time * 1.7) * 0.012; }
   if (gunNear()) { _bp.set(gun.x, gun.y + 0.05, gun.z).project(camera); epEl.style.display = 'block'; epEl.style.left = ((_bp.x * 0.5 + 0.5) * innerWidth) + 'px'; epEl.style.top = ((-_bp.y * 0.5 + 0.5) * innerHeight) + 'px'; gunHint = true; }
@@ -2072,15 +2093,13 @@ function frame(now) {
   else if (RH.doorNear(cp, camera.getWorldDirection(_cd))) { _bp.copy(RH.doorAt).project(camera); epEl.style.display = 'block'; epEl.style.left = ((_bp.x * 0.5 + 0.5) * innerWidth) + 'px'; epEl.style.top = ((-_bp.y * 0.5 + 0.5) * innerHeight) + 'px'; gunHint = true; }
   else if (gunHint) { gunHint = false; epEl.style.display = 'none'; }
   if (MIR.on && epEl.style.display === 'block') epEl.style.left = (innerWidth - parseFloat(epEl.style.left)) + 'px';   // in the mirror the picture is the other way round
-  bookPivot.rotation.y = Math.PI / 2 - 0.25 + time * 0.45;   // the book turns slowly on the spot
-  if (bookOpen && Math.hypot(BOOK.x - cp.x, BOOK.z - cp.z) > 2.2) setBook(false);
   grade.uniforms.uHappy.value += ((dread === 0 ? 1 : 0) - grade.uniforms.uHappy.value) * Math.min(1, dt * 6);
   grade.uniforms.uGray.value += ((dread === 0 ? 0 : Math.min(1, 0.38 + 0.62 * (dread - 1) / 7)) * (1 - RH.k) - grade.uniforms.uGray.value) * Math.min(1, dt * 0.8);   // the river hall keeps its colour
   updateDread(dt, now);
   grade.uniforms.uDark.value += (inTunnel - grade.uniforms.uDark.value) * Math.min(1, dt * 3);
   if (CL) updateCollapse(dt, now);
   if (moving || ballsAwake > 0 || frameNo < 6 || CL) renderer.shadowMap.needsUpdate = true;
-  MIR.frame(dt, time, { gray: grade.uniforms.uGray.value, under, fade: grade.uniforms.uFade.value }, () => composer.render());   // in the mirror, the PS2 picture instead
+  stareFov(); MIR.frame(dt, time, { gray: grade.uniforms.uGray.value, under, fade: grade.uniforms.uFade.value }, () => composer.render());   // in the mirror, the PS2 picture instead
 }
 requestAnimationFrame(frame);
 // playroom.html#collapse: skip the puzzle and watch the room come down (for testing the transition)

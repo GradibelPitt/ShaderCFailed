@@ -758,6 +758,7 @@ function makeHatch(id, x, z, ceilY, floorY, n, ductYaw, saveKey) {
   H.pivot = new THREE.Group(); H.pivot.position.set(x - h, ceilY - 0.006, z); stage.add(H.pivot);
   const gr = new THREE.Mesh(new THREE.PlaneGeometry(2 * h, 2 * h), std({ map: slatTex, alphaTest: 0.5, side: THREE.DoubleSide, color: 0xa8adb0, roughness: 0.45, metalness: 0.6 }));
   gr.rotation.x = -Math.PI / 2; gr.position.x = h; H.pivot.add(gr);
+  H.glow = [gr.material]; gr.material.emissive = new THREE.Color(0xfff0d2); gr.material.emissiveIntensity = 0;   // a faint slow shimmer so it can be found (pulseHatches)
   // the ladder
   const len = ceilY - floorY, L = new THREE.Group(), rw = 0.11;
   for (const s of [-1, 1]) { const r = new THREE.Mesh(new THREE.BoxGeometry(0.018, len, 0.026), MC.iron); r.position.set(s * rw, len / 2, 0); L.add(r); }
@@ -769,6 +770,9 @@ function apply(H) {   // grille angle and ladder drop from H.t, H.lt
   H.pivot.rotation.z = -Math.min(1, H.t) * 1.75;
   const e = H.lt >= 1 ? 1 : 1 - Math.pow(1 - H.lt, 3);
   H.ladder.visible = H.lt > 0; H.ladder.position.y = H.floorY + (1 - e) * (H.len - 0.05);
+}
+function pulseHatches(t) {   // both vents, at either end of the duct: a faint slow shimmer on the grille, never bright
+  for (const H of hatches) { const k = 0.5 + 0.5 * Math.sin(t * 2.1 + (H.id === 'cinema' ? 1.3 : 0)); const gi = 0.05 + 0.17 * k * k; for (const m of H.glow) m.emissiveIntensity = gi; }
 }
 const H1 = makeHatch('store', VENT.x, VENT.z, CEIL, 0, [0, -1], 0, 'storeVent');        // climb facing the EXIT wall; at the top, crawl off away from it
 const H2 = makeHatch('cinema', HATCH2.x, HATCH2.z, BOX.c, 0, [0, 1], -Math.PI / 2, 'cinemaVent');  // in the box office; at the top, crawl back east
@@ -1182,6 +1186,7 @@ function syncPickups() { for (const P of pickups) P.g.visible = !(window.Equip &
 /* input                                                               */
 /* ------------------------------------------------------------------ */
 let on = false, dragging = false;
+if (window.SCF_PROG) window.SCF_PROG.where(() => (on ? (player.pos.x < -2.2 ? 'cinema' : 'store') : null));   // the G book's Progress page: west of the shop is the cinema
 const locked = () => !!document.pointerLockElement;
 addEventListener('keydown', (e) => {
   if (!on) return;
@@ -1279,6 +1284,7 @@ function frame(now) {
   const dt = clamp((now - last) / 1000, 0, 1 / 20); last = now; time += dt;
   const d = tick(dt); if (!on) return;
   placeCamera(dt);
+  if (window.SCF_PROG && inR(HALL, player.pos.x, player.pos.z)) window.SCF_PROG.mark('cinema.hall');
   updateFall(dt);
   if (FALL.shake > 0) { const k = FALL.shake * FALL.shake * 0.035; camera.position.x += (Math.random() - 0.5) * k; camera.position.y += (Math.random() - 0.5) * k; camera.position.z += (Math.random() - 0.5) * k; camera.updateMatrixWorld(); FALL.shake = Math.max(0, FALL.shake - dt * 1.3); }
   // the bad tube
@@ -1288,7 +1294,7 @@ function frame(now) {
     if (F.bad && buzz) buzz.gain.value = 0.012 * (F.f > 0.3 ? 1 : 0.2) * sstep(6, 1.5, Math.hypot(player.pos.x - F.p.x, player.pos.z - F.p.z));
   }
   if (FALL.dark > 0) { FALL.dark -= dt; const k = FALL.dark > 1.1 ? 0.05 : FALL.dark > 0.5 ? 0.35 + Math.random() * 0.4 : 0.8; for (const F of flick) { F.l.intensity *= k; F.p.m.material.emissiveIntensity *= k; } }   // the lights brown out
-  pulsePickups(time);
+  pulsePickups(time); pulseHatches(time);
   for (const H of hatches) {
     if (!H.open || H.lt >= 1) continue;
     H.t = Math.min(1, H.t + dt / 0.45);

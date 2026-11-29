@@ -24,6 +24,7 @@ const SAVE = window.SCF_SAVE || { get: () => undefined, set() {} };
 // the achievement 终极神速: here without ever having been to the level-select hall, and without Admin settings having unlocked the levels
 if (window.SCF_ACH && !SAVE.get('hubSeen') && !SAVE.get('pcPower') && !SAVE.get('allLevels') && !SAVE.get('adminUsed')) setTimeout(() => window.SCF_ACH.unlock('speed'), 3000);   // (once the station is up on the screen)
 SAVE.set('scene', 'moon');
+if (window.SCF_PROG) window.SCF_PROG.where(() => 'moon');   // the G book's Progress page
 { const v = Array.isArray(SAVE.get('visited')) ? SAVE.get('visited').slice() : []; if (!v.includes('moon')) { v.push('moon'); SAVE.set('visited', v); } }   // the level-select hall gets a MOON STATION line
 
 /* ---------------- measures (metres) ---------------- */
@@ -1398,7 +1399,7 @@ function carE() {
     const c = Math.cos(CAR.yaw), s = Math.sin(CAR.yaw);   // out on the driver's side
     const lx = -BUS.hw - 1.0, lz = SEAT[2]; P.pos.set(CAR.x + c * lx + s * lz, 0, CAR.z - s * lx + c * lz); P.vel.set(0, 0, 0); return;
   }
-  if (carNear()) { CAR.on = true; CAR.hintT = 7; CAR.tipT = 6; CAR.bare = false; CAR.pT = null; CAR.steer = CAR.sv = CAR.yr = CAR.roll = 0; P.vel.set(0, 0, 0); P.yaw = CAR.yaw; P.pitch = -0.22; initAudio(); }
+  if (carNear()) { if (window.SCF_PROG) window.SCF_PROG.mark('moon.tug'); CAR.on = true; CAR.hintT = 7; CAR.tipT = 6; CAR.bare = false; CAR.pT = null; CAR.steer = CAR.sv = CAR.yr = CAR.roll = 0; P.vel.set(0, 0, 0); P.yaw = CAR.yaw; P.pitch = -0.22; initAudio(); }
 }
 function carBare(b) { CAR.bare = b; CAR.pT = b ? -0.02 : -0.22; CAR.tipT = 0; }
 addEventListener('keydown', (e) => { if (e.repeat || (window.SCF_G && window.SCF_G.isOpen())) return;
@@ -1474,6 +1475,7 @@ function frame(now) {
   if (last < 0) last = now; const dt = clamp((now - last) / 1000, 0, 1 / 20); last = now; uTime.value += dt; if (!(window.SCF_LOADING && SCF_LOADING.active)) fadeT += dt;   // the arrival (fade, the name) waits for the loading screen to go
   if (!(window.SCF_G && window.SCF_G.isOpen())) { if (CAR.on) drive(dt); else step(dt); }
   carFrame(dt); megaFrame(uTime.value);
+  if (window.SCF_PROG && P.pos.z <= ZE && P.pos.x < XLP + 600) window.SCF_PROG.mark('moon.edge');   // out at the platform's far left end, over the settlement
   placeCamera(uTime.value); uCam.value.copy(camera.position);
   // speed: no dust in the air any more; what tells you how fast you go is the floor and the walls streaming past, smeared out from the middle
   spdK += ((CAR.on ? clamp(Math.abs(CAR.v) / CAR_MAX, 0, 1) : 0) - spdK) * Math.min(1, dt * 2.5);

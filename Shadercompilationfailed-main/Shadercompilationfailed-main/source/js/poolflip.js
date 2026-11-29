@@ -1138,7 +1138,7 @@ function ballStep(dt) {
     if (tk >= 0) {
       const T = TUN[tk], dirn = bOut[i] ? -1 : 1;
       bv[o] += T.ix * 3.2 * dirn * dt; bv[o + 2] += T.iz * 3.2 * dirn * dt;        // something draws it in, then lets it go
-      if (!bIn[i]) { bIn[i] = 1; tintBall(i, 0.015); if (!bOut[i]) { if (dread >= 8 && grade.uniforms.uGray.value > 0.97) startTeleport(); dread++; if (dread === 1) { musicDead = true; tapeStop(); grade.uniforms.uGray.value = 0.38; grade.uniforms.uHappy.value = 0; } try { wail(tk); } catch (e) { /* sound is optional */ } } }
+      if (!bIn[i]) { bIn[i] = 1; tintBall(i, 0.015); }   // down here a ball the tunnels take is only a ball: no dread, no voice in the tunnels, no caving in (that is the playroom's)
       if (!bOut[i] && (bp[o] - T.mx) * T.ix + (bp[o + 2] - T.mz) * T.iz > BALL_D) {
         const B = TUN[1 - tk], u = (bp[o] - T.mx) * -T.iz + (bp[o + 2] - T.mz) * T.ix, sp = Math.max(2.4, Math.hypot(bv[o], bv[o + 2]));
         bp[o] = B.mx + B.ix * BALL_D + B.iz * u; bp[o + 2] = B.mz + B.iz * BALL_D - B.ix * u; bv[o] = -B.ix * sp; bv[o + 2] = -B.iz * sp; bOut[i] = 1;

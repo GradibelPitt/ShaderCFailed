@@ -1100,6 +1100,7 @@ const GB_PAGES=[
 document.body.insertAdjacentHTML('beforeend','<p id="helpk" hidden>Press <kbd class="gk">G</kbd> for help</p>');
 // The book is the G book (js/gmenu.js), there in every scene; in the checkerboard rooms it opens on these pages (and a page of controls after them).
 if(window.SCF_G)SCF_G.setPages(()=>G.mode==='play'||G.mode==='leaving'?GB_PAGES:[]); // (the main menu page has no G book)
+if(window.SCF_PROG)SCF_PROG.where(()=>G.mode==='hub'?'hall':G.mode==='pool'?'inverted':null); // the Progress note beside the G book (js/progress.js); the checkered rooms have their moons, the stairs need none
 const helpOK=()=>G.mode==='play'&&!G.climb&&G.pk<0; // when the "Press G for help" line shows
 // in the red room, a click on the moon takes it, the same as E
 document.getElementById('gl').addEventListener('mousedown',e=>{if(e.button===0&&G.mode==='play'&&!(window.SCF_G&&SCF_G.isOpen())&&moonAim())interact();});

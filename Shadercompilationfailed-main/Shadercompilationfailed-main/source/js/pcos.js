@@ -197,7 +197,7 @@
 #pcos .splash small{font:13px Tahoma,Arial;color:#9db3ff}#pcos .splash .pb{width:240px;height:12px;border:1px solid #9db3ff;overflow:hidden}#pcos .splash .pb i{display:block;height:100%;width:30%;background:repeating-linear-gradient(90deg,#3b6cff 0 10px,#9db3ff 10px 14px);animation:pc_pb 1.2s linear infinite}
 @keyframes pc_pb{from{transform:translateX(-100%)}to{transform:translateX(340%)}}
 #pcos .bye{background:#000;color:#ff8a00;font:22px 'Lucida Console',monospace;text-align:center}
-#pcos .end{position:absolute;inset:0;z-index:70;background:#fff;opacity:0;transition:opacity 2.2s;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:18px;font:19px/1.6 Georgia,'Times New Roman',serif;color:#2a2f33;text-align:center;padding:0 10vw}
+#pcos .end{position:absolute;inset:0;z-index:70;background:#fff;opacity:0;transition:opacity 1.4s;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:18px;font:19px/1.6 Georgia,'Times New Roman',serif;color:#2a2f33;text-align:center;padding:0 10vw}
 #pcos .end.dark{background:#0d1012;color:#cfd6d8}
 #pcos .end h2{font:normal 13px/1 Tahoma,Arial;letter-spacing:.35em;color:#8a969a;margin:0}
 #pcos .end h1{font:normal 40px/1.1 Georgia,serif;margin:0;letter-spacing:.06em}
@@ -367,12 +367,12 @@
       let i = 0, pct = 0; out.classList.add('up');
       const t1 = setInterval(() => {
         if (i < steps.length) { say(steps[i++]); draw(); return; }
-        pct = Math.min(100, pct + 1 + Math.random() * 6); const n = Math.round(pct / 4);
+        pct = Math.min(100, pct + 3 + Math.random() * 8); const n = Math.round(pct / 4);
         const glitch = (s) => s.replace(/./g, (ch) => (Math.random() < 0.06 * pct / 100 ? '#%&@$*01'[Math.random() * 8 | 0] : ch));
         out.innerHTML = esc(text) + '<span class="ln">' + esc(glitch('[' + '#'.repeat(n) + '.'.repeat(25 - n) + '] ' + pct.toFixed(0).padStart(3) + '%')) + '</span>';
         out.scrollTop = out.scrollHeight;
-        if (pct >= 100) { clearInterval(t1); setTimeout(wake, 700); }
-      }, 140);
+        if (pct >= 100) { clearInterval(t1); setTimeout(wake, 400); }
+      }, 80);
       W8.onClose = () => clearInterval(t1);
     }
     W8.onKey = (e) => {
@@ -394,8 +394,8 @@
     try { const s = window.SCF_SAVE; if (s) s.set('uploaded', true); } catch (e) {}
     const end = el('div', 'end', ''); root.appendChild(end);
     requestAnimationFrame(() => { end.style.opacity = '1'; });
-    setTimeout(() => { scr.remove(); end.classList.add('dark'); }, 2600);
-    setTimeout(() => { (window.scfGo ? scfGo('blacktower.html') : (location.href = 'blacktower.html')); }, 3600);
+    setTimeout(() => { scr.remove(); end.classList.add('dark'); }, 1800);
+    setTimeout(() => { (window.scfGo ? scfGo('blacktower.html') : (location.href = 'blacktower.html')); }, 2600);
   }
   // ---------------------------------------------------------------- on and off
   function shutDown() {

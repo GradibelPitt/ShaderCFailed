@@ -18,12 +18,15 @@ const HUB_BASE=[{label:'POOL',go:'pool'},{label:'CHECKERED ROOM',go:'room'},{lab
 const HUB_LATER=[{label:'BOUNCE HOUSE',go:'bounce'},{label:'STORE',go:'store'},{label:'RIVER',go:'river'},{label:'MOON STATION',go:'moon'},{label:'MIRROR POOL',go:'mirror'}];
 const ROW_U0=0.07,ROW_U1=0.93;
 let HUB_ROWS=[],ROW_H=0.20;
+const HUB_VIS=5; // at most this many lines on the screen at once
 // where each line is drawn (as a fraction of the screen's height, from the top): three lines sit where they always have; more lines close up
 function hubRows(){
   const v=(window.SCF_SAVE&&Array.isArray(SCF_SAVE.get('visited')))?SCF_SAVE.get('visited'):[];
   const all=!!(window.SCF_SAVE&&SCF_SAVE.get('allLevels')); // Admin settings: every level unlocked for this save
-  const rows=HUB_BASE.concat(HUB_LATER.filter(r=>all||v.includes(r.go))).map(r=>Object.assign({},r)),n=rows.length,gap=Math.min(0.26,0.84/n);
-  rows.forEach((r,i)=>{r.y=0.5+(i-(n-1)/2)*gap;});ROW_H=gap*0.77;HUB_ROWS=rows;if(hubRows.ready)HB.dirty=true;
+  const rows=HUB_BASE.concat(HUB_LATER.filter(r=>all||v.includes(r.go))).map(r=>Object.assign({},r)),n=rows.length,m=Math.min(n,HUB_VIS),gap=Math.min(0.26,0.84/m);
+  // more lines than fit: HUB_VIS at a time, and the mouse wheel (aimed at the screen) scrolls the rest into view
+  const top=hubRows.top=Math.max(0,Math.min(hubRows.top||0,n-m));
+  rows.forEach((r,i)=>{r.y=0.5+(i-top-(m-1)/2)*gap;r.off=i<top||i>=top+m;});ROW_H=gap*0.77;HUB_ROWS=rows;hubRows.more=[top>0,top+m<n];if(hubRows.ready)HB.dirty=true;
 }
 const HB={x:0,z:HUB_Z,y:0,vy:0,title:-1,hover:-1,pick:-1,pt:0,gone:false,dirty:true,blink:0,step:0,tf:0.7,asp:1.78,mouse:null,down:null,tap:null,prog:null,tex:null,cv:null,wind:null,cur:''};
 hubRows();hubRows.ready=true;
@@ -155,10 +158,13 @@ function hubPaint(){
   const face='px "VT323","Courier New",ui-monospace,monospace';g.font='100'+face;
   const wide=Math.max(...HUB_ROWS.map(r=>g.measureText(r.label).width))||1;
   g.font=Math.round(Math.min(H*0.27*ROW_H/0.2,100*(ROW_U1-ROW_U0-0.08)*W/wide))+face;g.textAlign='center';g.textBaseline='middle';
-  HUB_ROWS.forEach((r,i)=>{
+  HUB_ROWS.forEach((r,i)=>{if(r.off)return;
     const on=HB.pick>=0?(HB.pick===i&&HB.blink===0):HB.hover===i,y=r.y*H;
     if(on){g.fillStyle='#000';g.fillRect(ROW_U0*W,y-ROW_H*H/2,(ROW_U1-ROW_U0)*W,ROW_H*H);}
     g.fillStyle=on?'#fff':'#000';g.fillText(r.label,W/2,y+H*0.008);});
+  // little arrows: more lines above / below (wheel to see them)
+  const mo=hubRows.more||[];g.fillStyle='#000';
+  for(const k of [0,1])if(mo[k]){const y=k?H*0.955:H*0.045,s=H*0.025*(k?1:-1);g.beginPath();g.moveTo(W/2-s*1.6,y-s/2);g.lineTo(W/2+s*1.6,y-s/2);g.lineTo(W/2,y+s/2);g.closePath();g.fill();}
   gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,HB.tex);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c);gl.generateMipmap(gl.TEXTURE_2D);
   HB.dirty=false;
@@ -175,8 +181,14 @@ function hubRow(pt){
   const q=hubRay(pt),o=q.o,d=q.d;if(o[2]<=ST||d[2]>-1e-4)return -1;
   const t=(ST-o[2])/d[2],x=o[0]+d[0]*t,y=o[1]+d[1]*t,u=(x+SW)/(2*SW),v=1-y/SH;
   if(t>120||u<ROW_U0||u>ROW_U1)return -1;
-  for(let i=0;i<HUB_ROWS.length;i++)if(Math.abs(v-HUB_ROWS[i].y)<=ROW_H/2)return i;
+  for(let i=0;i<HUB_ROWS.length;i++)if(!HUB_ROWS[i].off&&Math.abs(v-HUB_ROWS[i].y)<=ROW_H/2)return i;
   return -1;
+}
+// is that ray on the screen at all (for the wheel)
+function hubOnScreen(pt){
+  const q=hubRay(pt),o=q.o,d=q.d;if(o[2]<=ST||d[2]>-1e-4)return false;
+  const t=(ST-o[2])/d[2],u=(o[0]+d[0]*t+SW)/(2*SW),v=1-(o[1]+d[1]*t)/SH;
+  return t<=120&&u>=0&&u<=1&&v>=0&&v<=1;
 }
 function hubClick(pt){
   if(G.mode!=='hub'||HB.menu||HB.pick>=0||HB.title>=0||G.fade>0.5)return;
@@ -408,4 +420,12 @@ canvas.addEventListener('mouseleave',()=>{HB.mouse=null;});
 canvas.addEventListener('touchstart',e=>{const q=e.changedTouches[0];HB.tap={id:q.identifier,x:q.clientX,y:q.clientY,t:performance.now()};},{passive:true});
 canvas.addEventListener('touchend',e=>{const a=HB.tap;HB.tap=null;if(!a||G.mode!=='hub')return;
   for(const q of e.changedTouches)if(q.identifier===a.id&&performance.now()-a.t<320&&Math.hypot(q.clientX-a.x,q.clientY-a.y)<12)hubClick({x:q.clientX,y:q.clientY});},{passive:true});
+// the wheel, aimed at the screen, scrolls its lines (caught first, so it does not also switch what is in your hand)
+let hubWheelT=0;
+window.addEventListener('wheel',e=>{
+  if(G.mode!=='hub'||HB.menu||HB.pick>=0||HB.title>=0||(window.SCF_G&&SCF_G.isOpen())||HUB_ROWS.length<=HUB_VIS||Math.abs(e.deltaY)<1)return;
+  if(!hubOnScreen(locked?null:HB.mouse))return;
+  e.stopPropagation();const now=performance.now();if(now-hubWheelT<120)return;hubWheelT=now;
+  const t0=hubRows.top||0;hubRows.top=t0+(e.deltaY>0?1:-1);hubRows();if(hubRows.top!==t0){HB.hover=-1;Snd.tone(520,0.04,'square',0.02,0,true);}
+},{capture:true,passive:true});
 window.addEventListener('keydown',e=>{if(G.mode!=='hub'||e.repeat||e.ctrlKey||e.metaKey)return;if(e.code==='KeyE'||e.code==='Enter')hubClick(locked?null:HB.mouse);});

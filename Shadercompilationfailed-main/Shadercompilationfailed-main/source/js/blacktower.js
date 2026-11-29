@@ -14,6 +14,9 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { initCombat } from './towercombat.js';
+import { makeIntroHand } from './towergun.js';
 
 const V3 = THREE.Vector3, TAU = Math.PI * 2;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -46,9 +49,9 @@ const scene = new THREE.Scene(); scene.background = new THREE.Color(0x070303);
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 9000); camera.rotation.order = 'YXZ';
 
 /* ---------------- shared shader pieces ---------------- */
-const U = { uTime: { value: 0 }, uFlash: { value: 0 }, uTurn: { value: 0 }, uBolt: { value: 0 }, uBoltA: { value: 0 }, uBoltS: { value: 0 } };
+const U = { uTime: { value: 0 }, uFlash: { value: 0 }, uTurn: { value: 0 }, uBolt: { value: 0 }, uBoltA: { value: 0 }, uBoltS: { value: 0 }, uMuz: { value: new THREE.Vector4(0, 0, 0, 0) } };   // (uMuz: a gunshot's flash, xyz where, w how bright: js/towercombat.js)
 const COMMON = `
-uniform float uTime, uFlash, uTurn, uBolt, uBoltA, uBoltS;
+uniform float uTime, uFlash, uTurn, uBolt, uBoltA, uBoltS; uniform vec4 uMuz;
 const float PI = 3.14159265, TAU = 6.2831853, PITCH = ${PITCH.toFixed(1)};
 float hash1(float n){ return fract(sin(n) * 43758.5453); }
 float hash2(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -103,6 +106,9 @@ vec3 lightAt(vec3 p, vec3 n, vec3 alb, float shine){
   // a flash outside comes in through the openings
   vec3 Lw = normalize(vec3(-1.0, 0.45, 0.0));
   col += alb * vec3(0.55, 0.65, 1.0) * uFlash * (0.2 + 1.4 * smoothstep(1.1, 0.0, abs(a - PI)) * smoothstep(16.0, 39.0, r)) * (0.3 + max(dot(n, Lw), 0.0));
+  // a gunshot: for an instant, a hot light where it was fired
+  if (uMuz.w > 0.01) { vec3 L = uMuz.xyz - p; float d2 = dot(L, L); L *= inversesqrt(d2);
+    col += (alb * max(dot(n, L), 0.0) + pow(max(dot(reflect(-L, n), v), 0.0), 24.0) * shine) * vec3(1.0, 0.72, 0.42) * uMuz.w / (1.0 + d2 * 0.5); }
   return col;
 }
 `;
@@ -128,6 +134,8 @@ const metalMat = new THREE.ShaderMaterial({
     vec3 alb = vec3(0.12, 0.12, 0.13) * (0.6 + 0.6 * grime); float shine = 0.5;
     if (k == 2.0) { gl_FragColor = vec4(haze(vec3(2.6, 3.1, 3.8), vW), 1.0); return; }
     if (k == 5.0) { float bl = step(0.5, fract(uTime * 0.5 + hash2(floor(vW.xz * 3.0)))); gl_FragColor = vec4(haze(vec3(3.0, 0.15, 0.08) * (0.25 + 0.75 * bl), vW), 1.0); return; }
+    if (k == 6.0) { gl_FragColor = vec4(haze(vec3(5.0, 0.35, 0.12) * (0.85 + 0.15 * sin(uTime * 9.0 + vW.x * 3.0)), vW), 1.0); return; }   // the machines' red sensors
+    if (k == 7.0) { gl_FragColor = vec4(haze(vec3(2.2, 1.1, 0.25), vW), 1.0); return; }                                                   // the lift's call button, waiting
     if (k == 0.0) {
       // grating: bars across the way, a slot between each, and a heavier bar every so often
       float arc = a * r; if (vW.x > 4.0 && abs(vW.z) < 1.2 && r < ${R_IN.toFixed(2)}) arc = vW.x;
@@ -244,10 +252,20 @@ function kindGeom(g, k) { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute(
       quad(polar(R_PLAT0, a0, 0), polar(R_PLAT0, a1, 0), polar(R_PLAT0, a1, -0.35), polar(R_PLAT0, a0, -0.35), polar(-1, a0, 0), 1);
       const gap = Math.abs(wrapPi(a0)) < 0.14 || Math.abs(wrapPi(a1)) < 0.14;
       if (!gap) { beam(polar(R_PLAT1 - 0.06, a0, 1.05), polar(R_PLAT1 - 0.06, a1, 1.05), 0.05, 0.05, 1); beam(polar(R_PLAT1 - 0.06, a0, 0.55), polar(R_PLAT1 - 0.06, a1, 0.55), 0.03, 0.03, 1); }
-      beam(polar(R_PLAT0 + 0.05, a0, 0.6), polar(R_PLAT0 + 0.05, a1, 0.6), 0.04, 0.04, 1);
+      if (Math.abs(wrapPi(a0)) > 0.17 && Math.abs(wrapPi(a1)) > 0.17) beam(polar(R_PLAT0 + 0.05, a0, 0.6), polar(R_PLAT0 + 0.05, a1, 0.6), 0.04, 0.04, 1);   // (open in front of the lift)
       if (i % 2 === 0 && !gap) beam(polar(R_PLAT1 - 0.06, a0, 0), polar(R_PLAT1 - 0.06, a0, 1.1), 0.05, 0.05, 1);
       if (i % 8 === 4) box(polar(R_PLAT1 - 0.1, a0, 0.95), new V3(-Math.sin(a0), 0, Math.cos(a0)), UP, 0.07, 0.025, 0.03, 2);
       if (i % 4 === 0) { beam(polar(R_PLAT1, a0, -0.35), polar(R_PLAT0 - 0.1, a0, -2.4), 0.1, 0.1, 1); }
+    }
+    // the lift: a pair of steel doors standing in the bundle of cables, facing the bridge, and its call panel to their right (js/towercombat.js)
+    {
+      const X0 = 4.47, ax = new V3(0, 0, 1);
+      box(new V3(X0, 1.22, -0.33), ax, UP, 0.32, 1.2, 0.025, 4); box(new V3(X0, 1.22, 0.33), ax, UP, 0.32, 1.2, 0.025, 4);   // the two leaves
+      box(new V3(X0 + 0.01, 1.22, 0), ax, UP, 0.006, 1.2, 0.03, 3);                                                          // the seam between them
+      for (const z of [-0.7, 0.7]) box(new V3(X0 + 0.02, 1.3, z), ax, UP, 0.06, 1.3, 0.06, 1);                               // the frame
+      box(new V3(X0 + 0.02, 2.62, 0), ax, UP, 0.78, 0.08, 0.06, 1); box(new V3(X0 + 0.04, 2.5, 0), ax, UP, 0.12, 0.02, 0.02, 5);
+      box(new V3(4.56, 1.15, 0.92), ax, UP, 0.11, 0.18, 0.05, 1);                                                             // the panel
+      box(new V3(4.615, 1.18, 0.92), ax, UP, 0.028, 0.028, 0.008, 7);                                                        // its button
     }
     // collars round the bundle, one at the platform and one half a turn up
     for (const y of [-0.6, PITCH / 2]) for (let i = 0; i < 48; i++) { const a0 = i / 48 * TAU, a1 = (i + 1) / 48 * TAU; quad(polar(4.45, a0, y + 0.35), polar(4.45, a1, y + 0.35), polar(4.45, a1, y - 0.35), polar(4.45, a0, y - 0.35), polar(1, a0, 0), 1); }
@@ -571,9 +589,9 @@ composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.6, 0.55); composer.addPass(bloom);
 composer.addPass(new OutputPass());
 const grade = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uFade: { value: 1 }, uPod: { value: 0 }, uLid: { value: 0 }, uJolt: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uFade: { value: 1 }, uPod: { value: 0 }, uLid: { value: 0 }, uJolt: { value: 0 }, uHurt: { value: 0 }, uDead: { value: 0 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, uFade, uPod, uLid, uJolt; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, uFade, uPod, uLid, uJolt, uHurt, uDead; varying vec2 vUv;
   float hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
   void main(){
     // under the fluid (uPod): the picture wavers and blurs, everything goes the red of the pod, specks drift up past your eyes
@@ -587,6 +605,8 @@ const grade = new ShaderPass({
     { vec2 g = vec2(vUv.x * 40.0, vUv.y * 22.0 - uTime * 0.6); vec2 id = floor(g); float h = hash(id); vec2 f = fract(g) - vec2(0.5 + 0.3 * sin(uTime + h * 9.0), 0.5);
       col += vec3(0.5, 0.1, 0.07) * smoothstep(0.08, 0.0, length(f * vec2(1.0, 1.6))) * step(0.9, h) * uPod; }
     col += vec3(1.0, 0.85, 0.8) * uJolt * 0.35;
+    // hurt: the edges of sight go red and dark, more the worse it is; dead: it all goes
+    { float vg = smoothstep(0.03, 0.5, r2); col = mix(col, col * vec3(0.9, 0.25, 0.2) + vec3(0.16, 0.0, 0.0) * (0.6 + 0.4 * sin(uTime * 6.0)), clamp(uHurt * vg * 1.3, 0.0, 0.9)); col *= 1.0 - uDead; }
     col *= 1.0 - smoothstep(0.08 - 0.06 * uPod, 0.7, r2) * (0.6 + 0.3 * uPod);
     // eyelids: closed from top and bottom, a soft blurred edge
     float lidY = abs(vUv.y - 0.5) * 2.0, open = 1.3 * (1.0 - uLid); col *= smoothstep(open + 0.02, open - 0.25, lidY + 0.15 * uLid * (c.x * c.x * 4.0));
@@ -866,7 +886,16 @@ const EYE_L = new V3(0, 1.42, 0.08), LOOK_L = new V3(0, 1.3, 2.0);
 scene.add(camera);
 // the skin of your own hands, lit red through the glass
 const skinMat = new THREE.ShaderMaterial({ uniforms: Object.assign({ uOut: { value: 0 } }, U), side: THREE.DoubleSide,
-  vertexShader: `varying vec3 vN, vV, vW; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = -mv.xyz; vN = normalize(normalMatrix * normal); vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * mv; }`,
+  vertexShader: `#include <common>
+#include <skinning_pars_vertex>
+varying vec3 vN, vV, vW;
+void main(){
+  #include <beginnormal_vertex>
+  #include <skinbase_vertex>
+  #include <skinnormal_vertex>
+  #include <begin_vertex>
+  #include <skinning_vertex>
+  vec4 mv = modelViewMatrix * vec4(transformed, 1.0); vV = -mv.xyz; vN = normalize(normalMatrix * objectNormal); vW = (modelMatrix * vec4(transformed, 1.0)).xyz; gl_Position = projectionMatrix * mv; }`,
   fragmentShader: COMMON + `uniform float uOut; varying vec3 vN, vV, vW;
   void main(){
     vec3 n = normalize(vN), v = normalize(vV); if (dot(n, v) < 0.0) n = -n;
@@ -894,7 +923,28 @@ function makeHand(left) {
   const th2 = new THREE.Group(); th2.position.set(0, 0, -0.054); th.add(th2); add(th2, cap(0.0105, 0.026), 0, 0, 0);
   if (left) H.scale.x = -1;
   H.visible = false; camera.add(H);
-  return { H, curl(c, spread) { for (const [p1, p2] of F) { p1.rotation.x = -c * 1.25; p2.rotation.x = -c * 1.45; } th.rotation.x = -c * 0.6; th2.rotation.x = -c * 0.9; for (let i = 0; i < 4; i++) F[i][0].rotation.y = (i - 1.5) * 0.035 * (spread || 0); } };
+  const old = H.children.slice(), me = { H, real: null, c: 0, s: 0,
+    curl(c, spread) { me.c = c; me.s = spread || 0; for (const [p1, p2] of F) { p1.rotation.x = -c * 1.25; p2.rotation.x = -c * 1.45; } th.rotation.x = -c * 0.6; th2.rotation.x = -c * 0.9; for (let i = 0; i < 4; i++) F[i][0].rotation.y = (i - 1.5) * 0.035 * (spread || 0); if (me.real) me.real.curl(c, spread); } };
+  // the realistic hand (models/right.glb, mirrored for the left as the old one was): it replaces the old one in this same group
+  new GLTFLoader().loadAsync('models/right.glb').then((g) => { const R = makeIntroHand(g, skinMat, false); for (const o of old) o.visible = false; H.add(R.holder); me.real = R; R.curl(me.c, me.s); me.arm.visible = H.visible; }).catch(() => {});
+  // the forearm: from the wrist to an elbow kept out of sight (off to the side, or below), so it never crosses your face
+  { const g = new THREE.CylinderGeometry(0.034, 0.0245, 1, 16, 1, true); g.translate(0, 0.5, 0); me.arm = new THREE.Mesh(g, skinMat); me.arm.visible = false; camera.add(me.arm); me.side = left ? -1 : 1; }
+  return me;
+}
+// lay a hand's forearm from its wrist (in the camera's space) toward elbow, its own length
+const _ae = new V3(), _aw = new V3(), _aq = new THREE.Quaternion(), ARM_L = 0.28;
+function layArm(h, elbow) {
+  const A = h.arm; if (!A) return; A.visible = h.H.visible && !!h.real; if (!A.visible) return;
+  _aw.set(0, 0.0, 0.004).applyQuaternion(h.H.quaternion).add(h.H.position);   // the wrist
+  _ae.copy(elbow).sub(_aw).normalize(); _aq.setFromUnitVectors(new V3(0, 1, 0), _ae);
+  A.position.copy(_aw); A.quaternion.copy(_aq); A.scale.set(1, ARM_L, 1);
+}
+// where the elbow is: with the hand low, down and out to its side; with it up behind your head, raised out to the side
+function elbowFor(h, push) {
+  const p = h.H.position, sx = h.side;
+  if (push) return new V3(p.x + sx * 0.05, p.y - 0.3, p.z + 0.14);
+  const k = clamp((p.y + 0.05) / 0.2, 0, 1), kk = k * k * (3 - 2 * k);
+  return new V3(sx * lerp(Math.abs(p.x) + 0.14, 0.3, kk), lerp(p.y - 0.36, 0.1, kk), lerp(p.z + 0.12, 0.02, kk));
 }
 const HR = makeHand(false), HL = makeHand(true);
 // the plug at the end of the tube: a steel barrel and a long needle
@@ -912,8 +962,11 @@ function drawTube() {
   // from the top of the pod down to the back of the plug, hanging slack
   // (by way of the right-hand side of the pod, so that it does not hang across your face)
   const A = EMPTY.group.localToWorld(new V3(0.12, 2.28, -0.2)), B = PLUG.localToWorld(plugTail.set(0, 0, 0.04)), dir = PLUG.localToWorld(new V3(0, 0, 0.14)).sub(B);
-  const side = EMPTY.group.localToWorld(new V3(0.36, 1.85, -0.05)), mid = side.clone().lerp(B.clone().add(dir), 0.5);
-  const curve = new THREE.CatmullRomCurve3([A, A.clone().lerp(side, 0.5).add(new V3(0, 0.05, 0)), side, mid, B.clone().add(dir), B]);
+  // once the plug is out in front of you, the tube comes down past the right of your head, beside your cheek, and in from the side
+  // below: never across your face
+  const front = EMPTY.group.worldToLocal(B.clone()).z > 0.08, side = EMPTY.group.localToWorld(new V3(front ? -0.4 : 0.38, 1.9, -0.12));   // (the pod's -x is your right)
+  const beside = EMPTY.group.localToWorld(new V3(-0.5, 1.12, 0.02)), mid = (front ? beside : side).clone().lerp(B.clone().add(dir), 0.5);
+  const curve = new THREE.CatmullRomCurve3(front ? [A, A.clone().lerp(side, 0.5).add(new V3(0, 0.05, 0)), side, beside, mid, B.clone().add(dir), B] : [A, A.clone().lerp(side, 0.5).add(new V3(0, 0.05, 0)), side, mid, B.clone().add(dir), B]);
   const g = kindGeom(new THREE.TubeGeometry(curve, 40, 0.026, 6), 3);
   if (!tubeMesh) { tubeMesh = new THREE.Mesh(g, metalMat); scene.add(tubeMesh); } else { tubeMesh.geometry.dispose(); tubeMesh.geometry = g; }
 }
@@ -971,7 +1024,7 @@ function introTick(dt) {
     else { plugFree = true; PLUGV.set(0, -0.12, 0); }
   } else {
     // let go, it drifts off to the side and sinks slowly while the pod is full; it drops once it is not
-    const rest = G.localToWorld(new V3(0.33, 0.14, -0.05));
+    const rest = G.localToWorld(new V3(-0.33, 0.14, -0.05));   // (down on your right, where the hand let it go)
     if (I.openT < 0) PLUG.position.lerp(rest.setY(Math.max(rest.y, PLUG.position.y - 0.2 * dt)), Math.min(1, dt * 0.9));
     else { PLUGV.y -= 6 * dt; PLUG.position.addScaledVector(PLUGV, dt); if (PLUG.position.y < rest.y) { PLUG.position.y = rest.y; PLUGV.set(0, 0, 0); } }
     PLUG.rotation.x += dt * 0.3;
@@ -983,15 +1036,17 @@ function introTick(dt) {
   grade.uniforms.uJolt.value = Math.max(0, grade.uniforms.uJolt.value - dt * 2.2);
   if (t >= 9.18 && t < 9.7) camera.rotateX(0.06 * Math.exp(-(t - 9.18) * 8));
   // the right hand, through the pull
-  if (t >= 6.2 && t < 12.0) { const k = keyR(t); placeHand(HR, _hp.set(k[1], k[2], k[3]), k[4], k[5], k[6], k[7] + (holding ? 0.05 * Math.sin(t * 30) : 0), 0.4); }
-  else if (I.phase === 'film' && t >= 12.0) HR.H.visible = false;
+  if (t >= 6.2 && t < 12.0) { const k = keyR(t); placeHand(HR, _hp.set(k[1], k[2], k[3]), k[4], k[5], k[6], k[7] + (holding ? 0.05 * Math.sin(t * 30) : 0), 0.4); layArm(HR, elbowFor(HR, false)); }
+  else if (I.phase === 'film' && t >= 12.0) { HR.H.visible = false; layArm(HR, _hp); }
   // then both hands up on the glass, and the pushing
   if (I.phase === 'film' && t >= T_PUSH) { I.phase = 'push'; EKEY.style.display = 'block'; }
   if (I.phase === 'push' || I.phase === 'open') {
     if (I.phase === 'push') I.push = Math.max(0, I.push - dt * 0.07);
     I.pushAnim = Math.max(0, I.pushAnim - dt * 4.5);
     const up = ease((t - T_PUSH) / 0.7), gone = I.phase === 'open' ? ease(I.openT / 0.4) : 0, th = I.pushAnim * (2 - I.pushAnim);
-    for (const [h, sx] of [[HR, 1], [HL, -1]]) placeHand(h, _hp.set(sx * (0.15 + 0.01 * th), lerp(-0.5, -0.04, up) - gone * 0.5, -0.31 - 0.07 * th), Math.PI / 2 - 0.1, sx * -0.12, sx * -0.18, 0.12, 0.5);
+    // one hand, flat on the glass close in front of you, only the wrist coming up from below
+    placeHand(HR, _hp.set(0.065 + 0.004 * th, lerp(-0.55, -0.19, up) - gone * 0.5, -0.4 - 0.035 * th), Math.PI / 2 - 0.06, -0.08, -0.1, 0.1, 0.55); layArm(HR, elbowFor(HR, true));
+    HL.H.visible = false; layArm(HL, _hp);
     if (I.phase === 'push') EMPTY.lidPivot.rotation.y = -I.push * 0.2 - th * 0.03;
     if (Math.random() < dt * 2) grade.uniforms.uJolt.value = Math.max(grade.uniforms.uJolt.value, 0.04 * I.push);
   }
@@ -1002,7 +1057,7 @@ function introTick(dt) {
     EMPTY.lidPivot.rotation.y = lerp(-0.2, -1.95, ease(o / 1.1) * (1 + 0.04 * Math.sin(o * 9) * Math.exp(-o * 2)));
     const drain = ease(o / 1.6); grade.uniforms.uPod.value = 1 - drain; EMPTY.uFill.value = 1 - drain;
     if (muffle) muffle.frequency.value = lerp(320, 20000, Math.pow(drain, 3));
-    if (o > 0.45) { HR.H.visible = HL.H.visible = false; if (I.phase !== 'out') { I.phase = 'out'; EMPTY.pud.visible = true; } }
+    if (o > 0.45) { HR.H.visible = HL.H.visible = false; layArm(HR, _hp); layArm(HL, _hp); if (I.phase !== 'out') { I.phase = 'out'; EMPTY.pud.visible = true; } }
     if (o > 0.45) {
       // out: fall forward onto the walkway, stay down a moment breathing, get up
       const u = o - 0.45, eye0 = G.localToWorld(_hp.copy(EYE_L)).clone(), knee = G.localToWorld(new V3(0, 0.55, 1.95)), stand = new V3(P.pos.x, P.pos.y + EYE, P.pos.z);
@@ -1033,6 +1088,16 @@ const NAME = { el: null, on: false, off: false };
 }
 if (window.SCF_G) window.SCF_G.setPages(() => [{ t: 'The Black Tower', html: '<p>A tower full of sleepers. Thousands of them, all dreaming.</p><p>One of the pods is open, and empty.</p><p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to walk, hold <kbd>Shift</kbd> to run, <kbd>Space</kbd> to jump. The walkway goes up, and down, as far as you like.</p>' }]);
 
+/* ---------------- the fight (js/towercombat.js) ---------------- */
+const START = { th: P.th, pos: P.pos.clone(), yaw: P.yaw, pitch: P.pitch };
+const COMBAT = initCombat({
+  scene, camera, composer, renderer, U, metalMat, kindGeom, P, keys, canvas, INTRO, EMPTY, grade, modelPath: 'models/',
+  C: { PITCH, R_IN, R_OUT, R_PLAT0, R_PLAT1, BR_W },
+  ac: () => AC, out: () => out, verb: () => verb, time: () => U.uTime.value,
+  basePage: { t: 'The Black Tower', html: '<p>A tower full of sleepers. Thousands of them, all dreaming.</p><p>One of the pods is open, and empty.</p><p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to walk, hold <kbd>Shift</kbd> to run, <kbd>Space</kbd> to jump. The walkway goes up, and down, as far as you like.</p>' },
+  respawn() { P.th = START.th; P.k = 0; P.pos.copy(START.pos); P.yaw = START.yaw; P.pitch = START.pitch; P.vel.set(0, 0, 0); P.ground = true; },
+});
+
 /* ---------------- loop ---------------- */
 canvas.style.display = 'block';
 let last = -1, fadeT = 0, beatPrev = 0, dripT = 2, bubT = 1;
@@ -1043,7 +1108,8 @@ function frame(now) {
   if (!(window.SCF_LOADING && SCF_LOADING.active) && !INTRO.on) fadeT += dt;   // the arrival (fade, the name) waits for the loading screen to go, and for you to get out of the pod
   const time = U.uTime.value;
   if (INTRO.on) { introTick(dt); if (INTRO.openT < 0 && INTRO.phase !== 'wait' && (bubT -= dt) < 0) { bubT = 0.15 + Math.random() * 0.9; bubble(); } }
-  else { if (!(window.SCF_G && window.SCF_G.isOpen())) step(dt); placeCamera(); }
+  else { if (!(window.SCF_G && window.SCF_G.isOpen()) && !COMBAT.frozen) step(dt); placeCamera(); }
+  if (!(window.SCF_G && window.SCF_G.isOpen())) COMBAT.tick(dt, U.uTime.value);
   // the tower is drawn round you: thirteen turns, moved a whole turn at a time so nothing seems to move
   const kc = Math.floor(camera.position.y / PITCH); tower.position.y = kc * PITCH; U.uTurn.value = kc;
   FAR.towers.position.y = camera.position.y; FAR.sky.position.copy(camera.position);
@@ -1062,6 +1128,6 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 // a handle for testing from the console
-window.__tower = { P, camera, U, EMPTY, canStand, step, keys, renderer, STORM, INTRO, pushLid, grade, initAudio, SIRENS, skipFade() { fadeT = 99; },
+window.__tower = { P, camera, U, EMPTY, canStand, step, keys, renderer, STORM, INTRO, pushLid, grade, initAudio, SIRENS, COMBAT, HR, HL, skipFade() { fadeT = 99; },
   look(x, y, z, yaw, pitch) { camera.position.set(x, y, z); camera.rotation.set(pitch || 0, yaw || 0, 0); },
   put(a, r, th, yaw, pitch) { P.th = th; P.pos.set(Math.cos(a) * r, th / TAU * PITCH, Math.sin(a) * r); P.yaw = yaw; P.pitch = pitch || 0; P.vel.set(0, 0, 0); } };

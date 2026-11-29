@@ -768,6 +768,7 @@ function squeak(k) {   // a footfall: a soft thud and the rub of a sock on vinyl
 /* input                                                               */
 /* ------------------------------------------------------------------ */
 let on = false, dragging = false;
+if (window.SCF_PROG) window.SCF_PROG.where(() => (on ? 'bounce' : null));   // the G book's Progress page
 const locked = () => !!document.pointerLockElement;
 addEventListener('keydown', (e) => {
   if (!on) { if (!e.repeat) keys[e.code] = true; return; }
@@ -801,6 +802,7 @@ function fromPort(st) {
 }
 function portOf(p) { for (let i = 0; i < ports.length; i++) { const P = ports[i]; if (p.x > P.x0 && p.x < P.x1 && p.z > P.z0 && p.z < P.z1 && (p.x - P.mx) * P.ox + (p.z - P.mz) * P.oz > 0) return i; } return -1; }
 function leaveBy(i) {
+  if (window.SCF_PROG) window.SCF_PROG.mark('bounce.out');
   const P = ports[i], p = player.pos, v = player.vel, d = (p.x - P.hx) * P.dx + (p.z - P.hz) * P.dz, u = (p.x - P.hx) * -P.dz + (p.z - P.hz) * P.dx;
   const st = { port: i, d, u, y: p.y, yaw: player.yaw - P.yawIn, pitch: player.pitch, vs: v.x * P.dx + v.z * P.dz, vu: v.x * -P.dz + v.z * P.dx, vy: v.y, h: player.h, crouch: player.crouch, bob: player.bob, small, scale: scaleK };
   if (SOLO || !window.__bounceReturn) {   // nothing outside: the far end of one tube is the far end of the other

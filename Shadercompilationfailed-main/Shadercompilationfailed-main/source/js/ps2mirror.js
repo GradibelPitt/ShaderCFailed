@@ -1,7 +1,8 @@
 // The mirror pool. The low pink tube in the right-hand frame (by the play hall's back wall) ends in a round black glass, which keeps its
 // ordinary reflection. Behind it is the same room seen through an old console, with every light off.
-// Turn your back on the glass and walk backwards into it: black slime gathers in from the edges of the screen, more the longer you keep going,
-// and once it has closed over everything you are on the other side, in the reflection. Leave the same way, backwards into the glass.
+// Get up close and look straight into it, the middle of your view on the middle of the glass, and hold it there (re-align, as in Antichamber):
+// black slime closes in round the edges of your view, slowly, deeper the longer you keep looking, while the glass's own reflection gives way to
+// the true one. When only a small hole is left, the picture in the hole is the other side, and you are in it. Leave the same way.
 //
 // How it works: the reflection is the playroom itself (every mesh in it, cloned with shared geometry, given a PS2-style material and mirrored
 // in the plane of the glass, x = a), drawn in a scene of its own with no lights. Its pieces copy the real ones' matrices and visibility every
@@ -243,27 +244,21 @@ float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * 
 float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int k = 0; k < 4; k++) { v += a * vnoise(p); p = p * 2.03 + 17.1; a *= 0.5; } return v; }
 float field(vec2 uv){
   float asp = uRes.x / uRes.y, k = uK; vec2 p = vec2(uv.x * asp, uv.y);
-  // the edge it creeps in from is warped by slow noise, so it comes in lobes and fingers, not as a frame
+  // it closes in round your view like a narrowing tunnel; its edge is warped by slow noise, so it comes in lobes and fingers, not as a ring
   vec2 w = vec2(fbm(p * 1.6 + vec2(0.0, uT * 0.03)), fbm(p * 1.6 + vec2(5.2, 1.3) - uT * 0.025)) - 0.5;
-  vec2 q = p + w * (0.16 + 0.22 * k);
-  float e = min(min(q.x, asp - q.x), min(q.y * 0.8, 1.0 - q.y));   // heavier along the bottom, where it pools
-  vec2 c = abs(uv - 0.5) * 2.0;
-  float reach = k * 0.62 + sin(uT * 1.7 + p.x * 3.0) * 0.006 * k + pow(c.x * c.y, 2.0) * 0.16 * k;   // more in the corners, and it breathes
-  float f = reach - e + (fbm(p * 3.5 + uT * 0.04) - 0.5) * 0.05;
-  // runs hanging from the top edge, a little longer the more there is, each with a round drop at its end
-  float cx = p.x * 9.0 + w.x * 2.0, h = hash(vec2(floor(cx), 3.0)), h2 = hash(vec2(floor(cx), 11.0)), dxp = (fract(cx) - 0.3 - 0.4 * h2) / 9.0, top = 1.0 - p.y;
-  float len = k * k * (0.04 + 0.6 * h2 * h2) * (0.85 + 0.15 * sin(uT * 0.6 + h * 9.0)), hw = (0.005 + 0.014 * h2) * (0.5 + 0.5 * k);
-  float base = reach - 0.02;
-  float run = base + len - top - max(0.0, abs(dxp) - hw * (1.0 - 0.4 * clamp((top - base) / max(len, 1e-3), 0.0, 1.0))) * 5.0;
-  float drop = hw * 1.7 - length(vec2(dxp, top - base - len));
-  if (h > 0.55) f = max(f, max(run, drop));   // only some places drip, each its own length
-  return f;
+  vec2 q = p + w * (0.12 + 0.2 * k);
+  float rr = length(vec2(q.x - asp * 0.5, (q.y - 0.5) * 1.12));   // a little heavier from above and below
+  float e = 1.05 - rr;                                              // how far in from the outside
+  float reach = k * 0.92 + sin(uT * 1.7 + atan(q.y - 0.5, q.x - asp * 0.5) * 3.0) * 0.006 * k;   // at the full amount a small hole is left in the middle; it breathes
+  return reach - e + (fbm(p * 3.5 + uT * 0.04) - 0.5) * 0.05;
 }
 void main(){
   vec2 uv = gl_FragCoord.xy / uRes, px = 3.0 / uRes;
   float f = field(uv);
+  // ahead of the slime, the edges of your sight darken first: a soft shadow that closes in with it
+  float sh = smoothstep(-0.42, 0.0, f) * smoothstep(0.0, 0.25, uK) * 0.9;
   float a = smoothstep(0.0, 0.008, f);
-  if (a <= 0.0) { gl_FragColor = vec4(0.0); return; }
+  if (a <= 0.0) { gl_FragColor = vec4(0.0, 0.0, 0.0, sh); return; }
   // shade a smooth height (how far in from its own edge), not the noisy field itself
   float th = smoothstep(0.0, 0.09, f);
   float hx = smoothstep(0.0, 0.09, field(uv + vec2(px.x, 0.0))) - smoothstep(0.0, 0.09, field(uv - vec2(px.x, 0.0)));
@@ -273,7 +268,7 @@ void main(){
   float r = max(dot(reflect(-L, n), V), 0.0);
   float spec = pow(r, 60.0) * 0.9 + pow(r, 8.0) * 0.06, fres = pow(1.0 - n.z, 2.0);
   vec3 col = vec3(0.003, 0.005, 0.004) + vec3(0.75, 0.86, 0.8) * spec + vec3(0.02, 0.05, 0.04) * fres;
-  gl_FragColor = vec4(col * a, a * (0.86 + 0.14 * th));   // premultiplied
+  gl_FragColor = vec4(col * a, max(sh, a * (0.86 + 0.14 * th)));   // premultiplied
 }`;
 function makeSlime() {
   const cv = document.createElement('canvas');
@@ -337,13 +332,14 @@ export function buildMirror(o) {
   // the real glass at the end of the tube
   let disc = null;
   scene.traverse((m) => { if (!disc && m.isMesh && m.geometry && m.geometry.type === 'CircleGeometry' && m.getWorldPosition(new V3()).distanceTo(discAt) < 0.05) disc = m; });
-  const discUni = { uRefl: { value: null }, uRes: { value: new V2(1, 1) }, uMix: { value: 0 } };
-  if (disc && o.discReflect) {   // off: in the real room the glass keeps the reflection it always had (o.discReflect would show the PS2 room in it)
+  const discUni = { uRefl: { value: null }, uRes: { value: new V2(1, 1) }, uMix: { value: 0 }, uGain: { value: o.discReflect === 'stare' ? 2.3 : 1.7 } };   // staring: a little brighter, to match the other side once you are in
+  if (disc && o.discReflect) {   // off: in the real room the glass keeps the reflection it always had (o.discReflect would show the PS2 room in it;
+                                // 'stare': only while you are staring into it, more the deeper you are in, and none at all otherwise)
     const dm = disc.material.clone();
     dm.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, discUni);
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uRefl; uniform vec2 uRes; uniform float uMix;')
-        .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n  if (uMix > 0.0) gl_FragColor.rgb = mix(gl_FragColor.rgb, pow(texture2D(uRefl, gl_FragCoord.xy / uRes).rgb, vec3(2.2)) * 1.7, uMix);');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uRefl; uniform vec2 uRes; uniform float uMix, uGain;')
+        .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n  if (uMix > 0.0) gl_FragColor.rgb = mix(gl_FragColor.rgb, pow(texture2D(uRefl, gl_FragCoord.xy / uRes).rgb, vec3(2.2)) * uGain, uMix);');
     };
     dm.customProgramCacheKey = () => 'mirror-glass-v1';
     disc.material = dm;
@@ -475,12 +471,16 @@ export function buildMirror(o) {
   const M = {
     on: false, sx: 1, a, disc: discAt, cool: 0,
     get slime() { return build; },
-    // walking backwards into the glass: true once the slime has closed over the screen (then call cross())
-    slimeStep(dt, backing, touching) {
+    // how much of the true reflection the glass shows, while you stare into it (0 when you do not, and while the slime recedes after a crossing)
+    get pull() { return recede ? 0 : sstep(0.1, 0.95, build); },
+    get receding() { return recede; },
+    // looking into the glass, q (0..1) how much (rush: walking into it), true once the slime has closed in to a small hole (then call cross())
+    slimeStep(dt, q, rush) {
       M.cool = Math.max(0, M.cool - dt);
-      if (recede) { build = Math.max(0, build - dt / 1.5); if (build <= 0) recede = false; return false; }
-      if (backing && M.cool <= 0) build = Math.min(1, build + dt / (touching ? 2.0 : 3.6));
-      else build = Math.max(0, build - dt / 1.8);
+      if (recede) { build = Math.max(0, build - dt / 2.4); if (build <= 0) recede = false; return false; }
+      if (rush && M.cool <= 0) build = Math.min(1, build + dt / 1.2);                     // walking into it: the dark rushes in, about a second
+      else if (q > 0 && M.cool <= 0) build = Math.min(1, build + dt * q / 6.0);   // looking into it: slow, about six seconds
+      else build = Math.max(0, build - dt / 3.0);
       return build >= 1;
     },
     cross() { M.on = !M.on; M.sx = M.on ? -1 : 1; recede = true; build = 1; settle = 1; M.cool = 1.2; },
@@ -503,7 +503,7 @@ export function buildMirror(o) {
           renderPS2(camM, null, null, 0.2, look);
         } else {
           const cp = camera.getWorldPosition(new V3()), d = cp.distanceTo(discAt);
-          const mix = disc && o.discReflect && cp.x < a && d < 1.9 && seen(camera) ? sstep(1.9, 0.45, d) * 0.88 : 0;
+          const mix = disc && o.discReflect && cp.x < a && d < 1.9 && seen(camera) ? (o.discReflect === 'stare' ? 0.95 * M.pull : sstep(1.9, 0.45, d) * 0.88) : 0;
           discUni.uMix.value = mix;
           if (mix > 0.01) {
             mirrorCam(camera); sync(); SH.uCam.value.copy(camM.position); SH.uPMix.value = 0;

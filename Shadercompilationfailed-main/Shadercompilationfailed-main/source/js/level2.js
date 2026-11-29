@@ -84,15 +84,9 @@ function vBlocked(x,z,y){const lo=y+0.45,hi=y+1.5;
 const QS=[
   {q:'Have you ever wondered why you exist?',a:'yes',b:'no'},
   {q:'Do you want to stay here?',a:'yes',b:'no'},
-  {q:'When was the last time you got lost inside your own home?',a:'yes',b:'no'},
-  {q:'How many doors were there when you came in?',a:'yes',b:'no'},
-  {q:'Is the one reading this the same one who started?',a:'yes',b:'no'},
   {q:'Which of your memories did you make up?',a:'yes',b:'yes'},
-  {q:'Who taught you to count the stairs?',a:'no',b:'no'},
-  {q:'Are you still falling?',a:'yes',b:'no',go:0.35},
-  {q:'What is standing behind you right now?',a:'yes',b:'no',go:0.7,gq:0.04},
-  {q:'Did you answer the first question honestly?',a:'yes',b:'no',go:1,gq:0.12},
-  {q:'How long have you been the one answering?',a:'yes',b:'no',go:1,gq:0.3},
+  {q:'Are you still falling?',a:'yes',b:'no',go:0.5},
+  {q:'Did you answer the first question honestly?',a:'yes',b:'no',go:1,gq:0.15},
   {q:'Have you ever wondered why you exist?',a:'yes',b:'no',go:1,gq:0.6}
 ];
 const GLY='█▓▒░#@%&?/|<>¿ø§ʞʎ∆¤≠';

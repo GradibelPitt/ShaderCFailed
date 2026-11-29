@@ -1,5 +1,6 @@
 // The G book: press G at any time, in any scene, for a little instruction book.
 // Its pages come from the scene (SCF_G.setPages(fn): fn() returns the pages for right now); every scene also gets a page of controls.
+// Stuck on beside the book, in the places that have one, a Progress note (js/progress.js): how much of the place you are in you have found.
 // Top left of the book: back to the main menu (index.html; click twice). Top middle: Level select, straight to the level-select hall (hub.html),
 // always shown but locked until this save has been there once (SCF_SAVE hubSeen). Top right: settings (mouse sensitivity, volume), kept for all saves,
 // and under them Admin settings, which act on the save being played only: Unlock all levels (SCF_SAVE allLevels), and Unlock all items:
@@ -42,9 +43,9 @@
       + li('E', 'pick up, use') + li('Mouse', 'look (click the picture first)') + (hasGun() ? li('Left click', 'size gun in hand: smaller') + li('Right click', 'size gun in hand: bigger') : '') + li('Wheel', 'switch what is in your hand')
       + '<li><kbd class="gk">G</kbd> this book, any time</li></ul>' };
   }
-  const CSS = `#gmenu{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.35)}
+  const CSS = `#gmenu{position:fixed;inset:0;z-index:30;display:flex;flex-wrap:wrap;gap:26px;align-items:center;justify-content:center;align-content:center;background:rgba(0,0,0,.35)}
 #gmenu[hidden]{display:none}
-#gmenu .book{position:relative;width:min(480px,86vw);max-height:92vh;overflow:auto;box-sizing:border-box;transform:rotate(-2deg);padding:52px 30px 20px;border-radius:10px;
+#gmenu .book{position:relative;width:min(480px,86vw);max-height:92vh;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#e0b84a transparent;box-sizing:border-box;transform:rotate(-2deg);padding:52px 30px 20px;border-radius:10px;
   background:#fff8dc;color:#35424a;font:21px/1.35 'Gochi Hand','Comic Sans MS','Segoe Print',cursive;box-shadow:0 18px 60px rgba(0,0,0,.55),inset 0 0 0 6px #ffd84a;text-wrap:pretty}
 #gmenu .top{position:absolute;left:18px;right:18px;top:14px;display:flex;justify-content:space-between;gap:10px}
 #gmenu .top button{font:inherit;font-size:18px;line-height:1.1;padding:4px 12px 5px;border:0;border-radius:9px;cursor:pointer;background:#ffe9a8;color:#5a4318;box-shadow:0 3px 0 #d8b24a}
@@ -78,10 +79,11 @@
       const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Gochi+Hand&display=swap'; document.head.appendChild(l);
     }
     root = document.createElement('div'); root.id = 'gmenu'; root.hidden = true;
-    root.innerHTML = '<div class="book" role="dialog" aria-label="Instruction book"><div class="top"><button id="gmMain">&larr; Main menu</button><button id="gmHub"></button><button id="gmSet">Settings &#9881;</button></div><div id="gmBody"></div></div>';
+    root.innerHTML = '<div class="book" role="dialog" aria-label="Instruction book"><div class="top"><button id="gmMain">&larr; Main menu</button><button id="gmHub"></button><button id="gmSet">Settings &#9881;</button></div><div id="gmBody"></div></div><aside id="gmProg" hidden></aside>';
     document.body.appendChild(root);
     root.addEventListener('mousedown', (e) => { e.stopPropagation(); if (e.target === root) setOpen(false); });
     root.addEventListener('click', (e) => e.stopPropagation());
+    root.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });   // the wheel scrolls the book when it does not fit, and does not switch what is in your hand
     root.querySelector('#gmMain').onclick = () => {
       const b = root.querySelector('#gmMain');
       if (performance.now() - leaveArmed < 3000) { (window.scfGo?scfGo('index.html'):(location.href='index.html')); return; }
@@ -120,18 +122,24 @@
   function render() {
     const body = root.querySelector('#gmBody'); root.querySelector('#gmSet').innerHTML = view === 'admin' ? '&larr; Back to settings' : view === 'settings' ? '&larr; Back to the book' : 'Settings &#9881;';
     if (view === 'admin') {   // acts on the save being played, not on every save
-      const on = !!(window.SCF_SAVE && SCF_SAVE.get('allLevels')), onI = !!(window.SCF_SAVE && SCF_SAVE.get('allItems'));
+      const on = !!(window.SCF_SAVE && SCF_SAVE.get('allLevels')), onI = !!(window.SCF_SAVE && SCF_SAVE.get('allItems')), onH = !!(window.SCF_SAVE && SCF_SAVE.get('infHP'));
       body.innerHTML = '<h1>Admin settings</h1><div class="set">'
         + '<label class="tog"><input type="checkbox" id="gmAll"' + (on ? ' checked' : '') + '> Unlock all levels</label>'
         + '<p class="note">Only this save. The level-select hall shows every place, and Level select opens.</p>'
         + '<label class="tog"><input type="checkbox" id="gmItems"' + (onI ? ' checked' : '') + '> Unlock all items</label>'
-        + '<p class="note">Only this save. The size gun, the power strip, the air pump and the inflatable rocket, all in your hands (scroll to switch). Turned off, it takes back only what it gave.</p></div>'
+        + '<p class="note">Only this save. The size gun, the power strip, the air pump and the inflatable rocket, all in your hands (scroll to switch). Turned off, it takes back only what it gave.</p>'
+        + '<label class="tog"><input type="checkbox" id="gmHP"' + (onH ? ' checked' : '') + '> Unlimited health</label>'
+        + '<p class="note">Only this save. Nothing hurts you in a fight and you cannot die.</p>'
+        + '<button class="adm" id="gmFB">Start final boss &rsaquo;</button>'
+        + '<p class="note" style="margin-left:0">Straight to the final boss fight.</p></div>'
         + '<p class="close">This save only &middot; <kbd class="gk">G</kbd> close</p>';
       body.querySelector('#gmAll').onchange = (e) => {
         if (window.SCF_SAVE) { SCF_SAVE.set('allLevels', !!e.target.checked); if (e.target.checked) SCF_SAVE.set('adminUsed', true); }   // (adminUsed stays: some achievements do not count after it)
         hubButton(); if (typeof hubRows === 'function') hubRows();   // standing in the hall: the screen changes now
       };
       body.querySelector('#gmItems').onchange = (e) => allItems(!!e.target.checked);
+      body.querySelector('#gmFB').onclick = () => { if (window.SCF_SAVE) SCF_SAVE.set('adminUsed', true); (window.scfGo ? scfGo('finalboss.html') : (location.href = 'finalboss.html')); };
+      body.querySelector('#gmHP').onchange = (e) => { if (window.SCF_SAVE) { SCF_SAVE.set('infHP', !!e.target.checked); if (e.target.checked) SCF_SAVE.set('adminUsed', true); } };
       return;
     }
     if (view === 'settings') {
@@ -165,6 +173,7 @@
       try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) {}
       window.dispatchEvent(new Event('blur'));   // every scene lets go of held keys on blur: nobody keeps walking while the book is open
       hubButton(); render();
+      const sk = root.querySelector('#gmProg'), sh = window.SCF_PROG ? SCF_PROG.sticker() : ''; sk.innerHTML = sh; sk.hidden = !sh;   // stuck on beside the book: this place's progress (js/progress.js)
     }
     root.hidden = !on;
   }

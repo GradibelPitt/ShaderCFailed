@@ -34,7 +34,7 @@ http.createServer((req, res) => {
   }
 
   const ext = path.extname(filePath).toLowerCase();
-  res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+  res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-cache, no-store, must-revalidate' });   // always the files as they are now: no old copies after an update
   fs.createReadStream(filePath).pipe(res);
 }).on('error', (e) => {
   // another program already has the port (start_game.bat stops an earlier game server first, so this is something else)

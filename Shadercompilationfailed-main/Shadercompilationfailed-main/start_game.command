@@ -32,11 +32,17 @@ if command -v node >/dev/null 2>&1; then
 elif have_python3; then
   echo "Node.js not found, using Python 3."
   open_browser &
-  python3 -m http.server "$PORT" --bind 127.0.0.1 --directory source
+  # (a plain http.server lets the browser keep old copies of the game's files after an update: this one tells it not to)
+  python3 -c 'import functools, http.server, sys
+class H(http.server.SimpleHTTPRequestHandler):
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+        super().end_headers()
+http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), functools.partial(H, directory="source")).serve_forever()' "$PORT"
 elif command -v ruby >/dev/null 2>&1 && ruby -e 'require "webrick"' >/dev/null 2>&1; then
   echo "Node.js and Python 3 not found, using Ruby."
   open_browser &
-  ruby -run -e httpd source -p "$PORT" -b 127.0.0.1
+  ruby -rwebrick -e 'WEBrick::HTTPServer.new(Port: ARGV[0].to_i, BindAddress: "127.0.0.1", DocumentRoot: "source", RequestCallback: proc { |_q, r| r["Cache-Control"] = "no-cache, no-store, must-revalidate" }).tap { |s| trap("INT") { s.shutdown } }.start' "$PORT"
 else
   echo "No way to run a local server was found on this Mac."
   echo "Install Node.js (the LTS version) from https://nodejs.org , then double-click this file again."
