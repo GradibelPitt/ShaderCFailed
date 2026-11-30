@@ -47,9 +47,9 @@ const BAL = {
   bossHP: 4200, phase2At: 2 / 3, phase3At: 1 / 3,   // three phases, a third of its health each (its time stop opens the second)
   dmgBody: 10, dmgShell: 4, dmgHead: 16, dmgCore: 30, dmgTentAir: 6, dmgTentDown: 16, staggerCoreMul: 2,
   playerHP: 100, heals: 3, healAmt: 45, healTime: 1.0, shieldCD: 8,   // healAmt: what a lit face gives back (see litHit); Q: a shield around you that takes the next hit whole, then shieldCD s to raise it again
-  hitSlam: 35, hitWave: 18, hitSweep: 25, hitLaser: 1,   /* the floor lasers: 1 a touch (the user made the fight easier) */  hitBolt: 8, hitRoarWave: 15, hitRoll: 30,
+  hitSlam: 35, hitWave: 18, hitSweep: 25, hitLaser: 1,   /* the floor lasers: 1 a touch (the user made the fight easier) */  hitBolt: 8, hitRoarWave: 15, hitRoll: 100,   /* the giant crushing you: 100 (the user's call; your full health, unless a shield takes it) */
   laserWarn: [1.1, 0.85], laserR: 1.0, gap: [[1.8, 2.8], [1.0, 1.8], [0.9, 1.5]], slamWind: [1.05, 0.75, 0.7],
-  tsDur: 5, tsCD: 15, bossTsCue: 0.7, bossTsDur: 4.5, bossTsCap: 10,   // its own time stop at half health: the cue, how long you are held, the most it can take from you meanwhile
+  tsDur: 5, tsCD: 15, bossTsCue: 0.7, bossTsDur: 4.5,   // its own time stop at half health: the cue, how long you are held
    anchorHP: 70, dragCD: 45, staggerTime: 7,
 };
 
@@ -589,7 +589,7 @@ function vmTick(dt, t) {
   DEV.tick(dt, t);
   { const hsp = Math.hypot(P.vel.x, P.vel.z); if (S.slot === 0) PG.show(); else PG.hide();
     const shots = PG.tick(S.bossTS > 0 ? 0 : dt, { moving: hsp > 0.5, sprint: (keys.ShiftLeft || keys.ShiftRight) && hsp > 5, low, swayX, swayY, bob, canFire: !((keys.ShiftLeft || keys.ShiftRight) && hsp > 0.5 && PG.ads < 0.5) && S.mode === 'fight' && S.dead < 0 && S.swap < 0 && S.draw < 0 && S.heal < 0 && S.slot === 0 });
-    for (const sh of shots) fire(sh); P.pitch = clamp(P.pitch + PG.recoil.pitch, -1.5, 1.5); P.yaw += PG.recoil.yaw; S.mag = PG.mag; S.reload = PG.reloading ? 0 : -1;
+    for (const sh of shots) fire(sh); if (shots.length) ME.fireT = 1; P.pitch = clamp(P.pitch + PG.recoil.pitch, -1.5, 1.5); P.yaw += PG.recoil.yaw; S.mag = PG.mag; S.reload = PG.reloading ? 0 : -1;
     // aiming: the view closes in (the entrance sets its own fov; only touched in the fight)
     if (S.mode !== 'intro' && S.mode !== 'title') { const f = 2 * Math.atan(Math.tan((70 + 14 * (S.blinkFx || 0)) * Math.PI / 360) / PG.zoom) * 180 / Math.PI; if (Math.abs(camera.fov - f) > 0.01) { camera.fov = f; camera.updateProjectionMatrix(); } }
     HUD.xh.style.opacity = String(1 - clamp((PG.ads - 0.3) / 0.4, 0, 1)); }
@@ -841,10 +841,10 @@ function giantTick(dt) {
 }
 
 /* ---- the clones (third phase, once): it goes, and nine of it hang in the sky round and over you for 7 s, every one firing at you. Only one is
-   real; all of them fire at you. The false ones break after a few rounds each; hit the real one (it is lit gold while your time stop holds)
-   and the rest go at once. It lasts until one or the other: every false one broken, or the real one hit. The false ones are drawn
+   real; all of them fire at you. A false one takes 20 rounds, the real one 40; break the real one (it is lit gold while your time
+   stop holds) and the rest go at once. It lasts until one or the other: every false one broken, or the real one hit. The false ones are drawn
    from the real one's own pieces each frame (its shell, splinters, sheets, core and eye), moved to their places. ---- */
-const CLONE = { n: 9, hp: 90, tiers: [[5, 66, 24, 0], [3, 42, 68, 0.6], [1, 12, 100, 0]], sets: [] };   // hp: a false one's (a round does 4.5: about 20 rounds)
+const CLONE = { n: 9, hp: 90, hpReal: 180, tiers: [[5, 66, 24, 0], [3, 42, 68, 0.6], [1, 12, 100, 0]], sets: [] };   // hp: a false one's, hpReal: the real one's (a round does 4.5: 20 rounds and 40)
 {
   const shell = BS_ADDED.find((o) => o.isInstancedMesh && o.count === 26), frag = BS_ADDED.find((o) => o.isInstancedMesh && o !== shell), sheets = BS_ADDED.filter((o) => o.isMesh && !o.isInstancedMesh && o.geometry && o.geometry.type === 'PlaneGeometry');
   CLONE.src = { shell, frag, sheets };
@@ -889,7 +889,7 @@ function startClones() {
   for (const [n, r, h, da] of CLONE.tiers) for (let i = 0; i < n; i++) { const a = a0 + da + i * TAU / n + rnd(-0.12, 0.12); slots.push(new V3(c.x + Math.cos(a) * r, h + rnd(-4, 4), c.z + Math.sin(a) * r)); }
   // they come out one after another (each with its own shaft of light), in no order you can learn
   const order = slots.map((_, i) => i).sort(() => Math.random() - 0.5), delay = []; order.forEach((si, n) => { delay[si] = 0.12 + n * 0.11; });
-  B.clone = { t: 0, leg: 'out', slots, real, delay, shown: slots.map(() => false), fireT: slots.map(() => rnd(1.2, 2.6)), from: BOSS.position.clone() };
+  B.clone = { t: 0, leg: 'out', realHP: CLONE.hpReal, slots, real, delay, shown: slots.map(() => false), fireT: slots.map(() => rnd(1.2, 2.6)), from: BOSS.position.clone() };
   SND.roar(coreW(), true); ghostAt(GHOSTS[0], BOSS.position, B.yaw);
 }
 function clonePop(f, at) { cloneShow(f, false); SPK.emit(at, 50, 9); SND.boom(at, false); colStart(at, { w: 1.2, grow: 0.05, hold: 0, fade: 0.35 }); }
@@ -900,6 +900,7 @@ function clonesEnd() {
   // the real one back to its place, the way it steps
   B.blink = { t: 0, leg: 'home', from: new V3(0, 0, 0), to: null, warned: false, shown: false, struck: false, homeAt: 0 }; ghostAt(GHOSTS[0], BOSS.position, B.yaw); SND.whoosh(coreW(), true);
 }
+let _rdtB = 0.016; const rdtB = () => _rdtB;   // (the real frame time: a hit still shows while time is stopped)
 function cloneTick(dt) {
   const C = B.clone; C.t += dt;
   if (C.leg === 'out') {
@@ -929,7 +930,11 @@ function cloneTick(dt) {
   const sR = sOf(C.real);
   if (C.t < C.delay[C.real] + tIn + 0.1) { BOSS.scale.setScalar(K * sR); BOSS.position.set(rs.x, rs.y - rootRel() * sR, rs.z); if (C.t >= C.delay[C.real] && B.hidden) { phantomHide(false); for (const te of WINGS) te.g.visible = false; SPK.emit(rs, 30, 8); } }
   else if (BOSS.scale.x !== K) { BOSS.scale.setScalar(K); BOSS.position.set(rs.x, rs.y - rootRel(), rs.z); }
-  for (const f of CLONE.sets) { if (!f.alive) continue; const i = f.slot; f.vis = C.t >= C.delay[i]; if (f.vis && !f.burst) { f.burst = true; SPK.emit(C.slots[i], 30, 8); } f.S.setScalar(sOf(i) / sR); }
+  for (const f of CLONE.sets) { if (!f.alive) continue; const i = f.slot; f.vis = C.t >= C.delay[i]; if (f.vis && !f.burst) { f.burst = true; SPK.emit(C.slots[i], 30, 8); }
+    if (f.dieT != null) continue;
+    // hit: it jolts and swells a little; badly hurt, it flickers and sheds sparks
+    f.kick = Math.max(0, (f.kick || 0) - rdtB() * 6); f.S.setScalar(sOf(i) / sR * (1 + 0.06 * f.kick));
+    if (f.vis && f.hp < CLONE.hp * 0.35) { if (Math.sin(performance.now() * 0.05 + i) > 0.82) f.vis = false; if (Math.random() < rdtB() * 6) SPK.emit(C.slots[i].clone().add(new V3(rnd(-6, 6), rnd(-6, 6), rnd(-6, 6))), 2, 3); } }
   if (C.leg !== 'hold') return;
   // everyone fires (the false ones' shots hurt as much: you cannot tell by them)
   C.slots.forEach((sl, i) => {
@@ -961,7 +966,8 @@ function chooseAttack() {
     ['slam', d < 28 ? 3 : 1.2], ['xspin', 1.7], ['xroam', 1.3], ['xscissor', p2 ? 1.4 : 0.8], ['feathers', 1.5], ['sweep', p2 ? 1.8 : 0.8], ['blink', B.blinkCD <= 0 ? (p2 ? 1.6 : 1.1) : 0], ['giant', (B.giantCD ?? 20) <= 0 ? (B.phase === 3 ? 4 : p2 ? 1.4 : 1.0) : 0],
     ['drones', 0]   /* no drones in this fight (the user's call) */, ['drag', 0],   // never by chance: see planeDue()
   ];
-  if (planeDue() && !S.trans && !PLANE) return 'drag';
+  if (B.phase === 1 && B.planes === 0 && !B.mirrorUsed && B.hp <= BAL.bossHP * (1 + PLANE_AT(0)) / 2) return 'mirror';   // halfway to the first plane (and always before it)
+  if (planeDue() && !S.trans && !PLANE && MIRROR.t < 0) return 'drag';
   if (B.phase === 3 && !B.cloneUsed) return 'clones';   // once, as the third phase opens
   let sum = 0; for (const o of opts) { if (o[0] === B.last) o[1] *= 0.25; sum += o[1]; }
   let r = Math.random() * sum; for (const o of opts) { r -= o[1]; if (r <= 0) return o[0]; } return 'slam';
@@ -979,6 +985,7 @@ function doAttack(kind) {
   else if (kind === 'blink') { dur = 99; startBlink(); }
   else if (kind === 'giant') { dur = 99; startGiant(); }
   else if (kind === 'clones') { dur = 99; startClones(); }
+  else if (kind === 'mirror') { B.mirrorUsed = true; B.flare = 1.5; SND.roar(headW(), false); startMirror(); dur = 1.4; }   // it goes on attacking while the picture is turned
   B.state = 'attack'; B.t = 0; B.attackDur = dur;
 }
 function bossTick(dt, rdt) {
@@ -1045,6 +1052,23 @@ function regenTick(dt) {
   if (Math.random() < dt * 14) { const c = coreW(); SPK.emit(c.clone().add(new V3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize().multiplyScalar(14)), 1, 1); }
   if (B.t >= REGEN.dur) { B.state = 'fight'; B.next = 1.2; showSub('', 0.1); }
 }
+// Mirror space (once in the first phase, before the first plane: the user's call): for 7 s the whole picture is turned left for right, so looking and stepping
+// sideways go the 'wrong' way on screen. The picture folds over like a card turning (with a flash and a tear), and back at the end.
+const MIRROR = { dur: 7, flip: 0.3, t: -1 };
+function startMirror() { if (S.mode !== 'fight' || S.dead >= 0) return; MIRROR.t = 0; showMsg('MIRROR SPACE', '', 2); SND.whoosh(null, true); S.shake = Math.max(S.shake, 0.8); }
+function mirrorEnd() { MIRROR.t = -1; canvas.style.transform = ''; HUD.white.style.opacity = '0'; }
+function mirrorTick(dt) {
+  if (MIRROR.t < 0) return;
+  if (S.mode !== 'fight' || S.dead >= 0) { mirrorEnd(); return; }
+  MIRROR.t += dt; const t = MIRROR.t, F = MIRROR.flip, D = MIRROR.dur;
+  if (t >= D + F) { mirrorEnd(); grade.uniforms.uGlitch.value = PLANE && PLANE.glitch ? grade.uniforms.uGlitch.value : 0; return; }
+  // the fold: 1 -> -1 over the first F seconds, -1 -> 1 over the last F
+  const u = t < F ? t / F : t > D ? 1 - (t - D) / F : 1, sx = Math.cos(Math.PI * clamp(u, 0, 1));
+  canvas.style.transform = 'scaleX(' + (Math.abs(sx) < 0.02 ? 0.02 * Math.sign(sx || -1) : sx).toFixed(3) + ')';
+  const edge = Math.max(0, 1 - Math.min(t, Math.abs(t - D - F * 0.5)) / 0.35);   // a flash and a tear at each fold
+  HUD.white.style.opacity = String(0.35 * edge * edge);
+  if (!(PLANE && PLANE.glitch) && !S.rw) grade.uniforms.uGlitch.value = 0.5 * edge;
+}
 // the third phase: a roar and a short pause, then the clones (see startClones), then everything faster
 function phase3() {
   blinkCancel();
@@ -1064,7 +1088,7 @@ function phase2() {
   showMsg('KERNEL PANIC', '', 3.2);
 }
 // At half health it stops time for itself: everything still moves except you (you cannot move, look, shoot or dodge). It uses the time:
-// blades and a laser on you while you are held (at most BAL.bossTsCap damage in all, the user's compensation), and it lays what comes
+// blades and a laser on you while you are held (full damage, no cap), and it lays what comes
 // when time starts again: feathers marked round you and a shockwave from it, both clear to see while you wait.
 function bossTimeStop() {
   if (B.state === 'dead' || S.dead >= 0) return;
@@ -1293,7 +1317,7 @@ function clearHazards() {
 }
 async function enterPlane(name) {
   const pl = await loadPlane(name);
-  blinkCancel(); S.hist = []; S.rw = null;
+  blinkCancel(); S.hist = []; rwCancel();
   clearHazards();
   for (const te of WINGS) { te.mode = 'idle'; te.t = 0; te.glow.visible = false; te.from = null; }
   arena.root.visible = false; bossVisible(false);
@@ -1310,7 +1334,7 @@ async function enterPlane(name) {
 }
 function exitPlane(won) {
   const pl = PLANE; if (!pl) return;
-  S.hist = []; S.rw = null;
+  S.hist = []; rwCancel();
   try { pl.exit && pl.exit(); } catch (e) { console.warn(e); }
   scene.remove(pl.root); PLANE = null; scene.background = S.saved.bg; scene.fog = S.saved.fog; camera.far = FAR0; camera.updateProjectionMatrix();
   clearHazards(); clearAnchors(); HUD.anch.style.opacity = '0';
@@ -1352,8 +1376,8 @@ function fire(shot) {   // one round from the machine gun: a ray (spread already
   for (const a of anchors) if (!a.dead) { const t = raySphere(o, d, a.g.position, 1.3 * (a.k || 1)); if (t >= 0 && t < best) { best = t; hit = { kind: 'anchor', a }; } }
   const p = o.clone().addScaledVector(d, best);
   PG.tracer(p);
-  if (hit && hit.kind === 'clone') { SPK.emit(p, 7, 3); SND.ping(p, false); hitmark(false); hit.f.hp -= BAL.dmgBody * MUL; if (hit.f.hp <= 0 && hit.f.dieT == null) { hit.f.dieT = 0; SND.roar(p, false); } }   // a false one breaks after a few rounds
-  else if (hit && hit.kind === 'boss') { if (B.clone && B.clone.leg === 'hold') B.clone.found = true; hurtBoss(hit.dmg * MUL, p, hit.part); if (hit.idx != null) BS.flash(hit.idx, 0.35); if (S.ts > 0 && hit.idx != null && hit.part !== 'core') litHit(hit.idx, p); }
+  if (hit && hit.kind === 'clone') { SPK.emit(p, 12, 5); SND.ping(p, false); hitmark(false); hit.f.kick = 1; hit.f.hitP = p.clone(); if (Math.random() < 0.35) { const h = glow(0xffc080, 3.5); h.position.copy(p); scene.add(h); setTimeout(() => scene.remove(h), 70); } hit.f.hp -= BAL.dmgBody * MUL; if (hit.f.hp <= 0 && hit.f.dieT == null) { hit.f.dieT = 0; SND.roar(p, false); } }   // a false one breaks after a few rounds
+  else if (hit && hit.kind === 'boss') { if (B.clone && B.clone.leg === 'hold') { B.clone.realHP -= BAL.dmgBody * MUL; if (B.clone.realHP <= 0) B.clone.found = true; hitmark(hit.part === 'core'); SPK.emit(p, 10, 4); SND.ping(p, false); } else hurtBoss(hit.dmg * MUL, p, hit.part);   /* (among its clones its own health is not touched: the user's call) */ if (hit.idx != null) BS.flash(hit.idx, 0.35); if (S.ts > 0 && hit.idx != null && hit.part !== 'core') litHit(hit.idx, p); }
   else if (hit && hit.kind === 'drone') hurtDrone(hit.dr, p);
   else if (hit && hit.kind === 'anchor') hurtAnchor(hit.a, p);
   else if (best < 299) { SPK.emit(p, 7, 3); SND.ricochet(p); }
@@ -1532,47 +1556,159 @@ function fpShieldTick(dt, t) {
 // The fight is first person; F turns the view round to look at yourself from behind the shoulder (the user's one exception), and F again
 // goes back. Your body is only drawn then: a dark armoured figure with the machine gun, walking, jumping and guarding as you do.
 const TP = { on: false, dist: 5.5, side: 0.8, up: 0.8, k: 0 };   // (pulled further back: the user asked)
+// Your body: plated armour over a dark suit (helmet with a visor slit and a fin, a power pack on the back with an aerial, a belt with
+// pouches and cloth flaps, knee and elbow guards, boots that roll heel to toe), the machine gun held in both hands. It is all boxes.
 const ME = (() => {
   const g = new THREE.Group(); g.visible = false; scene.add(g);
+  const body = new THREE.Group(); g.add(body);   // the whole figure: it tips for a lean, the double jump's tuck or a fall, over where you stand
   const armor = new THREE.MeshStandardMaterial({ color: 0x6a6e78, metalness: 0.6, roughness: 0.4, envMap: env, envMapIntensity: 0.9 });
+  const plate = new THREE.MeshStandardMaterial({ color: 0x50545d, metalness: 0.75, roughness: 0.32, envMap: env, envMapIntensity: 1.0 });
   const cloth = new THREE.MeshStandardMaterial({ color: 0x34363c, metalness: 0.1, roughness: 0.9 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1f2024, metalness: 0.4, roughness: 0.7 });
   const trim = new THREE.MeshStandardMaterial({ color: 0x3a1210, metalness: 0.5, roughness: 0.5, emissive: new THREE.Color(0.5, 0.06, 0.03), emissiveIntensity: 0.6 });
   const visor = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 0.25, 0.12) });
   const gunM = new THREE.MeshStandardMaterial({ color: 0x1b1c20, metalness: 0.85, roughness: 0.35, envMap: env, envMapIntensity: 0.7 });
-  const box = (w, h, d, m, x, y, z, par) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; (par || g).add(o); return o; };
-  const pivot = (x, y, z, par) => { const o = new THREE.Group(); o.position.set(x, y, z); (par || g).add(o); return o; };
-  const hips = pivot(0, 0.95, 0);
-  box(0.36, 0.16, 0.22, cloth, 0, 0, 0, hips);
+  const box = (w, h, d, m, x, y, z, par, rx) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); if (rx) o.rotation.x = rx; o.castShadow = true; par.add(o); return o; };
+  const pivot = (x, y, z, par) => { const o = new THREE.Group(); o.position.set(x, y, z); par.add(o); return o; };
+  // pelvis: belt, buckle, pouches, a cloth flap before and behind (they swing)
+  const hips = pivot(0, 0.95, 0, body);
+  box(0.34, 0.17, 0.21, cloth, 0, 0, 0, hips); box(0.38, 0.06, 0.24, dark, 0, 0.06, 0, hips); box(0.07, 0.045, 0.02, trim, 0, 0.06, -0.125, hips);
+  for (const s of [-1, 1]) { box(0.06, 0.1, 0.1, dark, s * 0.205, 0.0, 0.01, hips); box(0.08, 0.08, 0.05, cloth, s * 0.1, 0.0, 0.135, hips); }
+  const flapF = pivot(0, 0.03, -0.112, hips), flapB = pivot(0, 0.03, 0.112, hips);
+  box(0.15, 0.24, 0.02, cloth, 0, -0.12, 0, flapF); box(0.2, 0.26, 0.02, cloth, 0, -0.13, 0, flapB); box(0.15, 0.03, 0.025, trim, 0, -0.235, 0, flapF);
+  // torso: suit, the stomach in three bands, the breastplate, collar, the pack and its aerial
   const chest = pivot(0, 0.08, 0, hips);
-  box(0.44, 0.5, 0.26, armor, 0, 0.3, 0, chest); box(0.46, 0.06, 0.28, trim, 0, 0.12, 0, chest); box(0.3, 0.2, 0.06, armor, 0, 0.36, -0.15, chest);
-  const neck = pivot(0, 0.6, 0, chest);
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.25, 0.24), armor); head.position.set(0, 0.13, 0); head.castShadow = true; neck.add(head);
-  box(0.18, 0.04, 0.02, visor, 0, 0.15, -0.125, neck); box(0.26, 0.06, 0.26, trim, 0, 0.27, 0, neck);
-  const limb = (x, y, par, len, w, m, foot) => { const top = pivot(x, y, 0, par); box(w, len, w, m, 0, -len / 2, 0, top); const mid = pivot(0, -len, 0, top); box(w * 0.9, len, w * 0.9, m === cloth ? armor : m, 0, -len / 2, 0, mid); if (foot) box(w, 0.08, w * 1.6, armor, 0, -len - 0.02, -0.05, mid); return { top, mid }; };
-  const legL = limb(-0.11, -0.04, hips, 0.44, 0.15, cloth, true), legR = limb(0.11, -0.04, hips, 0.44, 0.15, cloth, true);
-  box(0.16, 0.12, 0.2, armor, 0, 0.0, 0, pivot(-0.31, 0.52, 0, chest)); box(0.16, 0.12, 0.2, armor, 0, 0.0, 0, pivot(0.31, 0.52, 0, chest));   // pauldrons
-  const armL = limb(-0.3, 0.48, chest, 0.3, 0.11, armor), armR = limb(0.3, 0.48, chest, 0.3, 0.11, armor);
-  const gun = pivot(0, -0.3, 0, armR.mid); box(0.09, 0.12, 0.62, gunM, 0, -0.02, -0.18, gun); box(0.05, 0.05, 0.42, gunM, 0, 0.0, -0.66, gun); box(0.06, 0.16, 0.08, gunM, 0, -0.12, 0.02, gun);
-  box(0.03, 0.03, 0.03, visor, 0, 0.0, -0.88, gun);
+  box(0.34, 0.26, 0.21, cloth, 0, 0.13, 0, chest);
+  for (let i = 0; i < 3; i++) box(0.24 - i * 0.02 + 0.04, 0.055, 0.03, armor, 0, 0.05 + i * 0.075, -0.112, chest, -0.08);
+  box(0.46, 0.3, 0.27, armor, 0, 0.43, 0, chest); box(0.32, 0.15, 0.04, plate, 0, 0.47, -0.145, chest, 0.12); box(0.46, 0.05, 0.285, trim, 0, 0.285, 0, chest);
+  box(0.3, 0.07, 0.24, dark, 0, 0.6, 0.01, chest);
+  const pack = pivot(0, 0.42, 0.15, chest);
+  box(0.32, 0.34, 0.12, dark, 0, 0, 0.05, pack); box(0.26, 0.06, 0.13, plate, 0, 0.15, 0.05, pack);
+  for (const s of [-1, 1]) { box(0.04, 0.2, 0.015, trim, s * 0.08, -0.02, 0.115, pack); box(0.06, 0.06, 0.06, plate, s * 0.13, -0.16, 0.06, pack); }
+  const aer = pivot(0.11, 0.17, 0.08, pack); box(0.014, 0.34, 0.014, dark, 0, 0.17, 0, aer); box(0.026, 0.026, 0.026, visor, 0, 0.34, 0, aer);
+  // head: helmet, brow, visor slit, cheek guards, jaw, a fin
+  const neck = pivot(0, 0.62, 0, chest);
+  box(0.12, 0.08, 0.12, cloth, 0, 0.02, 0, neck);
+  const head = pivot(0, 0.14, 0, neck);
+  box(0.22, 0.24, 0.25, armor, 0, 0, 0, head); box(0.24, 0.075, 0.27, plate, 0, 0.1, -0.005, head);
+  box(0.18, 0.035, 0.02, visor, 0, 0.02, -0.128, head); box(0.14, 0.06, 0.04, dark, 0, -0.085, -0.115, head);
+  for (const s of [-1, 1]) box(0.03, 0.13, 0.13, plate, s * 0.122, -0.035, -0.05, head);
+  box(0.03, 0.06, 0.2, trim, 0, 0.165, 0.02, head);
+  // legs: thigh with a plate, knee guard, shin with a greave, a boot from the ankle (heel to toe)
+  const leg = (x) => {
+    const top = pivot(x, -0.04, 0, hips);
+    box(0.15, 0.44, 0.15, cloth, 0, -0.22, 0, top); box(0.13, 0.22, 0.04, plate, 0, -0.18, -0.08, top);
+    const mid = pivot(0, -0.44, 0, top);
+    box(0.13, 0.12, 0.07, plate, 0, -0.01, -0.07, mid); box(0.13, 0.4, 0.13, armor, 0, -0.2, 0, mid); box(0.135, 0.2, 0.04, plate, 0, -0.17, -0.07, mid);
+    const ank = pivot(0, -0.4, 0, mid);
+    box(0.14, 0.09, 0.2, dark, 0, -0.035, -0.035, ank); box(0.13, 0.055, 0.08, dark, 0, -0.052, -0.17, ank); box(0.142, 0.02, 0.27, plate, 0, -0.07, -0.07, ank);
+    return { top, mid, ank };
+  };
+  const legL = leg(-0.11), legR = leg(0.11);
+  // arms: pauldron (rides with the arm part way), upper arm, elbow guard, gauntlet and cuff, a hand
+  const arm = (s) => {
+    const pau = pivot(s * 0.31, 0.54, 0, chest); box(0.17, 0.12, 0.22, armor, 0, 0, 0, pau); box(0.18, 0.03, 0.23, trim, 0, -0.06, 0, pau);
+    const top = pivot(s * 0.3, 0.49, 0, chest);
+    box(0.11, 0.29, 0.11, cloth, 0, -0.145, 0, top);
+    const mid = pivot(0, -0.29, 0, top);
+    box(0.09, 0.07, 0.07, plate, 0, 0, 0.055, mid); box(0.105, 0.27, 0.105, armor, 0, -0.14, 0, mid); box(0.12, 0.08, 0.12, plate, 0, -0.22, 0, mid); box(0.08, 0.09, 0.1, dark, 0, -0.31, 0, mid);
+    return { top, mid, pau };
+  };
+  const armL = arm(-1), armR = arm(1);
+  // the gun in the right hand (body, barrel and shroud, sight, magazine, stock, a red tip); kept pointing where you look
+  const gun = pivot(0, -0.31, 0, armR.mid);
+  const gunB = pivot(0, 0, 0, gun);
+  box(0.09, 0.12, 0.6, gunM, 0, -0.01, -0.17, gunB); box(0.05, 0.05, 0.4, gunM, 0, 0.0, -0.66, gunB); box(0.075, 0.075, 0.22, plate, 0, 0.0, -0.55, gunB);
+  box(0.04, 0.05, 0.1, gunM, 0, 0.09, -0.12, gunB); box(0.02, 0.02, 0.02, visor, 0, 0.12, -0.09, gunB);
+  box(0.06, 0.16, 0.08, gunM, 0, -0.12, 0.02, gunB); box(0.055, 0.18, 0.1, dark, 0, -0.14, -0.26, gunB, 0.2); box(0.07, 0.1, 0.24, gunM, 0, -0.02, 0.22, gunB);
+  box(0.03, 0.03, 0.03, visor, 0, 0.0, -0.87, gunB);
   const shield = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.04, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 0.85, 1.6), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
-  shield.rotation.x = Math.PI / 2; shield.position.set(0, 0.32, -0.45); chest.add(shield);
-  return { g, hips, chest, neck, legL, legR, armL, armR, shield, ph: 0 };
+  shield.rotation.x = Math.PI / 2; shield.position.set(0, 0.32, -0.45); chest.add(shield); shield.visible = false;
+  return { g, body, hips, chest, neck, head, legL, legR, armL, armR, gun, gunB, pack, aer, flapF, flapB, shield,
+    ph: 0, k: {}, air: 0, land: 0, wasG: true, vy: 0, djT: -1, dj: false, fireT: 0, vx: 0, vz: 0, ax: 0, az: 0, idle: 0, lastStep: 0 };
 })();
+// How you move, read off your speed and where you look: a walk becomes a run (longer strides, more knee, the body leaning in and bobbing
+// twice a stride, the arms bringing the gun across the chest to run), strafing turns the hips and legs toward the way you go while the
+// chest and gun keep facing your aim, going back runs the stride backwards; a jump tucks the legs, the double jump tucks them tighter (no roll),
+// landing sinks you into the knees, firing kicks the arms, the dash leans you into it; standing still you breathe and shift your weight.
 function meTick(dt) {
-  const show = TP.k > 0.02 && S.mode !== 'intro' && S.mode !== 'title'; ME.g.visible = show; if (!show) return;
-  ME.g.position.set(P.pos.x, P.pos.y, P.pos.z); ME.g.rotation.y = P.yaw;
-  const hs = Math.hypot(P.vel.x, P.vel.z), run = clamp(hs / RUN, 0, 1); if (P.ground) ME.ph += dt * (2 + hs * 1.25);
-  const sw = Math.sin(ME.ph) * (0.25 + 0.6 * run) * clamp(hs / 1.5, 0, 1), air = P.ground ? 0 : 1;
-  ME.legL.top.rotation.x = sw - air * 0.5; ME.legR.top.rotation.x = -sw - air * 0.2;
-  ME.legL.mid.rotation.x = Math.max(0, -sw) * 0.9 + air * 0.9; ME.legR.mid.rotation.x = Math.max(0, sw) * 0.9 + air * 0.6;
-  ME.hips.position.y = 0.95 - Math.abs(Math.cos(ME.ph)) * 0.04 * clamp(hs / 2, 0, 1); ME.chest.rotation.x = -0.12 * run;
-  const pt = clamp(P.pitch, -0.9, 0.9), g = 0;
-  ME.neck.rotation.x = pt * 0.5;
-  // the gun held out in both hands, raised with your look; the left arm comes up across you to guard
-  ME.armR.top.rotation.set(lerp(1.35 + pt * 0.8, 0.6, g), lerp(0, -0.4, g), -0.1); ME.armR.mid.rotation.set(lerp(0.15, 1.3, g), 0, 0);
-  ME.chest.rotation.x = -0.12 * run + 0.18 * g; ME.hips.position.y -= 0.08 * g; ME.legL.mid.rotation.x += 0.35 * g; ME.legR.mid.rotation.x += 0.35 * g; ME.legL.top.rotation.x -= 0.25 * g;
-  ME.armL.top.rotation.set(lerp(1.2 + pt * 0.8, 1.7, g), lerp(0.55, 0.2, g), lerp(0.35, 0.1, g)); ME.armL.mid.rotation.set(lerp(0.5, 1.4, g), 0, 0);
-  ME.shield.visible = false;
+  const show = TP.k > 0.02 && S.mode !== 'intro' && S.mode !== 'title'; ME.g.visible = show; if (!show || dt <= 0) return;
+  const M = ME, K = M.k, sm = (n, v, r) => (K[n] = K[n] == null ? v : K[n] + (v - K[n]) * (1 - Math.exp(-r * dt)));
+  dt = Math.min(dt, 0.05);
+  M.g.position.set(P.pos.x, P.pos.y, P.pos.z); M.g.rotation.y = P.yaw + (window.__meYaw || 0);
+  const sy = Math.sin(P.yaw), cy = Math.cos(P.yaw), f = -sy * P.vel.x - cy * P.vel.z, s = cy * P.vel.x - sy * P.vel.z;
+  const hs = Math.hypot(f, s), mv = clamp(hs / 1.2, 0, 1), run = clamp((hs - WALK) / (RUN - WALK), 0, 1), dead = S.dead >= 0;
+  // acceleration (smoothed), for the lean and the things that swing
+  const ax = (P.vel.x - M.vx) / dt, az = (P.vel.z - M.vz) / dt; M.vx = P.vel.x; M.vz = P.vel.z;
+  M.ax += (clamp(ax, -40, 40) - M.ax) * (1 - Math.exp(-8 * dt)); M.az += (clamp(az, -40, 40) - M.az) * (1 - Math.exp(-8 * dt));
+  const af = -sy * M.ax - cy * M.az, as = cy * M.ax - sy * M.az;
+  // legs face the way you go (within 60 degrees of the aim); going backwards they face forward and step back
+  let ang = hs > 0.4 ? Math.atan2(s, f) : 0, dir = 1; if (Math.abs(ang) > Math.PI / 2 + 0.2) { ang -= Math.PI * Math.sign(ang); dir = -1; }
+  ang = sm('ang', clamp(ang, -1.05, 1.05) * mv, 8);
+  // the stride: the phase goes on by distance (strides lengthen as you speed up)
+  const stride = 1.15 + 0.85 * run;
+  if (P.ground) M.ph += dir * hs * dt / stride * Math.PI; else M.ph += dt * 2 * dir * mv;
+  const ph = M.ph, sw = sm('sw', mv * (0.32 + 0.42 * run), 6), w = sm('mv', mv, 6);
+  // landing and air
+  const ground = P.ground && !dead;
+  if (!M.wasG && P.ground) { M.land = clamp(-M.vy / 9, 0.25, 1); if (M.vy < -4) DUST.emit(new V3(P.pos.x, 0.08, P.pos.z), 10, 2.2); }
+  M.wasG = P.ground; M.vy = P.vel.y;
+  M.land = Math.max(0, M.land - dt * 3.2);
+  const air = sm('air', ground ? 0 : 1, ground ? 14 : 7), rise = clamp(P.vel.y / JUMP, -1, 1);
+  if (S.dj && !M.dj) M.djT = 0; M.dj = !!S.dj;
+  let flip = 0; if (M.djT >= 0) { M.djT += dt; const u = clamp(M.djT / 0.5, 0, 1); flip = 0;   /* no roll (the user's call): the double jump only tucks the legs */ if (u >= 1 || P.ground) M.djT = -1, flip = 0; }
+  const tuck = M.djT >= 0 ? Math.sin(clamp(M.djT / 0.5, 0, 1) * Math.PI) : 0;
+  // footfalls: a puff of dust where a foot comes down when you run
+  const step = Math.floor((ph + Math.PI / 2) / Math.PI); if (ground && step !== M.lastStep && run > 0.4) { const side = (step & 1) ? -1 : 1; DUST.emit(new V3(P.pos.x + cy * 0.11 * side, 0.05, P.pos.z - sy * 0.11 * side), 3, 0.9); } M.lastStep = step;
+  // ---- legs (each half a stride apart): the thigh swings, the knee folds as the leg comes through, the foot lands heel first and rolls off the toe
+  const legPose = (L, p, side) => {
+    const a = Math.sin(p) * sw, swing = Math.max(0, Math.cos(p) * dir);   // the leg is coming forward (in the air) while swing > 0
+    let th = a, kn = -(0.08 + (0.45 + 0.95 * run) * swing * swing) * w - 0.05, an = 0;
+    // feet flat under you on the ground, heel strike out front, toe off behind
+    an = -(th + kn) * (1 - swing) * 0.9 + (a > 0 ? -0.15 : 0.35) * sw * (1 - swing) + 0.25 * swing * w;
+    // in the air: knees up, one leg ahead, the double jump tucks both right in
+    th = lerp(th, (side > 0 ? 0.55 : 0.15) + 0.35 * tuck, air) + rise * 0.1 * air; kn = lerp(kn, -(side > 0 ? 0.9 : 0.5) - 0.9 * tuck, air); an = lerp(an, 0.35, air);
+    // landing: sink into both knees
+    th += 0.6 * M.land; kn -= 1.1 * M.land; an += 0.5 * M.land;
+    L.top.rotation.set(th, 0, side * (0.04 + 0.04 * w)); L.mid.rotation.x = kn; L.ank.rotation.x = an;
+  };
+  // ---- the body
+  const bob = ground ? (-Math.cos(2 * ph) * (0.025 + 0.045 * run) - 0.02 * run) * w : 0;
+  const breath = Math.sin(performance.now() * 0.0018), idle = 1 - w;
+  const shift = Math.sin(performance.now() * 0.0004) * idle;   // standing: weight from one foot to the other now and then
+  const dash = S.dodge >= 0 ? Math.sin(clamp(S.dodge / DODGE.dur, 0, 1) * Math.PI) : 0;
+  const lean = sm('lean', clamp(af * 0.012, -0.25, 0.3) + 0.2 * run + 0.06 * w + 0.35 * dash, 7), side = sm('side', clamp(-as * 0.01, -0.2, 0.2) - 0.08 * clamp(s / RUN, -1, 1), 7);
+  M.body.rotation.set(flip + (dead ? -1.25 * clamp(S.dead / 0.6, 0, 1) : 0), 0, side * 0.6);
+  M.body.position.set(0, dead ? -0.45 * clamp(S.dead / 0.6, 0, 1) : 0, 0);
+  M.hips.position.set(0.025 * shift, 0.95 + bob - 0.2 * M.land - 0.05 * tuck + 0.008 * breath * idle - 0.02 * Math.abs(shift), 0);
+  M.hips.rotation.set(-lean * 0.35, -ang + Math.sin(ph) * 0.12 * sw * dir, Math.cos(ph) * 0.05 * w + 0.04 * shift);
+  legPose(M.legL, ph, -1); legPose(M.legR, ph + Math.PI, 1);
+  if (idle > 0.5 && ground) { M.legL.top.rotation.x += 0.06 * Math.max(0, shift); M.legL.mid.rotation.x -= 0.12 * Math.max(0, shift); M.legR.top.rotation.x += 0.06 * Math.max(0, -shift); M.legR.mid.rotation.x -= 0.12 * Math.max(0, -shift); }
+  // chest: the counter-twist, lean, breathing, a flinch when hit, the kick of a shot
+  M.fireT = Math.max(0, M.fireT - dt * 9); const kick = M.fireT, hurt = clamp(S.hurtT || 0, 0, 1);
+  M.chest.rotation.set(-lean * 0.75 + 0.015 * breath * idle - 0.06 * kick + 0.25 * hurt * Math.sin((1 - hurt) * 9) * hurt - 0.25 * tuck, ang - Math.sin(ph) * 0.2 * sw * dir, -Math.cos(ph) * 0.06 * w - 0.03 * shift);
+  // head: looks where you look, steadied against the bob and the lean
+  const pt = clamp(P.pitch, -0.9, 0.9);
+  M.neck.rotation.set(pt * 0.55 + lean * 0.8 - bob * 0.6, 0, -side * 0.4); M.head.rotation.set(pt * 0.25, 0, 0);
+  // arms: the gun up at your look; running (you cannot fire then) it comes down across the chest and the arms pump with the stride
+  const port = sm('port', run > 0.5 && P.ground && !(PG && PG.ads > 0.5) ? 1 : 0, 6), heal = S.heal >= 0 ? Math.sin(clamp(S.heal / BAL.healTime, 0, 1) * Math.PI) : 0;
+  const pump = Math.sin(ph) * 0.12 * w;
+  const aim = pt + 0.05;
+  M.armR.top.rotation.set(lerp(0.72 + aim * 0.8, 0.35, port) + pump * (0.5 + port) - kick * 0.12 + 0.25 * tuck, lerp(0.3, 0.1, port), lerp(-0.08, -0.2, port));
+  M.armR.mid.rotation.set(lerp(1.42, 1.5, port) + kick * 0.15, 0, 0);
+  M.armL.top.rotation.set(lerp(lerp(1.1 + aim * 0.8, 0.6, port), 1.65, heal) - pump * (0.5 + port) - kick * 0.1 + 0.25 * tuck, lerp(lerp(-0.55, -0.7, port), 0.9, heal), lerp(lerp(0.0, 0.1, port), 0.2, heal));
+  M.armL.mid.rotation.set(lerp(lerp(0.6, 1.3, port), 1.9, heal), 0, 0);
+  M.armL.pau.rotation.x = M.armL.top.rotation.x * 0.28; M.armR.pau.rotation.x = M.armR.top.rotation.x * 0.28;
+  // the gun's pitch: whatever the arm chain did, it points along your look (or across you when running), swaying a little behind
+  const chain = M.body.rotation.x + M.hips.rotation.x + M.chest.rotation.x + M.armR.top.rotation.x + M.armR.mid.rotation.x;
+  M.gun.rotation.set(sm('gp', lerp(aim + 0.06, -0.35, port) + kick * 0.18, 14) - chain + M.body.rotation.x, lerp(-0.05, 0.9, port), lerp(0, -0.5, port));
+  M.gunB.position.z = kick * 0.05;
+  // the things that hang and swing: the flaps and the aerial lag behind how you move
+  const fl = sm('fl', clamp(af * 0.02, -0.5, 0.5) + 0.35 * run, 5), sv = sm('sv', clamp(P.vel.y * 0.05, -0.4, 0.4), 6);
+  M.flapF.rotation.x = -Math.max(0, M.legL.top.rotation.x, M.legR.top.rotation.x) * 0.7 - 0.15 * fl - sv * 0.6;
+  M.flapB.rotation.x = Math.max(0, -Math.min(M.legL.top.rotation.x, M.legR.top.rotation.x)) * 0.5 + 0.35 * fl + sv * 0.6;
+  M.aer.rotation.set(sm('ax', 0.3 * fl + 0.12 * Math.cos(2 * ph) * w - sv, 9), 0, sm('az', -side * 1.2, 9));
+  M.shield.visible = false;
 }
 function toggleTP() { if (S.mode === 'intro' || S.mode === 'title') return; TP.on = !TP.on; }
 
@@ -1581,17 +1717,19 @@ function damage(n, from, inv) {
   if (S.dead >= 0 || S.mode !== 'fight' || S.inv > 0 || S.rw) return;   // (nothing touches you while you rewind: E)
   if (window.SCF_INFHP && window.SCF_INFHP()) return;   // Admin settings: Unlimited health
   if (S.shield) { breakShield(); return; }   // Q: the shield takes this hit whole, from wherever it comes
-  if (S.bossTS > 0) { n = Math.min(n, BAL.bossTsCap - S.bossDmg); if (n <= 0) return; S.bossDmg += n; inv = 0.25; }   // held in its time stop: 10 at most in all
+  if (S.bossTS > 0) inv = 0.25;   // held in its time stop: every hit lands in full (no cap, the user's call)
   S.hp -= n; S.hurtT = 1; S.inv = inv == null ? 0.6 : inv; S.shake = Math.max(S.shake, 1.0); SND.hurt();
   if (S.hp <= 0) { S.hp = 0; S.dead = 0; S.mode = 'dead'; showMsg('<span style="color:#b8201a;letter-spacing:.5em">YOU DIED</span>', '', 3.2); }
 }
 function heal() { if (S.heals <= 0 || S.heal >= 0 || S.hp >= BAL.playerHP || S.dead >= 0 || S.reload >= 0 || S.swap >= 0) return; S.heal = 0; S.heals--; S.healed = false; }
+// a rewind cut short (dragged into a plane, out of one, a restart): its tape effect goes with it
+function rwCancel() { if (S.rw) { P.vel.set(0, 0, 0); } S.rw = null; HUD.vhs.classList.remove('on'); if (!(PLANE && PLANE.glitch)) grade.uniforms.uGlitch.value = 0; }
 function resetFight() {
-  deathClear(); S.hist = []; S.rw = null; S.recallCD = 0; S.blinkCD = 0; S.blinkN = BLINKP.max; S.shield = false; S.shieldCD = 0; S.shieldK = 0; S.shieldBrk = 0; S.dj = false;
+  deathClear(); mirrorEnd(); S.hist = []; rwCancel(); S.recallCD = 0; S.blinkCD = 0; S.blinkN = BLINKP.max; S.shield = false; S.shieldCD = 0; S.shieldK = 0; S.shieldBrk = 0; S.dj = false;
   clearHazards(); clearAnchors();
   if (PLANE) { try { PLANE.exit && PLANE.exit(); } catch (e) {} scene.remove(PLANE.root); PLANE = null; scene.background = S.saved.bg; scene.fog = S.saved.fog; camera.far = FAR0; camera.updateProjectionMatrix(); arena.root.visible = true; }
   bossVisible(true); BS.reset(); BS.core.visible = true; coreHalo.visible = true; HUD.anch.style.opacity = '0'; grade.uniforms.uTear.value = 0; grade.uniforms.uGlitch.value = 0; S.trans = null;
-  blinkCancel(); Object.assign(B, { regenDue: false, regenDone: false, giantCD: 20, cloneUsed: false, hp: BAL.bossHP, hpShown: BAL.bossHP, phase: 1, state: 'fight', t: 0, next: 3.5, last: '', blinkCD: 14, droneCD: 12, dragCD: 0, planes: 0, stagger: 0, burst: false, loose: false, flashT: 0, said: false, said2: false, flare: 0 });
+  blinkCancel(); Object.assign(B, { mirrorUsed: false, regenDue: false, regenDone: false, giantCD: 20, cloneUsed: false, hp: BAL.bossHP, hpShown: BAL.bossHP, phase: 1, state: 'fight', t: 0, next: 3.5, last: '', blinkCD: 14, droneCD: 12, dragCD: 0, planes: 0, stagger: 0, burst: false, loose: false, flashT: 0, said: false, said2: false, flare: 0 });
   BS.core.visible = true; coreHalo.visible = true;   // (again: blinkCancel above ran while it was still 'dead' and hid its core)
   for (const te of WINGS) { te.mode = 'idle'; te.t = 0; te.glow.visible = false; te.live = true; }
   Object.assign(S, { hp: BAL.playerHP, hpShown: BAL.playerHP, heals: BAL.heals, heal: -1, inv: 0, dead: -1, mode: 'fight', ts: 0, tsCD: 0, mag: MAG, reload: -1, slideLock: false, plane: null, end: -1, draw: 0, dodge: -1, dodgeCD: 0, bossTS: 0, bossDmg: 0 }); PG.reset();
@@ -1693,7 +1831,7 @@ function frame(now) {
     grade.uniforms.uHurt.value = Math.max(S.hurtT * 0.9, (1 - S.hp / BAL.playerHP) * 0.7);
     // the world (held still while time is stopped)
     evTick();
-    bossTick(wdt, rdt);
+    _rdtB = rdt; bossTick(wdt, rdt);
     for (const te of WINGS) if (te.g.visible) tentTick(te, wdt);
     S.xFreeze = Math.max(0, (S.xFreeze || 0) - wdt); for (const x of XL) { xTick(x, S.xFreeze > 0 ? 0 : wdt); x.arms.forEach((A) => A.core.material.color.setRGB(...(S.xFreeze > 0 ? [1.2, 1.6, 2.4] : [2.4, 0.6, 0.3]))); } for (let i = XL.length - 1; i >= 0; i--) if (XL[i].gone) XL.splice(i, 1);
     for (const f of feathers) featherTick(f, wdt); for (let i = feathers.length - 1; i >= 0; i--) if (feathers[i].gone) feathers.splice(i, 1);
@@ -1719,7 +1857,7 @@ function frame(now) {
   if (TP.k > 0.001) { camera.updateMatrixWorld(); const bk = new V3(0, 0, 1).applyQuaternion(camera.quaternion), rt = new V3(1, 0, 0).applyQuaternion(camera.quaternion);
     camera.position.addScaledVector(bk, TP.dist * TP.k).addScaledVector(rt, TP.side * TP.k); camera.position.y = Math.max(0.3, camera.position.y + TP.up * TP.k); }
   if (VM.pass) VM.pass.enabled = TP.k < 0.5;   // your hands and gun up close only in first person
-  meTick(rdt); fpShieldTick(rdt, grade.uniforms.uTime.value); eyeTick(rdt);
+  mirrorTick(rdt); meTick(rdt); fpShieldTick(rdt, grade.uniforms.uTime.value); eyeTick(rdt);
   camera.updateMatrixWorld();
   if (!pz) vmTick(rdt, grade.uniforms.uTime.value);
   hudTick(rdt);
@@ -1727,7 +1865,7 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 // a handle for testing from the console
-window.__bossPos = () => BOSS.position.toArray().map((v) => v.toFixed(1)).join(","); window.__R = renderer; window.__SC = scene; window.__boss = { CLONE, PG, P, S, B, anchors, litHit, LIT, canStand, BAL, BS, WINGS, camera, doAttack, startIntro, resetFight, damage, hurtBoss, enterPlane, exitPlane, startTrans, makeX, featherFall, phase2, get PLANE() { return PLANE; }, skip() { S.intro = INTRO_END - 0.01; } };
+window.__bossPos = () => BOSS.position.toArray().map((v) => v.toFixed(1)).join(","); window.__R = renderer; window.__SC = scene; window.__boss = { CLONE, PG, P, S, B, anchors, litHit, LIT, canStand, BAL, BS, WINGS, camera, doAttack, startIntro, resetFight, damage, hurtBoss, enterPlane, exitPlane, startTrans, makeX, featherFall, phase2, TP, ME, MIRROR, get PLANE() { return PLANE; }, skip() { S.intro = INTRO_END - 0.01; } };
 
 // Everything the planes need is made while the loading screen is still up, so being dragged into one mid-fight never stalls: each plane is
 // built, then put in the scene for a moment with its own sky, fog and lights (and an anchor), opened (enter), everything in it shown, its

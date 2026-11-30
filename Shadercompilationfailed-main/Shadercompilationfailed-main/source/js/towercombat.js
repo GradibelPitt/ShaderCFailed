@@ -433,6 +433,7 @@ export function initCombat(T) {
     }
     drones.push(d); return d;
   }
+  const HOOK = { deep: null };   // (js/towerdeep.js: the lift, and what is under the tower, sets HOOK.deep)
   function callLift(k) {
     if (S.lift) return; S.lift = { k, t: 0, spawned: false }; S.wave++; SND.call();
     LAMP.position.copy(btnAt(k)).add(new V3(0.0, 0.0, 0.0)); LAMP.visible = true;
@@ -588,6 +589,7 @@ export function initCombat(T) {
     { // spread: where the round goes inside the crosshair's circle (tight down the sights)
       const sp = spread() * DEG, ang = Math.random() * TAU, r = Math.sqrt(Math.random()) * sp, up = camera.up.clone().applyQuaternion(camera.quaternion), rt = new V3().crossVectors(d, up).normalize(); up.crossVectors(rt, d);
       d.addScaledVector(rt, Math.cos(ang) * r).addScaledVector(up, Math.sin(ang) * r).normalize(); }
+    if (HOOK.deep && HOOK.deep.on) { const h = HOOK.deep.shot(o, d); if (h) marker(h); if (S.mag === 0) S.slideLock = true; return; }   // (down there, what you hit is the deep's)
     let best = Math.min(rayCyl(o, d, 37.6, true), rayCyl(o, d, 4.45, false), phageHit(o, d), 160), hit = null;
     for (const dr of drones) if (dr.dead < 0) { const t = raySphere(o, d, dr.g.position, 0.5 * DSC); if (t >= 0 && t < best) { best = t; hit = { dr }; } }
     const p = o.clone().addScaledVector(d, best);
@@ -605,12 +607,13 @@ export function initCombat(T) {
 
   /* ================= being hurt ================= */
   function damage(n, from) {
-    if (S.dead >= 0 || CINE.on) return;
+    if (S.dead >= 0 || CINE.on || (HOOK.deep && HOOK.deep.locked())) return;
     if (window.SCF_INFHP && window.SCF_INFHP()) return;   // Admin settings: Unlimited health
     S.hp -= n; S.hurtT = 1; S.lastHit = 0; S.shake = Math.max(S.shake, 0.9); SND.hurt(); if (from) { dmgFrom = from.clone(); dmgT = 1; } CP.hit(-0.6); CR.hit(rnd(-1, 1));
     if (S.hp <= 0) { S.hp = 0; S.dead = 0; prompt(null); }
   }
   function respawn() {
+    if (HOOK.deep && HOOK.deep.on) { S.dead = -1; S.hp = 100; S.hurtT = 0; S.mag = MAG; S.reload = -1; S.slideLock = false; showAmmo(); HOOK.deep.respawn(); return; }   // (down there: at the last place you came to)
     endCine(); S.dead = -1; S.hp = 100; S.hurtT = 0;
     T.respawn();
     for (const d of drones) { scene.remove(d.g); if (d.snd) d.snd.stop(); } drones.length = 0;
@@ -620,22 +623,22 @@ export function initCombat(T) {
 
   /* ================= input ================= */
   const paused = () => !!(window.SCF_G && window.SCF_G.isOpen());
-  canvas.addEventListener('mousedown', (e) => { if (paused() || INTRO.on || CINE.on || document.pointerLockElement !== canvas) return; if (e.button === 0) fire(); else if (e.button === 2) S.adsHeld = true; });
+  canvas.addEventListener('mousedown', (e) => { if (paused() || INTRO.on || CINE.on || (HOOK.deep && HOOK.deep.locked()) || document.pointerLockElement !== canvas) return; if (e.button === 0) fire(); else if (e.button === 2) S.adsHeld = true; });
   addEventListener('mouseup', (e) => { if (e.button === 2) S.adsHeld = false; });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   addEventListener('blur', () => { S.adsHeld = false; });
   addEventListener('keydown', (e) => {
-    if (paused() || INTRO.on || CINE.on || e.repeat) return;
+    if (paused() || INTRO.on || CINE.on || (HOOK.deep && HOOK.deep.locked()) || e.repeat) return;
     if (e.code === 'KeyR') startReload();
     if (e.code === 'KeyE') { const w = what(); if (w === 'gun') take(); else if (w === 'lift') callLift(P.k); }
   });
   function take() { S.has = true; GROUND.g.visible = false; S.draw = 0; S.mag = MAG; SND.pickup(); XH.style.display = 'block'; AMMO.style.display = 'block'; showAmmo(); pages(); }
   // what E would do now
   function what() {
-    if (S.dead >= 0) return null;
+    if (S.dead >= 0 || (HOOK.deep && HOOK.deep.on)) return null;
     const c = camera.position, f = camera.getWorldDirection(new V3());
     if (!S.has) { const d = GROUND.at.clone().sub(c); if (d.length() < 2.3 && d.normalize().dot(f) > 0.8) return 'gun'; }
-    if (Math.hypot(P.pos.x, P.pos.z) < R_IN - 0.5) { const b = btnAt(P.k), d = b.clone().sub(c); if (d.length() < 1.7 && d.normalize().dot(f) > 0.85 && !S.lift) return 'lift'; }
+    if (Math.hypot(P.pos.x, P.pos.z) < R_IN - 0.5) { const b = btnAt(P.k), d = b.clone().sub(c); if (d.length() < 1.7 && d.normalize().dot(f) > 0.85 && !S.lift && !(HOOK.deep && HOOK.deep.busy())) return 'lift'; }
     return null;
   }
   function pages() {
@@ -673,18 +676,18 @@ export function initCombat(T) {
     T.grade.uniforms.uHurt.value = Math.max(S.hurtT * 0.9, (1 - S.hp / 100) * 0.75);
     HPB.update(dt, S.hp, 100); HPB.show(true); HPB.dim(INTRO.on || CINE.on);
     // the climbers, the lift, the drones, the bolts, the sparks
-    for (const ph of phages) phageTick(ph, dt, t);
+    if (!(HOOK.deep && HOOK.deep.on)) for (const ph of phages) phageTick(ph, dt, t); else for (const ph of phages) if (ph.snd) ph.snd.set(ph.pos, 0, 0.32);
     if (S.lift) {
       S.lift.t += dt; LAMP.visible = (S.lift.t % 0.8) < 0.45;
       if (!S.lift.spawned && S.lift.t > 0.9 && S.dead < 0) { S.lift.spawned = true; startCine(S.lift.k); }
-      if (S.lift.spawned && drones.every((d) => d.dead >= 0)) { S.lift = null; LAMP.visible = false; }
+      if (S.lift.spawned && drones.every((d) => d.dead >= 0)) { const k = S.lift.k; S.lift = null; LAMP.visible = false; if (HOOK.deep) HOOK.deep.waveCleared(k); }   // (and now the lift really comes)
     }
     for (const d of drones) droneTick(d, dt, t); for (let i = drones.length - 1; i >= 0; i--) if (drones[i].gone) drones.splice(i, 1);
     for (const b of bolts) boltTick(b, dt); for (let i = bolts.length - 1; i >= 0; i--) if (bolts[i].gone) bolts.splice(i, 1);
     sparkTick(dt);
     U.uMuz.value.w = Math.max(0, U.uMuz.value.w - dt * 160);
     // the prompt
-    if (live && !paused() && !CINE.on) { const w = what(); prompt(w === 'gun' ? 'Pick up' : w === 'lift' ? 'Call the lift' : null); } else prompt(null);
+    if (live && !paused() && !CINE.on) { const dp = HOOK.deep ? HOOK.deep.prompt() : undefined; if (dp !== undefined) prompt(dp); else { const w = what(); prompt(w === 'gun' ? 'Pick up' : w === 'lift' ? 'Call the lift' : null); } } else prompt(null);
     // being knocked about: the view shakes
     if (CINE.on) cineTick(dt);   // (the view is not yours for these few seconds: js above, CINE)
     // the view: its kick and climb coming back, a little roll as you strafe, breathing, the shake of being hit; aiming draws it in
@@ -709,7 +712,7 @@ export function initCombat(T) {
     if (S.has && live && !CINE.on && S.dead < 0) {
       XH.style.display = 'block'; XH.style.opacity = String(Math.max(0, 1 - S.ads * 2.2) * (VM.run > 0.5 ? 0.25 : 1));
       const gap = 3 + Math.tan(spread() * DEG) / Math.tan(camera.fov * DEG / 2) * innerHeight / 2;
-      let foe = false; { const o = camera.getWorldPosition(new V3()), d = camera.getWorldDirection(new V3()); for (const dr of drones) if (dr.dead < 0 && raySphere(o, d, dr.g.position, 0.6 * DSC) >= 0) foe = true; }
+      let foe = false; { const o = camera.getWorldPosition(new V3()), d = camera.getWorldDirection(new V3()); for (const dr of drones) if (dr.dead < 0 && raySphere(o, d, dr.g.position, 0.6 * DSC) >= 0) foe = true; if ((HOOK.deep && HOOK.deep.on) && HOOK.deep.foe(o, d)) foe = true; }
       crosshair(gap, foe);
     } else XH.style.display = 'none';
     if (dmgT > 0 && dmgFrom) { dmgT = Math.max(0, dmgT - dt * 0.9); const f = camera.getWorldDirection(new V3()).setY(0).normalize(), d = dmgFrom.clone().sub(camera.position).setY(0).normalize();
@@ -792,6 +795,7 @@ export function initCombat(T) {
     tick,
     get frozen() { return S.dead >= 0 || CINE.on; },
     get cine() { return CINE.on; },
-    state: S, phages, drones, fire, take, callLift, respawn, VM,
+    state: S, phages, drones, fire, take, callLift, respawn, VM, damage, hook: HOOK,
+    lamp(on, k) { LAMP.visible = on; if (on) LAMP.position.copy(btnAt(k)); },
   };
 }

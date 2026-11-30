@@ -17,6 +17,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { initCombat } from './towercombat.js';
 import { makeIntroHand } from './towergun.js';
+import { initDeep } from './towerdeep.js';
 
 const V3 = THREE.Vector3, TAU = Math.PI * 2;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -260,21 +261,25 @@ function kindGeom(g, k) { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute(
     // the lift: a pair of steel doors standing in the bundle of cables, facing the bridge, and its call panel to their right (js/towercombat.js)
     {
       const X0 = 4.47, ax = new V3(0, 0, 1);
-      box(new V3(X0, 1.22, -0.33), ax, UP, 0.32, 1.2, 0.025, 4); box(new V3(X0, 1.22, 0.33), ax, UP, 0.32, 1.2, 0.025, 4);   // the two leaves
-      box(new V3(X0 + 0.01, 1.22, 0), ax, UP, 0.006, 1.2, 0.03, 3);                                                          // the seam between them
+      // (the doors themselves, and the car behind them, are js/towerdeep.js's: they move.) Behind the doors, the shaft: a slot through the
+      // bundle of cables, walled in steel, with the car's rails up its back, straight through every turn
+      box(new V3(2.9, PITCH / 2, 0), ax, UP, 0.84, PITCH / 2, 0.03, 1);
+      for (const s of [-1, 1]) { box(new V3(3.69, PITCH / 2, s * 0.84), new V3(1, 0, 0), UP, 0.79, PITCH / 2, 0.03, 1); box(new V3(2.92, PITCH / 2, s * 0.62), ax, UP, 0.05, PITCH / 2, 0.04, 1); }
+      for (let y = 0.8; y < PITCH; y += 2.6) for (const s of [-1, 1]) box(new V3(3.69, y, s * 0.81), new V3(1, 0, 0), UP, 0.76, 0.04, 0.02, 3);
       for (const z of [-0.7, 0.7]) box(new V3(X0 + 0.02, 1.3, z), ax, UP, 0.06, 1.3, 0.06, 1);                               // the frame
       box(new V3(X0 + 0.02, 2.62, 0), ax, UP, 0.78, 0.08, 0.06, 1); box(new V3(X0 + 0.04, 2.5, 0), ax, UP, 0.12, 0.02, 0.02, 5);
       box(new V3(4.56, 1.15, 0.92), ax, UP, 0.11, 0.18, 0.05, 1);                                                             // the panel
       box(new V3(4.615, 1.18, 0.92), ax, UP, 0.028, 0.028, 0.008, 7);                                                        // its button
     }
     // collars round the bundle, one at the platform and one half a turn up
-    for (const y of [-0.6, PITCH / 2]) for (let i = 0; i < 48; i++) { const a0 = i / 48 * TAU, a1 = (i + 1) / 48 * TAU; quad(polar(4.45, a0, y + 0.35), polar(4.45, a1, y + 0.35), polar(4.45, a1, y - 0.35), polar(4.45, a0, y - 0.35), polar(1, a0, 0), 1); }
+    for (const y of [-0.6, PITCH / 2]) for (let i = 0; i < 48; i++) { const a0 = i / 48 * TAU, a1 = (i + 1) / 48 * TAU; if (Math.abs(wrapPi((a0 + a1) / 2)) < 0.2) continue; quad(polar(4.45, a0, y + 0.35), polar(4.45, a1, y + 0.35), polar(4.45, a1, y - 0.35), polar(4.45, a0, y - 0.35), polar(1, a0, 0), 1); }
   }
   // the cables hanging down the middle: straight through every turn, so they never end
   {
     const r2 = mulberry32(7);
     for (let c = 0; c < 46; c++) {
       const rr = Math.sqrt(r2()) * 3.9, aa = r2() * TAU, rad = 0.1 + r2() * r2() * 0.42, cx = Math.cos(aa) * rr, cz = Math.sin(aa) * rr, M = 8;
+      if (cx + rad > 2.8 && Math.abs(cz) - rad < 0.9) continue;   // (none through the lift's shaft)
       for (let i = 0; i < M; i++) { const a0 = i / M * TAU, a1 = (i + 1) / M * TAU;
         quad(new V3(cx + Math.cos(a0) * rad, 0, cz + Math.sin(a0) * rad), new V3(cx + Math.cos(a1) * rad, 0, cz + Math.sin(a1) * rad), new V3(cx + Math.cos(a1) * rad, PITCH, cz + Math.sin(a1) * rad), new V3(cx + Math.cos(a0) * rad, PITCH, cz + Math.sin(a0) * rad), new V3(Math.cos(a0), 0, Math.sin(a0)), 3); }
     }
@@ -631,7 +636,9 @@ const P = { pos: new V3(), vel: new V3(), yaw: 0, pitch: 0, ground: true, bob: 0
   P.yaw = Math.atan2(-d.x, -d.z); P.pitch = -0.05;
 }
 const onRamp = (r) => r >= R_IN - 0.01;
+let EXTRA_STAND = null;
 function canStand(x, z) {
+  if (EXTRA_STAND && EXTRA_STAND(x, z)) return true;
   const r = Math.hypot(x, z);
   if (r >= R_IN + BODY && r <= R_OUT - BODY) return true;                                  // the walkway
   if (x > R_PLAT1 - 0.4 && x < R_OUT - BODY && Math.abs(z) <= BR_W - BODY) return true;      // the bridge
@@ -826,7 +833,7 @@ function sirenStart() {
     const rot = AC.createGain(); rot.gain.value = 0.7; const lfo = AC.createOscillator(), lg = AC.createGain(); lfo.frequency.value = 0.17 + Math.random() * 0.07; lg.gain.value = 0.3; lfo.connect(lg); lg.connect(rot.gain); lfo.start();
     const env = AC.createGain(); env.gain.setValueAtTime(0.0001, S.at); env.gain.exponentialRampToValueAtTime(level, S.at + 5);
     const dry = AC.createGain(); dry.gain.value = 0.1; const wet = AC.createGain(); wet.gain.value = 0.26;
-    dist.connect(band); band.connect(rot); rot.connect(env); env.connect(dry); env.connect(wet); dry.connect(out); wet.connect(verb);
+    dist.connect(band); band.connect(rot); rot.connect(env); env.connect(dry); env.connect(wet); dry.connect(out); wet.connect(verb); S.dry = dry; S.wet = wet;
     for (const [ratio, type, g0] of [[1, 'sawtooth', 0.5], [1.19, 'sawtooth', 0.42], [2, 'triangle', 0.18], [2.38, 'triangle', 0.12]]) {
       const o = AC.createOscillator(), g = AC.createGain(); o.type = type; g.gain.value = g0; o.frequency.setValueAtTime(140 * ratio * detune, AC.currentTime);
       const wob = AC.createOscillator(), wg = AC.createGain(); wob.frequency.value = 5.3 + Math.random(); wg.gain.value = 1.6 * ratio; wob.connect(wg); wg.connect(o.frequency);
@@ -1097,6 +1104,11 @@ const COMBAT = initCombat({
   basePage: { t: 'The Black Tower', html: '<p>A tower full of sleepers. Thousands of them, all dreaming.</p><p>One of the pods is open, and empty.</p><p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to walk, hold <kbd>Shift</kbd> to run, <kbd>Space</kbd> to jump. The walkway goes up, and down, as far as you like.</p>' },
   respawn() { P.th = START.th; P.k = 0; P.pos.copy(START.pos); P.yaw = START.yaw; P.pitch = START.pitch; P.vel.set(0, 0, 0); P.ground = true; },
 });
+/* ---------------- the lift, and what is under the tower (js/towerdeep.js) ---------------- */
+const DEEP = initDeep({
+  scene, tower, camera, U, metalMat, kindGeom, P, keys, canvas, COMBAT, grade, C: { PITCH, TURNS },
+  ac: () => AC, out: () => out, verb: () => verb, footstep, setStand(fn) { EXTRA_STAND = fn; },
+});
 
 /* ---------------- loop ---------------- */
 canvas.style.display = 'block';
@@ -1108,26 +1120,35 @@ function frame(now) {
   if (!(window.SCF_LOADING && SCF_LOADING.active) && !INTRO.on) fadeT += dt;   // the arrival (fade, the name) waits for the loading screen to go, and for you to get out of the pod
   const time = U.uTime.value;
   if (INTRO.on) { introTick(dt); if (INTRO.openT < 0 && INTRO.phase !== 'wait' && (bubT -= dt) < 0) { bubT = 0.15 + Math.random() * 0.9; bubble(); } }
-  else { if (!(window.SCF_G && window.SCF_G.isOpen()) && !COMBAT.frozen) step(dt); placeCamera(); }
-  if (!(window.SCF_G && window.SCF_G.isOpen())) COMBAT.tick(dt, U.uTime.value);
+  else {
+    const pz = !!(window.SCF_G && window.SCF_G.isOpen());
+    if (!pz) DEEP.pre(dt);
+    if (!pz && !COMBAT.frozen && !DEEP.locked()) { if (DEEP.inDeep()) DEEP.step(dt); else step(dt); }
+    placeCamera();
+  }
+  if (!(window.SCF_G && window.SCF_G.isOpen())) { COMBAT.tick(dt, U.uTime.value); DEEP.tick(dt, U.uTime.value); }
+  const under = DEEP.under();   // (how far down you have gone: the tower's weather and sirens fade away above you)
   // the tower is drawn round you: thirteen turns, moved a whole turn at a time so nothing seems to move
   const kc = Math.floor(camera.position.y / PITCH); tower.position.y = kc * PITCH; U.uTurn.value = kc;
   FAR.towers.position.y = camera.position.y; FAR.sky.position.copy(camera.position);
-  storm(dt, time);
+  if (under < 1) storm(dt, time); else U.uFlash.value = 0;
   // the heartbeat, as the wave passes where you are
-  { const x = ((time * 0.72 - camera.position.y * 0.011) % 1 + 1) % 1; if (beatPrev < 0.08 && x >= 0.08) thump(52, 0.09); if (beatPrev < 0.25 && x >= 0.25) thump(46, 0.05); beatPrev = x; }
-  if ((dripT -= dt) < 0) { dripT = 0.6 + Math.random() * 3.5; drip(); }
+  { const x = ((time * 0.72 - camera.position.y * 0.011) % 1 + 1) % 1; if (under < 0.5) { if (beatPrev < 0.08 && x >= 0.08) thump(52, 0.09); if (beatPrev < 0.25 && x >= 0.25) thump(46, 0.05); } beatPrev = x; }
+  if ((dripT -= dt) < 0) { dripT = 0.6 + Math.random() * 3.5; if (under < 0.5) drip(); }
   sirenTick();
   { const nearW = Math.max(0, 1 - Math.abs(ang(camera.position.x, camera.position.z) - Math.PI) / 0.9);   // by the openings: the wind, and the rain pouring in
-    if (wind) wind.gain.value += ((0.1 + 0.4 * nearW) - wind.gain.value) * Math.min(1, dt * 2);
-    if (RAIN.roar) { RAIN.roar.gain.value += ((0.1 + 0.12 * nearW) - RAIN.roar.gain.value) * Math.min(1, dt * 2); RAIN.hiss.gain.value = 0.025 + 0.035 * nearW; } }
+    const up = 1 - under, nw = nearW * (under > 0 ? 0 : 1);
+    if (wind) wind.gain.value += ((0.1 + 0.4 * nw) * up - wind.gain.value) * Math.min(1, dt * 2);
+    if (RAIN.roar) { RAIN.roar.gain.value += ((0.1 + 0.12 * nw) * up - RAIN.roar.gain.value) * Math.min(1, dt * 2); RAIN.hiss.gain.value = (0.025 + 0.035 * nw) * up; RAIN.drum.gain.value = 0.26 * up; RAIN.roll.gain.value = 0.5 * (0.15 + 0.85 * up); }
+    for (const S of SIRENS) if (S.dry) { S.dry.gain.value = 0.1 * (0.08 + 0.92 * up); S.wet.gain.value = 0.26 * (0.15 + 0.85 * up); } }
   if (!NAME.on && fadeT > 2.4) { NAME.on = true; NAME.el.style.opacity = '1'; }
   if (!NAME.off && fadeT > 8.4) { NAME.off = true; NAME.el.style.opacity = '0'; }
-  grade.uniforms.uTime.value = time; grade.uniforms.uFade.value = WOKE ? 0 : clamp(1 - (fadeT - 0.3) / 3.2, 0, 1);
+  grade.uniforms.uTime.value = time; grade.uniforms.uFade.value = Math.max(WOKE ? 0 : clamp(1 - (fadeT - 0.3) / 3.2, 0, 1), DEEP.fade());
+  composer.passes[0].scene = DEEP.inDeep() ? DEEP.scene : scene;
   composer.render();
 }
 requestAnimationFrame(frame);
 // a handle for testing from the console
-window.__tower = { P, camera, U, EMPTY, canStand, step, keys, renderer, STORM, INTRO, pushLid, grade, initAudio, SIRENS, COMBAT, HR, HL, skipFade() { fadeT = 99; },
+window.__tower = { P, camera, U, EMPTY, canStand, step, keys, renderer, STORM, INTRO, pushLid, grade, initAudio, SIRENS, COMBAT, DEEP, HR, HL, skipFade() { fadeT = 99; },
   look(x, y, z, yaw, pitch) { camera.position.set(x, y, z); camera.rotation.set(pitch || 0, yaw || 0, 0); },
   put(a, r, th, yaw, pitch) { P.th = th; P.pos.set(Math.cos(a) * r, th / TAU * PITCH, Math.sin(a) * r); P.yaw = yaw; P.pitch = pitch || 0; P.vel.set(0, 0, 0); } };
