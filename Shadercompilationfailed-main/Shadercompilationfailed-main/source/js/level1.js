@@ -46,6 +46,8 @@ function tryBuild(cfg,rng){
       return R;}
     return null;};
   const S=cfg.set||{};
+  // the great board: a hall four cells square (eight metres) whose floor is one chessboard of metre squares, giant pieces standing on it
+  for(let i=0;i<(S.board||0);i++)place('board',4,4);
   for(let i=0;i<(S.well||0);i++){const big=rng()<0.5&&W>=13,n=big?4:3,R=place('well',n,n);if(!R)continue;
     for(let yy=R.y+1;yy<R.y+n-1;yy++)for(let xx=R.x+1;xx<R.x+n-1;xx++){L.fh[yy*W+xx]=1;L.ch[yy*W+xx]=1;}
     L.props.push({x:R.x+n/2,y:R.y+n/2,s:big?0.95:0.55});}
@@ -181,21 +183,21 @@ function generate(cfg,seed){
       if(!L)continue;if(L.ok){L.attempt=a;L.relax=relax;return L;}
       if(!best||L.flips>best.flips)best=L;}
     if(best){best.relax=relax;return best;}
-    c.gaps=Math.max(0,c.gaps-1);c.pitOrbs=0;c.closets=0;c.orbsB=0;if(relax>1)c.set={hall:2};c.extraFloor=0;c.extraCeil=Math.min(c.extraCeil,1);c.minFlips=0;c.minPath=Math.max(2,c.minPath-5);
+    c.gaps=Math.max(0,c.gaps-1);c.pitOrbs=0;c.closets=0;c.orbsB=0;if(relax>1)c.set={board:1,hall:2};c.extraFloor=0;c.extraCeil=Math.min(c.extraCeil,1);c.minFlips=0;c.minPath=Math.max(2,c.minPath-5);
   }
   c.gaps=0;c.minPath=0;c.extraSt=1;c.set={};
   for(let a=0;;a++){const L=tryBuild(c,mulberry32(a+17));if(L)return L;}
 }
 const LEVELS=[
-  {W:11,H:11,gaps:2,pitOrbs:1,orbs:5,orbsB:1,closets:1,miniDoors:3,braid:6,set:{hall:2,court:1,chasm:1,well:0,gallery:1},extraSt:2,extraCeil:5,extraFloor:2,minFlips:2,minPath:20,startSky:true,seed:9},
-  {W:13,H:13,gaps:2,pitOrbs:1,orbs:6,orbsB:2,closets:1,miniDoors:4,braid:9,set:{hall:2,court:1,chasm:1,well:1,gallery:1},extraSt:3,extraCeil:7,extraFloor:3,minFlips:3,minPath:26,startSky:false,seed:2},
-  {W:17,H:17,gaps:3,pitOrbs:1,orbs:7,orbsB:2,closets:2,miniDoors:6,braid:14,set:{hall:3,court:2,chasm:2,well:1,gallery:2},extraSt:5,extraCeil:11,extraFloor:5,minFlips:3,minPath:36,startSky:false,seed:3}
+  {W:11,H:11,gaps:2,pitOrbs:1,orbs:5,orbsB:1,closets:1,miniDoors:3,braid:6,set:{board:1,hall:2,court:1,chasm:1,well:0,gallery:1},extraSt:2,extraCeil:5,extraFloor:2,minFlips:2,minPath:20,startSky:true,seed:9},
+  {W:13,H:13,gaps:2,pitOrbs:1,orbs:6,orbsB:2,closets:1,miniDoors:4,braid:9,set:{board:1,hall:2,court:1,chasm:1,well:1,gallery:1},extraSt:3,extraCeil:7,extraFloor:3,minFlips:3,minPath:26,startSky:false,seed:2},
+  {W:17,H:17,gaps:3,pitOrbs:1,orbs:7,orbsB:2,closets:2,miniDoors:6,braid:14,set:{board:1,hall:3,court:2,chasm:2,well:1,gallery:2},extraSt:5,extraCeil:11,extraFloor:5,minFlips:3,minPath:36,startSky:false,seed:3}
 ];
 function cfgFor(li){
   if(li<LEVELS.length)return LEVELS[li];
   const k=(li-LEVELS.length)%3,S=15+2*k;
   return {W:S,H:S,gaps:2+(k>0?1:0),pitOrbs:1,orbs:6+(k>0?1:0),orbsB:2,closets:1+(k>1?1:0),miniDoors:4+k,braid:10+3*k,
-    set:{hall:2+k,court:1+(k>1?1:0),chasm:1+(k>0?1:0),well:1,gallery:1+(k>1?1:0)},
+    set:{board:1,hall:2+k,court:1+(k>1?1:0),chasm:1+(k>0?1:0),well:1,gallery:1+(k>1?1:0)},
     extraSt:3+k,extraCeil:8+2*k,extraFloor:3+k,minFlips:3,minPath:28+4*k,startSky:k===0};
 }
 
@@ -234,6 +236,35 @@ function buildGeometry(L,seed){
     rect(0,x0,z0,z1,y0,y1,-1,m,ALL,uvm);rect(0,x1,z0,z1,y0,y1,1,m,ALL,uvm);
     rect(1,y0,x0,x1,z0,z1,-1,m,ALL,uvm);rect(1,y1,x0,x1,z0,z1,1,m,ALL,uvm);
     rect(2,z0,x0,x1,y0,y1,-1,m,ALL,uvm);rect(2,z1,x0,x1,y0,y1,1,m,ALL,uvm);
+  }
+  // ---- turned work for the chess pieces: a profile [[radius,height],...] spun round a vertical axis, smooth-shaded ----
+  function lathe(cx,cy,cz,prof,m,seg){const S=seg||24,n=prof.length,nr=[],ny=[];
+    const sn=i=>{const a=prof[i],b=prof[i+1],dr=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dr,dy)||1;return [dy/l,-dr/l];};
+    for(let i=0;i<n;i++){let r=0,y=0;if(i>0){const q=sn(i-1);r+=q[0];y+=q[1];}if(i<n-1){const q=sn(i);r+=q[0];y+=q[1];}const l=Math.hypot(r,y)||1;nr.push(r/l);ny.push(y/l);}
+    const V=(i,j)=>{const a=j/S*PI*2,c=Math.cos(a),s2=Math.sin(a),r=prof[i][0];A.push(cx+c*r,cy+prof[i][1],cz+s2*r,c*nr[i],ny[i],s2*nr[i],j/S*4,prof[i][1],9,9,9,9,m);};
+    for(let i=0;i<n-1;i++){if(prof[i][0]<1e-4&&prof[i+1][0]<1e-4)continue;for(let j=0;j<S;j++){V(i,j);V(i+1,j);V(i+1,j+1);V(i,j);V(i+1,j+1);V(i,j+1);}}}
+  // a box turned by yaw (about y) and pitch (about its own x), centred at (cx,cy,cz)
+  function tbox(cx,cy,cz,sx,sy,sz,yaw,pitch,m){const cy0=Math.cos(yaw),sy0=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
+    const T=(x,y,z)=>{const y1=y*cp-z*sp,z1=y*sp+z*cp;return [x*cy0+z1*sy0,y1,-x*sy0+z1*cy0];};
+    const hx=sx/2,hy=sy/2,hz=sz/2,F=[[[1,0,0],[[hx,-hy,-hz],[hx,hy,-hz],[hx,hy,hz],[hx,-hy,hz]]],[[-1,0,0],[[-hx,-hy,hz],[-hx,hy,hz],[-hx,hy,-hz],[-hx,-hy,-hz]]],
+      [[0,1,0],[[-hx,hy,-hz],[-hx,hy,hz],[hx,hy,hz],[hx,hy,-hz]]],[[0,-1,0],[[-hx,-hy,hz],[-hx,-hy,-hz],[hx,-hy,-hz],[hx,-hy,hz]]],
+      [[0,0,1],[[hx,-hy,hz],[hx,hy,hz],[-hx,hy,hz],[-hx,-hy,hz]]],[[0,0,-1],[[-hx,-hy,-hz],[-hx,hy,-hz],[hx,hy,-hz],[hx,-hy,-hz]]]];
+    for(const [nn,q] of F){const N=T(nn[0],nn[1],nn[2]);for(const k of QI){const v=T(q[k][0],q[k][1],q[k][2]);A.push(cx+v[0],cy+v[1],cz+v[2],N[0],N[1],N[2],v[0]+v[2],v[1],9,9,9,9,m);}}}
+  const sph=(cy,r,a0)=>{const o=[];for(let i=0;i<=8;i++){const a=a0+(PI-a0)*i/8;o.push([Math.max(0,r*Math.sin(a)),cy-r*Math.cos(a)]);}return o;};
+  const BASE=[[0,0],[0.36,0],[0.36,0.07],[0.33,0.10],[0.33,0.15],[0.27,0.19],[0.24,0.25]];
+  // the six pieces, about life size for a giant: pawn 1.5 m, king 3 m. k: 0 pawn 1 rook 2 knight 3 bishop 4 queen 5 king. Returns its height.
+  function piece(k,x,z,m,yaw){
+    if(k===0){lathe(x,0,z,[...BASE,[0.17,0.32],[0.12,0.80],[0.22,0.84],[0.22,0.89],[0.12,0.93],...sph(1.13,0.23,0.75)],m);return 1.36;}
+    if(k===1){lathe(x,0,z,[...BASE,[0.21,0.35],[0.19,1.22],[0.29,1.34],[0.29,1.62],[0.21,1.62],[0.21,1.52],[0,1.52]],m);
+      for(let i=0;i<6;i++){const a=i/6*PI*2+0.26;tbox(x+Math.cos(a)*0.25,1.71,z+Math.sin(a)*0.25,0.11,0.18,0.15,-a,0,m);}return 1.8;}
+    if(k===2){lathe(x,0,z,[...BASE,[0.26,0.36],[0.30,0.42],[0.30,0.47],[0.2,0.52],[0,0.53]],m);
+      tbox(x,1.0,z,0.30,1.0,0.44,yaw,-0.18,m);tbox(x+Math.sin(yaw)*0.2,1.55,z+Math.cos(yaw)*0.2,0.27,0.36,0.70,yaw,0.55,m);
+      tbox(x-Math.sin(yaw)*0.12,1.25,z-Math.cos(yaw)*0.12,0.10,1.05,0.16,yaw,-0.35,m);
+      for(const sd of [-1,1])tbox(x+Math.cos(yaw)*sd*0.08-Math.sin(yaw)*0.04,1.86,z-Math.sin(yaw)*sd*0.08-Math.cos(yaw)*0.04,0.06,0.18,0.08,yaw,-0.2,m);return 1.95;}
+    if(k===3){lathe(x,0,z,[...BASE,[0.21,0.35],[0.14,1.32],[0.27,1.40],[0.27,1.46],[0.15,1.51],[0.17,1.58],...sph(1.88,0.23,0.5).map(([r,y])=>[r,1.88+(y-1.88)*1.45]),[0.06,2.22],...sph(2.28,0.075,0.6)],m);return 2.36;}
+    if(k===4){lathe(x,0,z,[...BASE,[0.23,0.36],[0.15,1.70],[0.31,1.78],[0.31,1.84],[0.17,1.90],[0.19,2.0],[0.32,2.32],[0.27,2.36],[0.2,2.38],...sph(2.52,0.13,0.4)],m);return 2.65;}
+    lathe(x,0,z,[...BASE,[0.24,0.36],[0.16,1.85],[0.33,1.94],[0.33,2.0],[0.18,2.06],[0.20,2.16],[0.32,2.48],[0.28,2.52],[0.22,2.6],[0.12,2.66],[0,2.68]],m);
+    tbox(x,2.86,z,0.09,0.40,0.09,yaw,0,m);tbox(x,2.92,z,0.30,0.09,0.09,yaw,0,m);return 3.06;
   }
   // First chamber only: a line painted on a plain wall you see as you come in (material 17, the uWrit texture; see writTex()).
   // The wall at the end of the way you start facing if it is near and bare, otherwise a bare wall of the start cell itself.
@@ -321,7 +352,8 @@ function buildGeometry(L,seed){
             if(sol(i-1,j))box(u0,u0+0.08,WH-0.06,WH+CTH,v0,v0+0.5,1);
             if(sol(i+1,j))box(u0+0.42,u0+0.5,WH-0.06,WH+CTH,v0,v0+0.5,1);}
           continue;}
-        rect(1,Y,x0,x1,z0,z1,sg,L.st[c]>=0?3:0,NOE);continue;}
+        const brd=!layer&&L.room[c]>=0&&L.rooms[L.room[c]].type==='board';
+        rect(1,Y,x0,x1,z0,z1,sg,L.st[c]>=0?3:brd?18:0,NOE);continue;}
       if(!layer){ // a hole in the floor: a thin margin of floor, and the cut edge going down
         rect(1,Y,x0,x1,z0,z0+h,sg,0,NOE);rect(1,Y,x0,x1,z1-h,z1,sg,0,NOE);rect(1,Y,x0,x0+h,z0+h,z1-h,sg,0,NOE);rect(1,Y,x1-h,x1,z0+h,z1-h,sg,0,NOE);
         const ya=Y-0.22,ef=[0,0,0,1];
@@ -420,10 +452,26 @@ function buildGeometry(L,seed){
     if(!e)rect(0,x1,z0,z1,0,WH,1,0,[n?0:1,s?0:1,1,1]);
   }
   // free-standing pillars inside the halls
-  for(const pl of (L.pillars||[])){const px=pl[0]*C,pz=pl[1]*C,c=Math.min(H-1,pl[1])*W+Math.min(W-1,pl[0]);
-    box(px-0.2,px+0.2,0.14,WH-0.14,pz-0.2,pz+0.2,0);
-    box(px-0.3,px+0.3,0,0.14,pz-0.3,pz+0.3,1);box(px-0.3,px+0.3,WH-0.14,WH,pz-0.3,pz+0.3,1);
+  // (a column of the hall turned like a rook, black and white marble in turn, from floor to ceiling)
+  for(const pl of (L.pillars||[])){const px=pl[0]*C,pz=pl[1]*C,c=Math.min(H-1,pl[1])*W+Math.min(W-1,pl[0]),mm=(pl[0]+pl[1])&1?20:19;
+    lathe(px,0,pz,[[0,0],[0.31,0],[0.31,0.16],[0.27,0.2],[0.27,0.28],[0.21,0.36],[0.18,0.6],[0.17,WH-0.8],[0.22,WH-0.62],[0.29,WH-0.5],[0.29,WH-0.18],[0.31,WH-0.12],[0.31,WH],[0,WH]],mm,20);
+    for(let i=0;i<8;i++){const a=i/8*PI*2;tbox(px+Math.cos(a)*0.255,WH-0.62,pz+Math.sin(a)*0.255,0.07,0.16,0.09,-a,0,mm);}
     const r=[px-0.3,pz-0.3,px+0.3,pz+0.3];addRect(0,c,r,99);addRect(1,c,r,99);}
+  for(const Rm of L.rooms){
+    // the great board: a dozen giant pieces in mid-game, never two on squares side by side, so there is always a way between them
+    if(Rm.type==='board'){const pr=mulberry32(((seed|0)*131+Rm.x*17+Rm.y*7+1)>>>0),X0=Rm.x*C,Z0=Rm.y*C,taken=new Set(),set=[5,5,4,1,1,3,3,2,2,0,0,0,0,0];
+      for(let t=0,k=0;t<200&&k<set.length;t++){const i=1+((pr()*6)|0),j=1+((pr()*6)|0),key=i+','+j;
+        if(taken.has(key)||taken.has((i+1)+','+j)||taken.has((i-1)+','+j)||taken.has(i+','+(j+1))||taken.has(i+','+(j-1)))continue;
+        taken.add(key);const x=X0+i+0.5,z=Z0+j+0.5,hgt=piece(set[k],x,z,k&1?20:19,(k&1?0:PI)+(pr()-0.5)*0.8),c=Math.floor(z/C)*W+Math.floor(x/C);
+        addRect(0,c,[x-0.3,z-0.3,x+0.3,z+0.3],hgt);k++;}}
+    // a hall without columns has a piece or two standing on low plinths where the columns would be
+    if(Rm.type==='hall'&&!(L.pillars||[]).some(pl=>pl[0]>Rm.x&&pl[0]<Rm.x+Rm.w&&pl[1]>Rm.y&&pl[1]<Rm.y+Rm.h)){
+      const pr=mulberry32(((seed|0)*71+Rm.x*13+Rm.y*29+3)>>>0);
+      for(let yy=Rm.y+1;yy<Rm.y+Rm.h;yy++)for(let xx=Rm.x+1;xx<Rm.x+Rm.w;xx++){if(pr()<0.35)continue;const px=xx*C,pz=yy*C,c=Math.min(H-1,yy)*W+Math.min(W-1,xx);
+        box(px-0.42,px+0.42,0,0.3,pz-0.42,pz+0.42,1);const k=[1,2,3,4,5][(pr()*5)|0];
+        const hgt=0.3+(()=>{const n0=A.length;const hh=piece(k,px,pz,pr()<0.5?19:20,pr()*PI*2);for(let q=n0;q<A.length;q+=13)A[q+1]+=0.3;return hh;})();
+        const r=[px-0.42,pz-0.42,px+0.42,pz+0.42];addRect(0,c,r,hgt);}}
+  }
   // things mounted on the inner face of a cell wall
   function cbox(c,d,a0,a1,y0,y1,p0,p1,m,uvm){
     const cx=(c%W+0.5)*C,cz=(((c/W)|0)+0.5)*C,f=C/2-h;let r;
@@ -549,8 +597,26 @@ function moonAim(){
   if(G.plucked||P.w!==1||G.climb||flip||xing||G.mode!=='play')return null;
   const C=cameraMaze(),F=C.F;
   for(const dn of [false,true]){const D=dn?PDD:PD;if(F[0]*D[0]+F[1]*D[1]+F[2]*D[2]<Math.cos(MOON_R))continue;
-    const c=moonRay(C.eye,F,dn);if(c>=0)return {c,down:dn};}
+    const c=moonRay(C.eye,F,dn);if(c>=0)return {c,down:dn};
+    // Bug fix: the moon also shows through openings moonRay does not know about (an arch or window in an outer wall, one of the odd
+    // holes in the ceiling). Whatever the crosshair can actually see it through counts: test the line of sight against the real geometry.
+    if(moonSeen(C.eye,F))return {c:-1,down:dn};}
   return null;
+}
+// Is nothing of the red room's own geometry in the way along this line of sight? (cached briefly: it walks every triangle)
+let moonSeenC={t:-1,k:''};
+function moonSeen(E,F){
+  const k=E.map(v=>v.toFixed(2)).join()+'|'+F.map(v=>v.toFixed(3)).join();
+  if(moonSeenC.k===k&&G.clock-moonSeenC.t<0.25)return moonSeenC.v;
+  const d=R.data,s0=R.starts[1]*13,s1=s0+R.counts[1]*13;let v=true;
+  const ex=E[0],ey=E[1],ez=E[2],fx=F[0],fy=F[1],fz=F[2];
+  for(let i=s0;i<s1&&v;i+=39){
+    const ax=d[i],ay=d[i+1],az=d[i+2],e1x=d[i+13]-ax,e1y=d[i+14]-ay,e1z=d[i+15]-az,e2x=d[i+26]-ax,e2y=d[i+27]-ay,e2z=d[i+28]-az;
+    const px=fy*e2z-fz*e2y,py=fz*e2x-fx*e2z,pz=fx*e2y-fy*e2x,det=e1x*px+e1y*py+e1z*pz;if(det>-1e-9&&det<1e-9)continue;
+    const inv=1/det,tx=ex-ax,ty=ey-ay,tz=ez-az,u=(tx*px+ty*py+tz*pz)*inv;if(u<0||u>1)continue;
+    const qx=ty*e1z-tz*e1y,qy=tz*e1x-tx*e1z,qz=tx*e1y-ty*e1x,w=(fx*qx+fy*qy+fz*qz)*inv;if(w<0||u+w>1)continue;
+    if((e2x*qx+e2y*qy+e2z*qz)*inv>0.02)v=false;}
+  moonSeenC={t:G.clock,k,v};return v;
 }
 // Follow the line of sight out of the building. Returns the opening it leaves by (-1 if a wall, the ceiling or the floor is in the way).
 // In the red room the openings are exchanged: the ceiling is open where the ordinary floor has a pit (lvl.fh), the floor where the ordinary ceiling is open (lvl.ch).
@@ -614,9 +680,10 @@ function loadLevel(li,seed){
   G.pk=-1;G.plucked=false;G.open=0;G.opening=false;G.climb=false;G.cs=0;G.cl=0;G.shock=0;G.flashA=0;G.fovAdd=0;G.hold=0;G.dark=0;G.beat=0;G.stepS=0;Snd.droneOff();
   R=buildGeometry(lvl,G.seed);
   gl.bindBuffer(gl.ARRAY_BUFFER,vbo);gl.bufferData(gl.ARRAY_BUFFER,R.data,gl.STATIC_DRAW);
+  realTex();
   const W=lvl.W,H=lvl.H;
   G.orbs=lvl.orbs.map((c,i)=>({c,w:lvl.orbW[i]||0,x:(c%W+0.5)*CELL,z:(((c/W)|0)+0.5)*CELL,got:false,t:0,seed:1+i*3.7+(G.seed%13),ph:i*1.7}));
-  G.props=lvl.props.map((q,i)=>({x:q.x*CELL,z:q.y*CELL,s:q.s,seed:20+i*5.3+(G.seed%7)}));
+  G.props=lvl.props.map((q,i)=>({x:q.x*CELL,z:q.y*CELL,s:q.s,seed:120+i*5.3+(G.seed%7)})); // seed >= 100: the shader draws a banded giant, nothing like a moon you can take
   placeGhost();
   // mini doors: one swinging leaf per door-sized hole in a wall
   G.mdoors=[];G.mdH=new Array(lvl.hw.length);G.mdV=new Array(lvl.vw.length);
@@ -669,6 +736,26 @@ function bakeLight(){
     gl.bindTexture(gl.TEXTURE_2D,lightTex[w]);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,W,H,0,gl.RGBA,gl.UNSIGNED_BYTE,px);
   }
+}
+/* ---------- the realistic look: what the material shader needs to know about the walls and the roof ---------- */
+// aoTex: one texel a cell, 255 in r g b a for a wall on its north, east, south, west side (contact shadow where walls meet floor and ceiling).
+// sunTex[w]: 8 texels a cell, where the roof is open to the sky in world w (whole cells, and the odd holes of R.cmask): light falls through there.
+let aoTex=null,sunTex=[null,null],rfFB=null;
+function realTex(){
+  const L=lvl,W=L.W,H=L.H,N=W*H;
+  const mk=()=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);return t;};
+  if(!aoTex){aoTex=mk();sunTex=[mk(),mk()];}
+  const a=new Uint8Array(N*4);
+  for(let c=0;c<N;c++){const x=c%W,y=(c/W)|0;for(let d=0;d<4;d++)a[c*4+d]=wget(L,x,y,d)?255:0;}
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+  gl.bindTexture(gl.TEXTURE_2D,aoTex);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,W,H,0,gl.RGBA,gl.UNSIGNED_BYTE,a);
+  const S=8,SW=W*S,SH=H*S;
+  for(let w=0;w<2;w++){const m=new Uint8Array(SW*SH),CH=w?L.fh:L.ch;
+    for(let c=0;c<N;c++){const x=c%W,y=(c/W)|0,cm=R.cmask?R.cmask[c]:0;
+      for(let j=0;j<S;j++)for(let i=0;i<S;i++){const open=CH[c]||(cm&&!L.fh[c]&&!L.ch[c]&&(cm>>(((j>>1))*4+(i>>1))&1));if(open)m[(y*S+j)*SW+x*S+i]=255;}}
+    gl.bindTexture(gl.TEXTURE_2D,sunTex[w]);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,SW,SH,0,gl.RED,gl.UNSIGNED_BYTE,m);}
 }
 /* ---------- collision ---------- */
 // Things to bump into, gathered around the player: x0,z0,x1,z1,top,bottom. Heights are measured from the surface you walk on
@@ -736,9 +823,14 @@ function cameraMaze(){
   return {eye:[P.x,g>0?eh+P.jy:WH-eh-P.jy,P.z],F:[fx*cp,g*sp,fz*cp],U:[-fx*sp,g*cp,-fz*sp],g};
 }
 // Draw one world. pass 0 is the world the player stands in; pass 1 is the other one, kept only where a window pane was seen.
-function drawWorld(w,pass,C,VP,fovy,asp,time){
+// refl: this is the mirror image in the floor (drawn upside down into rfFB, linear light, only what stands above the floor, no dust in the air)
+function drawWorld(w,pass,C,VP,fovy,asp,time,refl){
   const lw=FB.lw,lh=FB.lh,md=moodOf(w),tm=time%1000;
   let m=progMain;gl.useProgram(m.p);
+  {const pl=C.g>0?0:WH;gl.uniform1f(m.u.uReal,realLook()?1:0);gl.uniform1f(m.u.uLin,refl?1:0);gl.uniform2f(m.u.uClip,pl,refl?(C.g>0?1:-1):0);
+    gl.uniform1f(m.u.uReflOn,!refl&&pass===0&&rfFB&&rfFB.ok?1:0);
+    gl.uniform3fv(m.u.uSunCol,w?[0.55,0.20,0.16]:[1.15,1.20,1.30]);
+    bindTex(5,aoTex,m.u.uAO);bindTex(6,sunTex[w],m.u.uSun);bindTex(4,rfFB&&rfFB.ok&&!refl?rfFB.tex:lightTex[0],m.u.uRefl);}
   gl.uniformMatrix4fv(m.u.uVP,false,VP);gl.uniform3fv(m.u.uCam,C.eye);gl.uniform1f(m.u.uTime,tm);gl.uniform1f(m.u.uG,C.g);gl.uniform1f(m.u.uSeed,0);
   gl.uniform2f(m.u.uMaze,lvl.W*CELL,lvl.H*CELL);gl.uniform3fv(m.u.uAmb,md.amb);gl.uniform3fv(m.u.uFog,md.fog);gl.uniform3fv(m.u.uFwd,C.F);
   gl.uniform3f(m.u.uOut,md.day[0]*0.9+0.1,md.day[1]*0.9+0.1,md.day[2]*0.9+0.1);
@@ -775,15 +867,15 @@ function drawWorld(w,pass,C,VP,fovy,asp,time){
     // and below the floor it simply carries on, into the mist
     if(sink>0)for(let i=0;i<8;i++){gl.uniformMatrix4fv(m.u.uModel,false,modelRY(M.cx,-DEEP*i,M.cz,M.th));gl.drawArrays(gl.TRIANGLES,R.deep[0],R.deep[1]);}
   }
-  if(G.plucked&&pass===0){ // the moon itself: torn out of the sky, swelling as it falls at you, then small in your hand
+  if(G.plucked&&pass===0&&!refl){ // the moon itself: torn out of the sky, swelling as it falls at you, then small in your hand
     const Rt=cross(C.F,C.U),hand=[C.eye[0]+C.F[0]*0.5-C.U[0]*0.2+Rt[0]*0.16,C.eye[1]+C.F[1]*0.5-C.U[1]*0.2+Rt[1]*0.16,C.eye[2]+C.F[2]*0.5-C.U[2]*0.2+Rt[2]*0.16];
     let p=hand,sc=0.06;
     if(G.pk>=0&&G.pk<0.45){const e=Math.pow(G.pk/0.45,2.2),d=Math.max(0.9,60*(1-e));const MD=G.mdir||PD;p=[C.eye[0]+MD[0]*d,C.eye[1]+MD[1]*d,C.eye[2]+MD[2]*d];sc=Math.max(0.06,8.4*Math.sqrt(1-e));}
     gl.uniform1f(m.u.uSeed,1.0);gl.uniform1f(m.u.uNoFog,1);
     gl.uniformMatrix4fv(m.u.uModel,false,modelOrb(p[0],p[1],p[2],time*0.6,sc));gl.drawArrays(gl.TRIANGLES,R.sphStart,R.sphCount);gl.uniform1f(m.u.uNoFog,0);
   }
-  m=progSky;gl.useProgram(m.p);gl.depthFunc(gl.LEQUAL);gl.depthMask(false);
-  const tf=Math.tan(fovy/2),Rt=cross(C.F,C.U);
+  m=progSky;gl.useProgram(m.p);gl.depthFunc(gl.LEQUAL);gl.depthMask(false);gl.uniform1f(m.u.uReal,realLook()?1:0);gl.uniform1f(m.u.uLin,refl?1:0);
+  const tf=Math.tan(fovy/2),Rt=C.R||cross(C.F,C.U);
   gl.uniform3f(m.u.uR,Rt[0]*tf*asp,Rt[1]*tf*asp,Rt[2]*tf*asp);gl.uniform3f(m.u.uU,C.U[0]*tf,C.U[1]*tf,C.U[2]*tf);gl.uniform3fv(m.u.uF,C.F);gl.uniform1f(m.u.uTime,tm);
   gl.uniform3fv(m.u.uSkyH,md.H);gl.uniform3fv(m.u.uSkyZ,md.Z);gl.uniform3fv(m.u.uCloud,md.C);gl.uniform3fv(m.u.uGrass,md.G);
   gl.uniform1f(m.u.uWorld,w);gl.uniform1i(m.u.uPass,pass);gl.uniform2f(m.u.uRes,lw,lh);bindTex(1,pass?FB.s1.tex:lightTex[0],m.u.uPrev);gl.uniform1f(m.u.uMoon,!G.plucked&&w===1&&pass===0?1:0);gl.uniform1f(m.u.uCrack,G.crack);gl.uniform1f(m.u.uSink,sink);gl.uniform4f(m.u.uWat,WAT_Y,G.climb&&G.deep?G.wat:0,0,0);gl.uniform3fv(m.u.uWc,C.eye);
@@ -792,6 +884,14 @@ function drawWorld(w,pass,C,VP,fovy,asp,time){
 // The whole scene, left in FB.s2 for the engine to develop.
 function sceneMaze(C,VP,fovy,asp,time){
   const lw=FB.lw,lh=FB.lh;
+  // 0. the mirror image in the polished floor (or in the ceiling, for someone walking on it), at half size: the scene drawn again, upside down about the surface you stand on
+  {const rw=Math.max(8,lw>>1),rh=Math.max(8,lh>>1);
+    if(!rfFB||rfFB.w!==rw||rfFB.h!==rh){if(rfFB)freeFBO(rfFB);rfFB=mkFBO(rw,rh,'rb');}
+    rfFB.ok=realLook()&&Math.abs(C.g)>0.98&&!(G.sink>0.02);
+    if(rfFB.ok){const Y=C.g>0?0:WH,Mi=new Float32Array([1,0,0,0,0,-1,0,0,0,0,1,0,0,2*Y,0,1]),mir=v=>[v[0],-v[1],v[2]];
+      const Cm={eye:[C.eye[0],2*Y-C.eye[1],C.eye[2]],F:mir(C.F),U:mir(C.U),R:mir(cross(C.F,C.U)),g:C.g};
+      gl.bindFramebuffer(gl.FRAMEBUFFER,rfFB.fb);gl.viewport(0,0,rw,rh);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+      drawWorld(P.w,0,Cm,mul(VP,Mi),fovy,asp,time,true);}}
   // 1. this world, small; window panes leave a hole in alpha
   gl.bindFramebuffer(gl.FRAMEBUFFER,FB.s1.fb);gl.viewport(0,0,lw,lh);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   drawWorld(P.w,0,C,VP,fovy,asp,time);
@@ -800,6 +900,8 @@ function sceneMaze(C,VP,fovy,asp,time){
   drawWorld(1-P.w,1,C,VP,fovy,asp,time);
   gl.disable(gl.DEPTH_TEST);
   gl.useProgram(progMerge.p);bindTex(0,FB.s1.tex,progMerge.u.uA);gl.drawArrays(gl.TRIANGLES,0,3);
+  // the other scenes share these programs and keep their own look
+  for(const pr of [progMain,progSky]){gl.useProgram(pr.p);gl.uniform1f(pr.u.uReal,0);gl.uniform1f(pr.u.uLin,0);if(pr.u.uClip)gl.uniform2f(pr.u.uClip,0,0);if(pr.u.uReflOn)gl.uniform1f(pr.u.uReflOn,0);}
 }
 
 /* ---------- play ---------- */

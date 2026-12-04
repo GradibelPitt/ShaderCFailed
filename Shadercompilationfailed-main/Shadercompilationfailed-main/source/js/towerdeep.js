@@ -15,6 +15,7 @@
 'use strict';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { initLevels } from './deeplevels.js';
 
 const V3 = THREE.Vector3, TAU = Math.PI * 2;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -133,9 +134,12 @@ export function initDeep(T) {
     uLP: { value: Array.from({ length: NL }, () => new THREE.Vector4()) },
     uLD: { value: Array.from({ length: NL }, () => new THREE.Vector4(0, -1, 0, -2)) },
     uLC: { value: Array.from({ length: NL }, () => new THREE.Color()) },
+    // past the Shepherd (js/deeplevels.js): another place each level, its own colour, its own air (uZone 1)
+    uZone: { value: 0 }, uTint: { value: new THREE.Color(1, 1, 1) }, uAmb: { value: new THREE.Color(0.3, 0.3, 0.3) }, uFogC: { value: new THREE.Color(0.01, 0.0035, 0.004) }, uFogK: { value: 1 }, uFall: { value: 0.012 },
   };
   const GLSL_COMMON = `
   uniform float uTime, uRed, uExit, uDim; uniform vec4 uMuz; uniform float uArch[${N_ARCH + 2}];
+  uniform float uZone, uFogK, uFall; uniform vec3 uTint, uAmb, uFogC;
   float hash2(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
   float hash3(vec3 p){ return hash2(p.xy + p.z * 17.13); }
   float vnoise(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -143,6 +147,7 @@ export function initDeep(T) {
                mix(mix(hash3(i + vec3(0,0,1)), hash3(i + vec3(1,0,1)), f.x), mix(hash3(i + vec3(0,1,1)), hash3(i + vec3(1,1,1)), f.x), f.y), f.z); }
   // which lamps a place belongs to: an arch of the hall, the chamber's ring, the passage
   float archLit(vec3 w){
+    if (uZone > 0.5) return 1.0;
     if (w.z < ${(GATE_Z - 6).toFixed(1)}) return uArch[${N_ARCH}];
     if (w.z < ${(GATE_Z + 0.5).toFixed(1)}) return uArch[${N_ARCH + 1}];
     float i = floor((${(-ARCH0).toFixed(1)} - w.z) / ${ARCH_STEP.toFixed(1)} + 0.5); i = clamp(i, 0.0, ${(N_ARCH - 1).toFixed(1)});
@@ -172,27 +177,29 @@ export function initDeep(T) {
     float beat(vec3 w){ return 0.72 + 0.28 * sin(uTime * 4.5 - w.z * 0.09 + w.y * 0.05); }
     vec3 lightAt(vec3 p, vec3 n, vec3 alb, float shine){
       vec3 v = normalize(cameraPosition - p);
-      vec3 c = alb * vec3(0.012, 0.009, 0.010);
+      vec3 c = uZone > 0.5 ? alb * uAmb * (0.55 + 0.45 * n.y) : alb * vec3(0.012, 0.009, 0.010);
       for (int i = 0; i < ${NL}; i++) {
         vec4 L = uLP[i]; if (L.w <= 0.0) continue;
         vec3 d = L.xyz - p; float dd = dot(d, d); vec3 l = d * inversesqrt(dd);
-        float att = L.w / (1.0 + dd * 0.012);
+        float att = L.w / (1.0 + dd * (uZone > 0.5 ? uFall : 0.012));
         vec4 S = uLD[i]; float spot = S.w > -1.5 ? smoothstep(S.w, S.w + 0.1, dot(-l, S.xyz)) * 0.92 + 0.08 : 1.0;
         float nl = max(dot(n, l), 0.0); vec3 h = normalize(l + v); float sp = pow(max(dot(n, h), 0.0), 48.0) * shine;
         c += uLC[i] * att * spot * (alb * nl + sp * 0.3);
       }
       // the pods' red, from whichever wall is near; the channels' red, low over the floor
+      if (uZone < 0.5) {
       float dw = p.z > ${(GATE_Z - 6).toFixed(1)} ? ${HALL_W.toFixed(1)} - abs(p.x) : ${ARENA_R.toFixed(1)} - length(p.xz - vec2(${ARENA.x.toFixed(1)}, ${ARENA.z.toFixed(1)}));
       vec3 red = vec3(1.0, 0.1, 0.06) * (1.0 + uRed * 0.9 * (0.5 + 0.5 * sin(uTime * 7.0)));
       c += alb * red * 0.4 * exp(-max(dw, 0.0) * 0.32) * beat(p) * (0.4 + 0.6 * max(dot(n, normalize(vec3(-sign(p.x), 0.2, 0.0))), 0.25)) * uDim * mix(0.12, 1.0, archLit(p));
       if (p.z > ${GATE_Z.toFixed(1)}) { float ch = exp(-abs(abs(p.x) - 3.2) * 1.6) * exp(-max(p.y, 0.0) * 0.8); c += alb * vec3(1.0, 0.12, 0.07) * ch * 0.5; }
+      }
       // the muzzle flash
       if (uMuz.w > 0.0) { vec3 d = uMuz.xyz - p; float dd = dot(d, d); c += alb * vec3(1.0, 0.75, 0.45) * uMuz.w * 0.12 / (1.0 + dd * 0.5) * max(dot(n, normalize(d)), 0.0); }
       return c;
     }
     vec3 haze(vec3 col, vec3 w, float k){
-      float d = length(w - cameraPosition), f = 1.0 - exp(-d * 0.0135 * k);
-      return mix(col, vec3(0.010, 0.0035, 0.004), f);
+      float d = length(w - cameraPosition), f = 1.0 - exp(-d * 0.0135 * k * (uZone > 0.5 ? uFogK : 1.0));
+      return mix(col, uZone > 0.5 ? uFogC : vec3(0.010, 0.0035, 0.004), f);
     }
     void main(){
       vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
@@ -208,6 +215,10 @@ export function initDeep(T) {
         vec3 c = vec3(1.6, 0.16, 0.08) * (0.55 + 0.9 * fl) * (1.0 + uRed); gl_FragColor = vec4(haze(c, vW, 0.6), 1.0); return; }
       if (k == 10.0) { gl_FragColor = vec4(vec3(4.0, 3.2, 2.4), 1.0); return; }
       if (k == 11.0) { gl_FragColor = vec4(vec3(6.0, 6.0, 6.4) * uExit + vec3(0.01), 1.0); return; }
+      if (k == 13.0) {   // a screen: cold light, scan lines, now and then a jump
+        float sl = 0.7 + 0.3 * sin(vW.y * 80.0 - uTime * 3.0), fl = 0.8 + 0.2 * step(0.3, hash2(vec2(floor(uTime * 9.0), floor(vW.x + vW.z * 3.0))));
+        gl_FragColor = vec4(haze(vec3(0.3, 1.5, 1.8) * sl * fl, vW, 0.6), 1.0); return; }
+      if (k == 16.0) { gl_FragColor = vec4(haze(vec3(5.0, 3.3, 1.5), vW, 0.6), 1.0); return; }   // a warm lamp's face
       if (k == 7.0) {   // a pod: glass full of red, somebody curled up in it; brighter (and flickering) when it is about to break
         vec2 q = vL.xy; float fig = 1.0;
         fig = min(fig, length((q - vec2(0.05, 0.45)) / vec2(0.15, 0.17)) - 1.0);
@@ -231,7 +242,16 @@ export function initDeep(T) {
         else { float st = smoothstep(0.55, 0.9, vnoise(vec3(vW.x * 3.0 + vW.z * 3.0, vW.y * 0.15, 0.0))); alb *= 1.0 - 0.45 * st; shine += st * 0.8; }
       } else if (k == 8.0) {   // skin: grey, thin, wet, streaked with the red fluid it slept in
         float st = smoothstep(0.5, 0.78, vnoise(vec3(vL.x * 9.0, vL.y * 2.5, vL.z * 9.0)) * 0.7 + vnoise(vL * 23.0) * 0.3);
-        alb = mix(vec3(0.115, 0.095, 0.092) * (0.7 + 0.5 * grime), vec3(0.16, 0.012, 0.008), st); shine = 1.5 + st; }
+        alb = mix(vec3(0.115, 0.095, 0.092) * (0.7 + 0.5 * grime), vec3(0.16, 0.012, 0.008), st) * (uZone > 0.5 ? 0.5 : 1.0); shine = (1.5 + st) * (uZone > 0.5 ? 0.3 : 1.0); }
+      else if (k == 12.0) {   // hazard stripes, black and yellow, worn
+        float sx = step(0.5, fract((vW.x + vW.y + vW.z) * 1.6)); alb = mix(vec3(0.012, 0.011, 0.01), vec3(0.24, 0.17, 0.02), sx) * (0.55 + 0.6 * grime); shine = 0.7; }
+      else if (k == 14.0) {   // tiles, with their seams
+        vec2 tq = n.y > 0.5 || n.y < -0.5 ? vW.xz : (abs(n.x) > 0.5 ? vW.zy : vW.xy); vec2 g = abs(fract(tq / 0.6) - 0.5); float seam = smoothstep(0.45, 0.5, max(g.x, g.y));
+        alb = vec3(0.085, 0.088, 0.092) * (0.8 + 0.35 * grime) * (1.0 - 0.6 * seam); shine = 1.1; }
+      else if (k == 15.0) {   // wood: planks, grain
+        float gr = vnoise(vec3(vW.x * 0.7 + vW.z * 0.7, vW.y * 16.0, (vW.x - vW.z) * 0.4)); float pl = smoothstep(0.42, 0.5, abs(fract(vW.y / 0.3) - 0.5));
+        alb = vec3(0.14, 0.08, 0.042) * (0.6 + 0.6 * gr) * (0.8 + 0.3 * grime) * (1.0 - 0.5 * pl); shine = 0.35; }
+      if (uZone > 0.5) alb *= uTint;
       vec3 col = lightAt(vW, n, alb, shine);
       gl_FragColor = vec4(haze(col, vW, 1.0), 1.0);
     }`,
@@ -242,7 +262,7 @@ export function initDeep(T) {
     uniforms: DU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     vertexShader: `
     uniform float uArch[${N_ARCH + 2}]; attribute float aIdx, aT; varying float vOn, vT; varying vec3 vW, vN;
-    void main(){ vOn = aIdx < -0.5 ? 0.0 : uArch[int(aIdx + 0.5)]; vT = aT; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }`,
+    void main(){ vOn = aIdx < -0.5 ? 1.0 : uArch[int(aIdx + 0.5)]; vT = aT; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `
     uniform float uTime; varying float vOn, vT; varying vec3 vW, vN;
     float hash2(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -427,12 +447,13 @@ export function initDeep(T) {
   }
 
   /* particles: sparks, glass, fluid, dust (one system: each with its own colour, size, weight) */
+  const FXPTS = [];   // (the particles and the motes: the levels take them along into their own scenes)
   const PN = 2600, PT = { i: 0, pos: new Float32Array(PN * 3), vel: new Float32Array(PN * 3), col: new Float32Array(PN * 3), life: new Float32Array(PN), max: new Float32Array(PN).fill(1), grav: new Float32Array(PN), size: new Float32Array(PN) };
   const ptGeo = new THREE.BufferGeometry(); ptGeo.setAttribute('position', new THREE.BufferAttribute(PT.pos, 3)); ptGeo.setAttribute('aC', new THREE.BufferAttribute(PT.col, 3)); ptGeo.setAttribute('aL', new THREE.BufferAttribute(new Float32Array(PN), 1)); ptGeo.setAttribute('aS', new THREE.BufferAttribute(PT.size, 1));
   { const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       vertexShader: 'attribute vec3 aC; attribute float aL, aS; varying vec3 vC; varying float vL; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); float z = -mv.z; vC = aC * smoothstep(0.4, 2.5, z); vL = aL; gl_PointSize = aL > 0.0 ? min(aS * (0.6 + 0.6 * aL) / z * 300.0, 90.0) : 0.0; gl_Position = projectionMatrix * mv; }',
       fragmentShader: 'varying vec3 vC; varying float vL; void main(){ vec2 c = gl_PointCoord - 0.5; float a = smoothstep(0.5, 0.0, length(c)); gl_FragColor = vec4(vC * a * min(1.0, vL * 2.0), 1.0); }' });
-    const pts = new THREE.Points(ptGeo, m); pts.frustumCulled = false; pts.renderOrder = 6; deep.add(pts); }
+    const pts = new THREE.Points(ptGeo, m); pts.frustumCulled = false; pts.renderOrder = 6; deep.add(pts); FXPTS.push(pts); }
   function spark(p, v, col, life, grav, size) {
     const i = PT.i = (PT.i + 1) % PN; PT.pos.set([p.x, p.y, p.z], i * 3); PT.vel.set([v.x, v.y, v.z], i * 3); PT.col.set(col, i * 3); PT.life[i] = PT.max[i] = life; PT.grav[i] = grav; PT.size[i] = size || 0.6;
   }
@@ -456,7 +477,7 @@ export function initDeep(T) {
     const m = new THREE.ShaderMaterial({ uniforms: { uTime: U.uTime, uCam: { value: new V3() } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       vertexShader: 'uniform float uTime; uniform vec3 uCam; varying float vA; void main(){ vec3 p = position + vec3(sin(uTime * 0.13 + position.y) * 0.6, -uTime * 0.12, cos(uTime * 0.11 + position.x) * 0.6); p = mod(p - uCam + vec3(18.0, 26.0, 18.0), vec3(36.0, 26.0, 36.0)) - vec3(18.0, 4.0, 18.0) + uCam; vec4 mv = modelViewMatrix * vec4(p, 1.0); vA = smoothstep(18.0, 2.0, length(mv.xyz)) * smoothstep(0.6, 2.0, length(mv.xyz)); gl_PointSize = 30.0 / -mv.z; gl_Position = projectionMatrix * mv; }',
       fragmentShader: 'varying float vA; void main(){ vec2 c = gl_PointCoord - 0.5; float a = smoothstep(0.5, 0.0, length(c)) * vA; gl_FragColor = vec4(vec3(0.9, 0.6, 0.5) * a * 0.22, 1.0); }' });
-    const pts = new THREE.Points(g, m); pts.frustumCulled = false; deep.add(pts); return m;
+    const pts = new THREE.Points(g, m); pts.frustumCulled = false; deep.add(pts); FXPTS.push(pts); return m;
   })();
 
   /* the gate: two great leaves, red light in their seams */
@@ -550,38 +571,43 @@ export function initDeep(T) {
   // Long, thin, pale, slick with the red fluid, torn tubes hanging off their backs, red points for eyes. They fall out of their pods, get
   // up (badly), and run at you, hunched over; close enough, they rear and strike. Head: one shot. Body: three.
   const HUSK_EYE = new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 0.4, 0.15) });
-  const HG = (() => {
+  const makeHG = (SK) => {   // (SK: what the body is made of: skin (8) for the sleepers, steel (1) for the armoured ones below)
     const cap = (r, len, k, up) => { const g = new THREE.CapsuleGeometry(r, len, 3, 7); g.translate(0, up ? len / 2 + r : -(len / 2 + r), 0); return kindGeom(g, k); };
     const ell = (sx, sy, sz, x, y, z, k) => { const g = new THREE.SphereGeometry(1, 12, 9); g.scale(sx, sy, sz); g.translate(x, y, z); return kindGeom(g, k); };
     const tubes = (() => { const p = []; for (const [x, z0, z1] of [[-0.06, -0.12, -0.35], [0.08, -0.1, -0.28]]) { const c = new THREE.CatmullRomCurve3([new V3(x, 0.2, z0), new V3(x * 2, -0.1, z0 - 0.15), new V3(x * 1.5, -0.55, z1)]); p.push(kindGeom(new THREE.TubeGeometry(c, 8, 0.025, 5), 3)); } return mergeGeometries(p); })();
     return {
-      pelvis: ell(0.16, 0.11, 0.1, 0, 0, 0, 8), spine: cap(0.06, 0.3, 8, true), chest: mergeGeometries([ell(0.19, 0.22, 0.13, 0, 0.08, 0, 8), ell(0.07, 0.06, 0.05, 0, 0.0, -0.11, 8), tubes]),
-      neck: cap(0.035, 0.09, 8, true), head: mergeGeometries([ell(0.1, 0.13, 0.12, 0, 0.09, 0.01, 8), ell(0.065, 0.05, 0.07, 0, 0.0, 0.05, 8)]),
-      uarm: cap(0.035, 0.29, 8), farm: cap(0.028, 0.3, 8), hand: (() => { const p = []; for (let i = -1; i <= 1; i++) { const g = new THREE.ConeGeometry(0.012, 0.16, 5); g.rotateX(Math.PI); g.translate(i * 0.022, -0.08, 0.01); p.push(kindGeom(g, 8)); } return mergeGeometries(p); })(),
-      thigh: cap(0.05, 0.37, 8), shin: cap(0.038, 0.38, 8), foot: (() => { const g = new THREE.BoxGeometry(0.07, 0.04, 0.2); g.translate(0, -0.02, 0.05); return kindGeom(g, 8); })(),
+      pelvis: ell(0.16, 0.11, 0.1, 0, 0, 0, SK), spine: cap(0.06, 0.3, SK, true), chest: mergeGeometries([ell(0.19, 0.22, 0.13, 0, 0.08, 0, SK), ell(0.07, 0.06, 0.05, 0, 0.0, -0.11, SK), tubes]),
+      neck: cap(0.035, 0.09, SK, true), head: mergeGeometries([ell(0.1, 0.13, 0.12, 0, 0.09, 0.01, SK), ell(0.065, 0.05, 0.07, 0, 0.0, 0.05, SK)]),
+      uarm: cap(0.035, 0.29, SK), farm: cap(0.028, 0.3, SK), hand: (() => { const p = []; for (let i = -1; i <= 1; i++) { const g = new THREE.ConeGeometry(0.012, 0.16, 5); g.rotateX(Math.PI); g.translate(i * 0.022, -0.08, 0.01); p.push(kindGeom(g, SK)); } return mergeGeometries(p); })(),
+      thigh: cap(0.05, 0.37, SK), shin: cap(0.038, 0.38, SK), foot: (() => { const g = new THREE.BoxGeometry(0.07, 0.04, 0.2); g.translate(0, -0.02, 0.05); return kindGeom(g, SK); })(),
       eye: new THREE.SphereGeometry(0.017, 6, 5),
     };
-  })();
+  };
+  const HG = makeHG(8), HG_ARMOR = makeHG(1);
   const husks = [];
+  // a body: its joints, built of one of the sets of parts above (G), its eyes of eyeMat
+  function huskRig(parent, G, eyeMat) {
+    const root = new THREE.Group(); root.rotation.order = 'YXZ'; parent.add(root);
+    const J = (par, x, y, z) => { const g = new THREE.Group(); g.position.set(x, y, z); par.add(g); return g; };
+    const M = (geo, par, mat) => { const m = new THREE.Mesh(geo, mat || deepMat); par.add(m); return m; };
+    M(G.pelvis, root);
+    const spine = J(root, 0, 0.05, 0); M(G.spine, spine);
+    const chest = J(spine, 0, 0.4, 0); M(G.chest, chest);
+    const neck = J(chest, 0, 0.24, 0.02); M(G.neck, neck);
+    const head = J(neck, 0, 0.14, 0); M(G.head, head);
+    for (const s of [-1, 1]) { const e = M(G.eye, head, eyeMat || HUSK_EYE); e.position.set(s * 0.038, 0.1, 0.11); }
+    const arm = (s) => { const sh = J(chest, s * 0.21, 0.17, 0); const ua = J(sh, 0, 0, 0); M(G.uarm, ua); const fa = J(ua, 0, -0.36, 0); M(G.farm, fa); const hd = J(fa, 0, -0.36, 0); M(G.hand, hd); return { ua, fa }; };
+    const leg = (s) => { const th = J(root, s * 0.1, -0.04, 0); M(G.thigh, th); const sh = J(th, 0, -0.47, 0); M(G.shin, sh); const ft = J(sh, 0, -0.46, 0); M(G.foot, ft); return { th, sh }; };
+    return { root, spine, chest, neck, head, aL: arm(-1), aR: arm(1), lL: leg(-1), lR: leg(1) };
+  }
   function makeHusk(pod, delay) {
-    const root = new THREE.Group(); root.rotation.order = 'YXZ'; deep.add(root);
-    const J = (parent, x, y, z) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; };
-    const M = (geo, parent, mat) => { const m = new THREE.Mesh(geo, mat || deepMat); parent.add(m); return m; };
-    M(HG.pelvis, root);
-    const spine = J(root, 0, 0.05, 0); M(HG.spine, spine);
-    const chest = J(spine, 0, 0.4, 0); M(HG.chest, chest);
-    const neck = J(chest, 0, 0.24, 0.02); M(HG.neck, neck);
-    const head = J(neck, 0, 0.14, 0); M(HG.head, head);
-    for (const s of [-1, 1]) { const e = M(HG.eye, head, HUSK_EYE); e.position.set(s * 0.038, 0.1, 0.11); }
-    const arm = (s) => { const sh = J(chest, s * 0.21, 0.17, 0); const ua = J(sh, 0, 0, 0); M(HG.uarm, ua); const fa = J(ua, 0, -0.36, 0); M(HG.farm, fa); const hd = J(fa, 0, -0.36, 0); M(HG.hand, hd); return { ua, fa }; };
-    const leg = (s) => { const th = J(root, s * 0.1, -0.04, 0); M(HG.thigh, th); const sh = J(th, 0, -0.47, 0); M(HG.shin, sh); const ft = J(sh, 0, -0.46, 0); M(HG.foot, ft); return { th, sh }; };
-    const h = { root, spine, chest, neck, head, aL: arm(-1), aR: arm(1), lL: leg(-1), lR: leg(1), pod, st: 'pod', t: -delay, hp: 3, pos: pod.p.clone().addScaledVector(pod.n, 0.1).setY(0), yaw: Math.atan2(pod.n.x, pod.n.z), ph: rnd(0, TAU), speed: rnd(3.3, 4.3), cool: 0, hit: false, tw: 0, gone: false, step: 0, dead: -1, twitch: new V3() };
-    h.pos.y = 0; root.visible = false;
+    const h = Object.assign(huskRig(deep, HG), { pod, st: 'pod', t: -delay, hp: 3, pos: pod.p.clone().addScaledVector(pod.n, 0.1).setY(0), yaw: Math.atan2(pod.n.x, pod.n.z), ph: rnd(0, TAU), speed: rnd(3.3, 4.3), cool: 0, hit: false, tw: 0, gone: false, step: 0, dead: -1, twitch: new V3() });
+    h.pos.y = 0; h.root.visible = false;
     husks.push(h); return h;
   }
   // a pose: rotations of the joints, and the hips' height; set straight onto the husk
   function pose(h, Q) {
-    h.root.position.set(h.pos.x, Q.y, h.pos.z); h.root.rotation.set(Q.rx || 0, h.yaw, Q.rz || 0);
+    h.root.position.set(h.pos.x, (h.pos.y || 0) + Q.y * (h.sc || 1), h.pos.z); h.root.rotation.set(Q.rx || 0, h.yaw, Q.rz || 0);
     h.spine.rotation.set(Q.sp || 0, 0, Q.spz || 0); h.chest.rotation.set(Q.ch || 0, 0, 0); h.neck.rotation.set(Q.nk || 0, 0, 0); h.head.rotation.set(Q.hx || 0, Q.hy || 0, Q.hz || 0);
     h.aL.ua.rotation.set(Q.uaL || 0, 0, -(Q.uazL || 0.15)); h.aL.fa.rotation.set(Q.faL || 0, 0, 0); h.aR.ua.rotation.set(Q.uaR || 0, 0, (Q.uazR || 0.15)); h.aR.fa.rotation.set(Q.faR || 0, 0, 0);
     h.lL.th.rotation.set(Q.thL || 0, 0, -0.04); h.lL.sh.rotation.set(Q.shL || 0, 0, 0); h.lR.th.rotation.set(Q.thR || 0, 0, 0.04); h.lR.sh.rotation.set(Q.shR || 0, 0, 0);
@@ -596,7 +622,7 @@ export function initDeep(T) {
       thL: -s * 0.95 * k, thR: s * 0.95 * k, shL: Math.max(0, Math.sin(p - 1.3)) * 1.6 * k + 0.15, shR: Math.max(0, Math.sin(p + Math.PI - 1.3)) * 1.6 * k + 0.15,
       uaL: s * 1.0 * k - 0.2, uaR: -s * 1.0 * k - 0.2, faL: -0.9, faR: -0.9, uazL: 0.35, uazR: 0.35, spz: c * 0.06 };
   }
-  function huskSpheres(h) { h.root.updateMatrixWorld(true); return [[h.head.localToWorld(new V3(0, 0.09, 0.02)), 0.17, 3], [h.chest.localToWorld(new V3(0, 0.06, 0)), 0.27, 1], [h.root.localToWorld(new V3(0, 0, 0)), 0.24, 1]]; }
+  function huskSpheres(h) { h.root.updateMatrixWorld(true); const k = h.sc || 1; return [[h.head.localToWorld(new V3(0, 0.09, 0.02)), 0.17 * k, 3], [h.chest.localToWorld(new V3(0, 0.06, 0)), 0.27 * k, 1], [h.root.localToWorld(new V3(0, 0, 0)), 0.24 * k, 1]]; }
   const alive = () => husks.filter((h) => h.st !== 'dead' && !h.gone);
   function huskTick(h, dt, t) {
     h.t += dt; h.cool = Math.max(0, h.cool - dt);
@@ -764,7 +790,8 @@ export function initDeep(T) {
     let best = 400;
     if (d.y < -1e-4) best = Math.min(best, -o.y / d.y);
     if (d.y > 1e-4) best = Math.min(best, ((o.z > GATE_Z - 6 ? HALL_H : 70) - o.y) / d.y);
-    if (o.z > GATE_Z - 0.2) { for (const s of [-1, 1]) { const dx = d.x * s; if (dx > 1e-4) best = Math.min(best, (HALL_W - 0.7 - o.x * s) / dx); } if (d.z < -1e-4 && GATE.open < 0.9) best = Math.min(best, (GATE_Z - 0.2 - o.z) / d.z); if (d.z > 1e-4) best = Math.min(best, (5.9 - o.z) / d.z); }
+    if (o.z > GATE_Z - 0.2) { for (const s of [-1, 1]) { const dx = d.x * s; if (dx > 1e-4) best = Math.min(best, (HALL_W - 0.7 - o.x * s) / dx); } if (d.z < -1e-4 && GATE.open < 0.9) best = Math.min(best, (GATE_Z - 0.2 - o.z) / d.z); if (d.z > 1e-4) best = Math.min(best, (5.9 - o.z) / d.z);
+      for (const b of BULKS) { if (b.st === 'open') continue; let t = -1; if (d.z < -1e-4 && o.z > b.z + SLAB_T) t = (b.z + SLAB_T - o.z) / d.z; else if (d.z > 1e-4 && o.z < b.z - SLAB_T) t = (b.z - SLAB_T - o.z) / d.z; if (t > 0 && t < best) { const y = o.y + d.y * t; if (y < b.y + SLAB_H && y > b.y - 0.1) best = t; } } }
     else { const ox = o.x - ARENA.x, oz = o.z - ARENA.z, a = d.x * d.x + d.z * d.z, b = 2 * (ox * d.x + oz * d.z), c = ox * ox + oz * oz - (ARENA_R - 0.8) ** 2, h = b * b - 4 * a * c; if (h >= 0 && a > 1e-9) { const t = (-b + Math.sqrt(h)) / (2 * a); if (t > 0) best = Math.min(best, t); } best = rayPillars(o, d, best); }
     return best;
   }
@@ -944,6 +971,7 @@ export function initDeep(T) {
       if (z > CAR_Z - 0.85) x = clamp(x, -0.55, 0.55);   // (in the car: between its walls)
       if (GATE.open < 0.75) z = Math.max(z, GATE_Z + 0.4 + rad);
       for (let i = 0; i < N_ARCH; i++) { const az = archZ(i); if (Math.abs(z - az) < 1.45 + rad) x = clamp(x, -(9.9 - rad), 9.9 - rad); }
+      for (const b of BULKS) if (b.st !== 'open') { const lo = b.z - SLAB_T - rad - 0.15, hi = b.z + SLAB_T + rad + 0.15; if (z < hi && z > lo) z = z > b.z ? hi : lo; }   // (a bulkhead still up)
       return [x, z];
     }
     if (!inArena) {   // the passage
@@ -958,6 +986,7 @@ export function initDeep(T) {
   }
   const WALK = 1.55, RUN = 4.6, GRAV = 9.8, JUMP = 3.6;
   function step(dt) {
+    if (D.phase === 'levels') { LV.step(dt); return; }   // (past the Shepherd, the levels have their own floors)
     if (D.lock) { P.vel.set(0, P.vel.y, 0); }
     else {
       if (keys.ArrowLeft) P.yaw += 1.8 * dt; if (keys.ArrowRight) P.yaw -= 1.8 * dt;
@@ -1049,29 +1078,151 @@ export function initDeep(T) {
     if (tt > 14.4) { D.phase = 'hall'; D.lock = false; D.look = null; D.checkpoint = 'hall'; TITLE.style.opacity = '1'; setTimeout(() => { TITLE.style.opacity = '0'; }, 5200); }
     const p = CAR.g.localToWorld(L.off.clone()); P.pos.set(p.x, Math.max(0, p.y), p.z); P.vel.set(0, 0, 0); P.ground = true;
   }
+  /* ================= past the Shepherd, and the soldiers of the deep (js/deeplevels.js) ================= */
+  const LV = initLevels({ deepMat, rayMat, DU, Kit, SND, tone, burst, spark, sparks, dust, shake, COMBAT, P, camera, keys, footstep: T.footstep, huskRig, HG, HG_ARMOR, pose, runPose, mix, KNEEL, STAND, huskSpheres, raySphere,
+    attachFx(sc) { for (const p of FXPTS) sc.add(p); },
+    finish() { D.fin = true; WHITE.style.opacity = '1'; tone(null, 0.2, 1.6, 'sine', 110, 110, 6, 0, 2); setTimeout(() => { END.style.opacity = '1'; }, 3200); },
+  });
+  LV.attach(deep);
+  // the hall, as they see it: its walls and the bulkheads (rayWorld), its floor (walk), straight at you
+  const HALLW = {
+    ray: (o, d, max) => Math.min(rayWorld(o, d), max === undefined ? 400 : max),
+    move(f, nx, nz, rad) { const r = walk(nx, nz, rad); f.pos.x = r[0]; f.pos.z = r[1]; f.pos.y = 0; return true; },
+    steer(f) { const v = new V3(P.pos.x - f.pos.x, 0, P.pos.z - f.pos.z), l = v.length(); return l > 1e-3 ? v.divideScalar(l) : v; },
+    groundAt() { return 0; },
+  };
+
+  /* ================= the bulkheads: three walls across the hall, one after another ================= */
+  // Each a slab of steel sixteen metres high from wall to wall, turrets on its face, a burning core (or two) set in it. Break the cores and
+  // the wall goes up in a chain of blasts and sinks into the floor. The second keeps its core behind shutters that open for a moment at a
+  // time; the third has two cores, and hatches at its foot that let crawlers out.
+  const BULK_DEF = [
+    { z: -60, cores: [[0, 3.4]], hp: 10, turrets: [[-7.6, 9.6], [7.6, 9.6]], label: 'DESTROY THE CORE' },
+    { z: -108, cores: [[0, 3.4]], hp: 12, shutter: true, turrets: [[-7.6, 6.2], [7.6, 6.2], [0, 11.6]], label: 'HIT THE CORE WHILE THE SHUTTERS ARE OPEN' },
+    { z: -156, cores: [[-4.5, 3.4], [4.5, 3.4]], hp: 7, hatches: [-8.6, 8.6], turrets: [[-7.6, 7.4], [7.6, 7.4], [-3.6, 12], [3.6, 12]], label: 'DESTROY BOTH CORES' },
+  ];
+  const SLAB_W = 10.6, SLAB_H = 16, SLAB_T = 0.6;
+  const coreGeo = new THREE.SphereGeometry(0.62, 18, 14);
+  const BULKS = BULK_DEF.map((B, bi) => {
+    // the frame, which stays: posts against the walls, a beam over, a slot across the floor
+    const fk = new Kit();
+    for (const s of [-1, 1]) {
+      fk.abox(s * SLAB_W, 0, B.z - 1.1, s * (HALL_W + 0.1), SLAB_H + 2.6, B.z + 1.1, 1); fk.abox(s * (SLAB_W + 0.02), 0.6, B.z + 1.1, s * (SLAB_W + 0.6), SLAB_H, B.z + 1.18, 12);
+      for (let y = 1; y < SLAB_H; y += 2.5) fk.abox(s * (SLAB_W - 0.22), y, B.z - 0.9, s * SLAB_W, y + 0.5, B.z + 0.9, 3);
+      fk.abox(s * (SLAB_W + 0.3), SLAB_H + 0.3, B.z + 1.1, s * (SLAB_W + 0.6), SLAB_H + 0.55, B.z + 1.3, 5);
+    }
+    fk.abox(-HALL_W, SLAB_H, B.z - 1.3, HALL_W, SLAB_H + 2.6, B.z + 1.3, 1); for (let x = -10; x <= 10.01; x += 2.5) fk.abox(x - 0.3, SLAB_H + 0.4, B.z + 1.3, x + 0.3, SLAB_H + 2.2, B.z + 1.5, 3);
+    fk.abox(-SLAB_W, 0.0, B.z - 0.9, SLAB_W, 0.025, B.z + 0.9, 12);
+    const frame = new THREE.Mesh(fk.take(), deepMat); frame.frustumCulled = false; deep.add(frame);
+    // the slab, which goes: ribbed, posts up its face, stripes at its foot and head, the cores' housings, the hatches
+    const g = new THREE.Group(); g.position.set(0, 0, B.z); deep.add(g);
+    const sk = new Kit(), F = SLAB_T;
+    sk.abox(-SLAB_W, 0, -F, SLAB_W, SLAB_H, F, 1);
+    for (let y = 1.6; y < SLAB_H - 0.8; y += 2.4) { sk.abox(-SLAB_W, y, F, SLAB_W, y + 0.3, F + 0.16, 3); sk.abox(-SLAB_W, y, -F - 0.16, SLAB_W, y + 0.3, -F, 3); }
+    for (const x of [-7.6, -3.6, 3.6, 7.6]) sk.abox(x - 0.35, 0, F, x + 0.35, SLAB_H, F + 0.3, 1);
+    sk.abox(-SLAB_W, 0, F, SLAB_W, 1.1, F + 0.12, 12); sk.abox(-SLAB_W, SLAB_H - 0.6, F, SLAB_W, SLAB_H, F + 0.12, 12);
+    for (const x of [-9.2, -5.6, 5.6, 9.2]) sk.abox(x - 0.18, SLAB_H - 1.4, F + 0.1, x + 0.18, SLAB_H - 1.1, F + 0.34, 5);
+    for (const [cx, cy] of B.cores) {
+      sk.abox(cx - 1.75, cy - 1.75, F, cx + 1.75, cy + 1.75, F + 0.14, 12); sk.abox(cx - 1.45, cy - 1.45, F + 0.1, cx + 1.45, cy + 1.45, F + 0.18, 3);
+      { const tg = new THREE.TorusGeometry(1.05, 0.2, 8, 28); tg.translate(cx, cy, F + 0.3); sk.geo(tg, 1); }
+      for (const [dx, dy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) sk.abox(cx + dx * 1.2 - 0.18, cy + dy * 1.2 - 0.18, F + 0.1, cx + dx * 1.2 + 0.18, cy + dy * 1.2 + 0.18, F + 0.5, 1);
+      for (let i = 0; i < 4; i++) { const a = i / 4 * TAU + 0.4; sk.beam(new V3(cx + Math.cos(a) * 0.3, cy + Math.sin(a) * 0.3, F + 0.95), new V3(cx + Math.cos(a) * 1.05, cy + Math.sin(a) * 1.05, F + 0.32), 0.06, 0.06, 3); }
+    }
+    for (const hx of B.hatches || []) { sk.abox(hx - 0.85, 0, F + 0.05, hx + 0.85, 1.3, F + 0.1, 3); sk.abox(hx - 1.0, 1.3, F, hx + 1.0, 1.5, F + 0.32, 1); sk.abox(hx - 0.3, 1.55, F + 0.1, hx + 0.3, 1.72, F + 0.26, 6); }
+    const slab = new THREE.Mesh(sk.take(), deepMat); slab.frustumCulled = false; g.add(slab);
+    const cores = B.cores.map(([cx, cy]) => { const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 0.5, 0.15) }); const m = new THREE.Mesh(coreGeo, mat); m.position.set(cx, cy, F + 0.3); g.add(m); return { m, mat, hp: B.hp, max: B.hp, dead: false, flash: 0 }; });
+    // the shutters: two plates that slide apart in front of the core, and back
+    const sh = B.shutter ? [-1, 1].map((s) => { const k = new Kit(); k.abox(-0.7, -1.45, -0.08, 0.7, 1.45, 0.08, 1); for (let y = -1.25; y < 1.3; y += 0.42) k.abox(-0.62, y, 0.08, 0.62, y + 0.12, 0.14, 3); k.abox(s > 0 ? -0.7 : 0.62, -1.45, 0.08, s > 0 ? -0.62 : 0.7, 1.45, 0.16, 12);
+      const m = new THREE.Mesh(k.take(), deepMat); m.position.set(B.cores[0][0] + s * 0.7, B.cores[0][1], F + 1.02); g.add(m); return m; }) : null;
+    const turrets = B.turrets.map(([x, y]) => LV.foes.spawn('turret', new V3(x, y, B.z + F + 0.3), { n: new V3(0, 0, 1), dormant: true, tag: 'B' + bi, range: 46 }, HALLW));
+    return { B, bi, z: B.z, g, slab, cores, sh, shOpen: 0, cyc: 0, turrets, st: 'idle', t: 0, y: 0, nb: 0, hatchT: 2, hatchI: 0, snd: null };
+  });
+  const BULK_Z = BULKS.map((b) => b.z);
+  function bulkTick(dt, t) {
+    for (const b of BULKS) {
+      b.t += dt;
+      if (b.st === 'idle') { if (D.phase === 'hall' && P.pos.z < b.z + 44) { b.st = 'on'; b.t = 0; for (const f of b.turrets) f.dormant = false; SND.horn(new V3(0, 12, b.z)); SND.groan(new V3(0, 8, b.z)); D.red = Math.max(D.red, 0.6); } }
+      else if (b.st === 'on') {
+        if (b.sh) {   // shut 3.4 s, open 2.4
+          b.cyc += dt; const ph = b.cyc % 5.8, open = ph > 3.4, o0 = b.shOpen; b.shOpen = clamp(b.shOpen + (open ? dt / 0.25 : -dt / 0.3), 0, 1);
+          const cp = new V3(b.B.cores[0][0], b.y + b.B.cores[0][1], b.z + 1.2);
+          if ((o0 === 0 && b.shOpen > 0) || (o0 === 1 && b.shOpen < 1)) SND.gate(cp);
+          if (ph > 2.9 && ph - dt <= 2.9) { tone(cp, 0.14, 0.4, 'square', 880, 880, 0.1); tone(cp, 0.14, 0.4, 'square', 880, 880, 0.1, 0.2); }
+        }
+        if (b.B.hatches) {   // crawlers out of the hatches at its foot, never more than four about
+          b.hatchT -= dt;
+          if (b.hatchT <= 0) { b.hatchT = 3.6; if (LV.foes.alive((f) => f.tag === 'H' + b.bi).length < 4) { const hx = b.B.hatches[b.hatchI++ % b.B.hatches.length]; LV.foes.spawn('crawler', new V3(hx, 0, b.z + SLAB_T + 0.7), { how: 'run', tag: 'H' + b.bi }, HALLW); SND.gate(new V3(hx, 0.8, b.z + 1)); } }
+        }
+        if (b.cores.every((c) => c.dead)) { b.st = 'blast'; b.t = 0; b.nb = 0; }
+      } else if (b.st === 'blast') {   // a chain of blasts across its face; the turrets go with it
+        if (b.t > b.nb * 0.12 && b.t < 1.7) { b.nb++; LV.boom(new V3(rnd(-9.5, 9.5), rnd(1, SLAB_H - 1), b.z + SLAB_T + 0.3), 0.01, 0, HALLW, b.nb % 4 === 1, 0.12); if (b.nb === 2) for (const f of b.turrets) if (f.alive) LV.foes.kill(f, f.pos.clone()); }
+        if (b.t > 1.9) { b.st = 'down'; b.t = 0; SND.impact(new V3(0, 4, b.z)); SND.groan(new V3(0, 6, b.z)); if (ac()) b.snd = loop('rumble'); }
+      } else if (b.st === 'down') {   // and down into the floor
+        const k = clamp(b.t / 2.6, 0, 1); b.y = -(SLAB_H + 1.2) * k * k; b.g.position.y = b.y; b.g.position.x = (Math.random() - 0.5) * 0.1 * (1 - k);
+        for (const f of b.turrets) if (f.g) f.g.position.y = b.y;
+        shake(0.22 * (1 - k) + 0.05); if (Math.random() < dt * 16) dust(new V3(rnd(-10, 10), 0, b.z + rnd(-1.2, 1.2)), 6, 1.4); if (Math.random() < dt * 10) sparks(new V3(rnd(-10, 10), 0.1, b.z + SLAB_T + 0.1), 8, 5);
+        if (b.snd) b.snd.set(0.7 * (1 - k * 0.6), 0.45 + 0.3 * (1 - k), new V3(0, 4, b.z));
+        if (k >= 1) { b.st = 'open'; b.g.visible = false; for (const f of b.turrets) if (f.g) f.g.visible = false; if (b.snd) { b.snd.stop(); b.snd = null; } SND.clunk(new V3(0, 0, b.z)); shake(0.6); }
+      }
+      // the cores burn (brighter when it wakes, a flash when struck); the shutters
+      for (const c of b.cores) {
+        c.flash = Math.max(0, c.flash - dt * 6);
+        if (c.dead) { c.mat.color.setRGB(0.06, 0.02, 0.015); if (b.st === 'on' && Math.random() < dt * 4) sparks(c.m.getWorldPosition(new V3()), 3, 2); continue; }
+        const pu = 0.75 + 0.25 * Math.sin(t * 6 + b.bi), on = b.st === 'idle' ? 0.35 : 1; c.mat.color.setRGB((5 * pu + c.flash * 6) * on, (0.45 * pu + c.flash * 6) * on, (0.12 + c.flash * 6) * on);
+      }
+      if (b.sh) { const cx = b.B.cores[0][0]; b.sh[0].position.x = cx - 0.7 - b.shOpen * 1.5; b.sh[1].position.x = cx + 0.7 + b.shOpen * 1.5; }
+    }
+  }
+  function hurtCore(b, c, p) {
+    if (b.st !== 'on' || (b.sh && b.shOpen < 0.6)) { sparks(p, 10, 5); SND.ping(p); return null; }   // (asleep, or behind its shutters)
+    c.hp--; c.flash = 1; sparks(p, 16, 6); SND.ping(p); burst(p, 0.4, 0.5, 0.1, 'bandpass', 600, 1.5);
+    if (c.hp <= 0) { c.dead = true; LV.boom(p.clone().setZ(p.z + 0.6), 0.01, 0, HALLW, true, 0.3); return 'kill'; }
+    return 'hit';
+  }
+  const BKBAR = el('dp-boss', '<span>BULKHEAD</span><div class="bar"><b></b><i></i></div>'); const BK_T = BKBAR.querySelector('span'), BK_I = BKBAR.querySelector('i'), BK_B = BKBAR.querySelector('b');
+  function bulkHud() {
+    const b = D.phase === 'hall' ? BULKS.find((x) => x.st === 'on' && P.pos.z < x.z + 50 && P.pos.z > x.z) : null;
+    BKBAR.style.opacity = b ? '1' : '0'; if (!b) return;
+    const tot = b.cores.reduce((s, c) => s + Math.max(0, c.hp), 0), max = b.cores.reduce((s, c) => s + c.max, 0), k = tot / max;
+    const txt = `BULKHEAD ${b.bi + 1} OF ${BULKS.length}<small style="display:block;font-size:11px;letter-spacing:.3em;opacity:.65;margin-top:7px">${b.B.label}</small>`;
+    if (BK_T._h !== txt) { BK_T.innerHTML = txt; BK_T._h = txt; }
+    BK_I.style.transform = `scaleX(${k})`; BK_B.style.transform = `scaleX(${k})`;
+  }
+  function enterLevels(i) {   // through the round door, into the light: the levels beyond
+    D.phase = 'levels'; D.lock = false; D.look = null; bossBar(false); BKBAR.style.opacity = '0';
+    if (IRIS.snd) { IRIS.snd.stop(); IRIS.snd = null; } if (BOSS.beamSnd) { BOSS.beamSnd.stop(); BOSS.beamSnd = null; }
+    if (D.drone) D.drone.set(0.12, 0.85);
+    LV.start(i || 0); setTimeout(() => { WHITE.style.opacity = '0'; }, 150);
+  }
+
   // the waves: pods that break in turn down the hall
   function podsIn(z0, z1, n, side) {
     const c = PODS.filter((p) => p.row === 0 && p.p.z < z0 && p.p.z > z1 && p.p.z > GATE_Z && (side === undefined || Math.sign(p.p.x) === side) && !p.used);
     const out = []; for (let i = 0; i < n && c.length; i++) { const j = Math.floor(hash1(i * 7.7 + z0) * c.length); out.push(c[j]); c[j].used = true; c.splice(j, 1); } return out;
   }
+  for (const pd of PODS) if (BULK_Z.some((z) => Math.abs(pd.p.z - z) < 1.8)) pd.used = true;   // (none out of the pods behind the bulkheads' frames)
+  const CW = 29.8;   // the catwalks' floor: gunners come up onto them
   D.waves = [
-    { at: -20, pods: [...podsIn(-34, -50, 2, -1), ...podsIn(-38, -56, 2, 1)] },
-    { at: -66, pods: [...podsIn(-76, -96, 3, -1), ...podsIn(-80, -102, 2, 1), ...podsIn(-24, -40, 1, 1)] },
-    { at: -112, pods: [...podsIn(-122, -150, 4, -1), ...podsIn(-126, -160, 4, 1), ...podsIn(-60, -80, 1, -1)] },
+    { at: -14, pods: [...podsIn(-26, -56, 3, -1), ...podsIn(-30, -56, 3, 1)], foes: [['gunner', 5, -42, { how: 'rise', y: CW, hold: true, delay: 2.5 }]] },
+    { at: -66, pods: [...podsIn(-72, -104, 4, -1), ...podsIn(-74, -104, 3, 1), ...podsIn(-28, -50, 1, 1)], foes: [['gunner', -5, -90, { how: 'rise', y: CW, hold: true, delay: 1.5 }], ['brute', 0, -98, { how: 'drop', dropH: 16, delay: 6 }]] },
+    { at: -114, pods: [...podsIn(-118, -152, 4, -1), ...podsIn(-120, -152, 4, 1), ...podsIn(-70, -100, 2)], foes: [['gunner', -6, -138, { how: 'rise', y: CW, hold: true, delay: 1 }], ['gunner', 6, -138, { how: 'rise', y: CW, hold: true, delay: 2.2 }], ['brute', -2, -146, { how: 'drop', dropH: 16, delay: 8 }]] },
+    { at: -160, pods: [...podsIn(-164, -190, 4, -1), ...podsIn(-164, -190, 4, 1), ...podsIn(-118, -150, 2)], foes: [['gunner', -7, -162, { how: 'rise', y: CW, hold: true, delay: 1.5 }], ['gunner', 7, -162, { how: 'rise', y: CW, hold: true, delay: 2.5 }], ['marksman', 0, -186, { how: 'rise', y: CW, hold: true, delay: 3 }], ['brute', -3, -178, { how: 'drop', dropH: 16, delay: 4 }], ['brute', 3, -184, { how: 'drop', dropH: 16, delay: 8 }]] },
   ];
   for (const w of D.waves) { w.st = 'wait'; w.husks = []; }
   function hallTick(dt, t) {
     // the waves: each when you come far enough down the hall, or when the one before it is down
     for (let i = 0; i < D.waves.length; i++) {
       const w = D.waves[i], prev = D.waves[i - 1];
-      if (w.st === 'wait' && (P.pos.z < w.at || (prev && prev.st === 'done' && P.pos.z < w.at + 30)) && (!prev || prev.st !== 'wait')) {
+      if (w.st === 'wait' && P.pos.z < w.at && (!prev || prev.st !== 'wait')) {
         w.st = 'on'; D.red = 1; SND.groan(new V3(0, 10, P.pos.z - 20));
         w.pods.forEach((pd, j) => { w.husks.push(makeHusk(pd, 1.2 + j * rnd(0.45, 0.8))); });
+        for (const [type, x, z, o] of w.foes || []) LV.foes.spawn(type, new V3(x, o.y || 0, z), Object.assign({ tag: 'W' + i }, o), HALLW);
       }
-      if (w.st === 'on' && w.husks.every((h) => h.st === 'dead')) w.st = 'done';
+      if (w.st === 'on' && w.husks.every((h) => h.st === 'dead') && LV.foes.alive((f) => f.tag === 'W' + i).length === 0) w.st = 'done';
     }
+    bulkTick(dt, t); bulkHud();
     // when they are all down: the gate
-    if (D.waves.every((w) => w.st === 'done') && GATE.target === 0) { GATE.target = 1; GATE.t = 0; SND.horn(new V3(0, 10, GATE_Z)); SND.groan(new V3(0, 8, GATE_Z)); }
+    if (D.waves.every((w) => w.st === 'done') && BULKS.every((b) => b.st === 'open') && GATE.target === 0) { GATE.target = 1; GATE.t = 0; SND.horn(new V3(0, 10, GATE_Z)); SND.groan(new V3(0, 8, GATE_Z)); }
     if (GATE.target === 1 && GATE.open < 1) { GATE.t += dt; const k = clamp((GATE.t - 1.5) / 8, 0, 1); gateSet(ease(k)); if (k > 0 && k < 1) { shake(0.12); if (Math.random() < dt * 6) dust(new V3(rnd(-1, 1) * 5 * k, 0, GATE_Z), 4, 1); if (!GATE.snd && ac()) GATE.snd = loop('rumble'); if (GATE.snd) GATE.snd.set(0.5, 0.5, new V3(0, 6, GATE_Z)); } if (k >= 1 && GATE.snd) { GATE.snd.stop(); GATE.snd = null; SND.clunk(new V3(0, 3, GATE_Z)); } D.litAt[N_ARCH + 1] = D.litAt[N_ARCH + 1] < 0 && k > 0.2 ? t : D.litAt[N_ARCH + 1]; }
     // into the chamber
     if (P.pos.z < ARENA.z + 22 && GATE.open > 0.9) startArena();
@@ -1097,7 +1248,8 @@ export function initDeep(T) {
     if (D.t > 2 && D.t < 5) { const k = (D.t - 2) / 3; D.lit[N_ARCH] = 1 - k; }
     if (D.t > 5.5 && IRIS.open < 1) { if (!IRIS.snd && ac()) { IRIS.snd = loop('rumble'); SND.horn(new V3(ARENA.x, 9, ARENA.z - ARENA_R)); } if (IRIS.snd) IRIS.snd.set(0.4, 0.4, new V3(ARENA.x, 9, ARENA.z - ARENA_R)); irisSet(Math.min(1, IRIS.open + dt / 6)); DU.uExit.value = IRIS.open; shake(0.1); if (IRIS.open >= 1 && IRIS.snd) { IRIS.snd.stop(); IRIS.snd = null; SND.clunk(new V3(ARENA.x, 4, ARENA.z - ARENA_R)); } }
     // into the light
-    if (IRIS.open > 0.6 && P.pos.z < ARENA.z - ARENA_R + 0.5 && D.phase !== 'end') { D.phase = 'end'; D.lock = true; WHITE.style.opacity = '1'; tone(null, 0.2, 1.6, 'sine', 110, 110, 6, 0, 2); setTimeout(() => { END.style.opacity = '1'; }, 3200); }
+    if (IRIS.open > 0.6 && P.pos.z < ARENA.z - ARENA_R + 0.5 && D.phase !== 'end') { D.phase = 'end'; D.lock = true; D.endT = 0; WHITE.style.opacity = '1'; tone(null, 0.2, 1.6, 'sine', 110, 110, 6, 0, 2); }
+    if (D.phase === 'end') { D.endT += dt; if (D.endT > 3.6) enterLevels(0); }   // (and on: the levels beyond)
   }
 
   /* ================= every frame ================= */
@@ -1117,6 +1269,12 @@ export function initDeep(T) {
     if (BOSS.g.visible && !BOSS.blown) { const p = BOSS.eye.getWorldPosition(new V3()); const k = BOSS.eyeMat.color.r / 2; cand.push([98, { p, dir: null, cos: -2, col: new THREE.Color(1, 0.12, 0.05) }, Math.min(30, k * 2.2)]); }
     if (BEAM.g.visible && BOSS.beamEnd) cand.push([97, { p: BOSS.beamEnd.clone().setY(BOSS.beamEnd.y + 0.6), dir: null, cos: -2, col: new THREE.Color(1, 0.3, 0.1) }, 14]);
     if (BOSS.flash > 0.05) cand.push([96, { p: bossBody(), dir: null, cos: -2, col: new THREE.Color(1, 0.4, 0.2) }, BOSS.flash * 40]);
+    for (const b of BULKS) {   // the cores' glow, the warning lamps on a bulkhead that is awake
+      if (b.st === 'open' || Math.abs(camera.position.z - b.z) > 90) continue;
+      for (const c of b.cores) if (!c.dead) { const p = c.m.getWorldPosition(new V3()); p.z += 1.3; const I = (b.st === 'idle' ? 1.0 : 3.0) * (0.8 + 0.2 * Math.sin(t * 6)) + c.flash * 6, d2 = p.distanceToSquared(camera.position); cand.push([I * 2 / (1 + d2 * 0.004), { p, dir: null, cos: -2, col: new THREE.Color(1, 0.22, 0.08) }, I]); }
+      if (b.st !== 'idle') { const bl = Math.sin(t * 5 + b.bi) > 0 ? 1 : 0.15; for (const s of [-1, 1]) { const p = new V3(s * 8.5, b.y + SLAB_H - 1.3, b.z + 2), d2 = p.distanceToSquared(camera.position); cand.push([3 * bl / (1 + d2 * 0.004), { p, dir: null, cos: -2, col: new THREE.Color(1, 0.1, 0.04) }, 3.5 * bl]); } }
+    }
+    for (const l of LV.FX.lights) cand.push([99 + l.I, { p: l.p, dir: null, cos: -2, col: l.col }, l.I * (l.life / l.max)]);
     if (DU.uExit.value > 0) cand.push([95, { p: new V3(ARENA.x, 8.6, ARENA.z - ARENA_R - 3), dir: new V3(0, -0.12, 1).normalize(), cos: 0.62, col: new THREE.Color(1, 0.97, 0.92) }, DU.uExit.value * 20]);
     cand.sort((a, b) => b[0] - a[0]);
     for (let i = 0; i < NL; i++) {
@@ -1137,6 +1295,8 @@ export function initDeep(T) {
   }
   function tick(dt, t) {
     if (!inDeep()) return;
+    if (D.phase === 'levels') { LV.tick(dt, t); ptTick(dt); MOTES.uniforms.uCam.value.copy(camera.position); return; }
+    LV.foes.tick(dt, t);   // (the soldiers of the deep: in the hall, on its catwalks and bulkheads)
     if (D.phase === 'hall') hallTick(dt, t);
     else if (D.phase === 'boss') bossPhaseTick(dt, t);
     else if (D.phase === 'after' || D.phase === 'end') afterTick(dt, t);
@@ -1150,18 +1310,21 @@ export function initDeep(T) {
   /* ================= what the fight asks of the deep (js/towercombat.js) ================= */
   const api = {
     get on() { return inDeep(); },
-    scene: deep,
+    get scene() { return D.phase === 'levels' && LV.scene() ? LV.scene() : deep; },
     mode() { return D.phase === 'tower' ? 'tower' : D.phase === 'ride' ? 'ride' : 'deep'; },
-    locked() { return D.lock || D.phase === 'ride' || D.phase === 'arrive'; },
+    locked() { if (D.phase === 'levels') return LV.locked() || !!D.fin; return D.lock || D.phase === 'ride' || D.phase === 'arrive'; },
     busy() { return L.st !== 'idle'; },
-    fade() { return D.fade; },
+    fade() { return D.phase === 'levels' ? Math.max(D.fade, LV.fade()) : D.fade; },
     under() { return inDeep() ? 1 : D.phase === 'ride' && L.st === 'falling' ? clamp(L.t / 10, 0, 1) * 0.85 : 0; },
     waveCleared(k) { if (L.st === 'idle') liftCome(k); },
     prompt() { if (!inDeep()) return undefined; return null; },
     // a shot down there: what it strikes first
     shot(o, d) {
+      if (D.phase === 'levels') return LV.shot(o, d);
       let best = rayWorld(o, d), hit = null;
       for (const h of husks) { if (h.st === 'dead' || h.st === 'pod' || h.gone) continue; for (const [c, r, dmg] of huskSpheres(h)) { const tt = raySphere(o, d, c, r); if (tt >= 0 && tt < best) { best = tt; hit = { h, dmg }; } } }
+      { const lh = LV.foes.pick(o, d, best); if (lh) { best = lh.t; hit = { lf: lh }; } }
+      for (const b of BULKS) { if (b.st === 'open') continue; for (const c of b.cores) { if (c.dead) continue; const tt = raySphere(o, d, c.m.getWorldPosition(new V3()), 0.72); if (tt >= 0 && tt < best) { best = tt; hit = { core: c, b }; } } }
       if (BOSS.g.visible && BOSS.st !== 'dead') {
         for (const lg of BOSS.legs) { const tt = raySphere(o, d, lg.core.position, 1.05); if (tt >= 0 && tt < best) { best = tt; hit = { boss: { leg: lg } }; } }
         const ep = BOSS.eye.getWorldPosition(new V3()); { const tt = raySphere(o, d, ep, 1.35); if (tt >= 0 && tt < best) { best = tt; hit = { boss: { eye: true } }; } }
@@ -1170,29 +1333,38 @@ export function initDeep(T) {
       }
       const p = o.clone().addScaledVector(d, best);
       if (hit && hit.h) return hurtHusk(hit.h, hit.dmg, p);
+      if (hit && hit.lf) return LV.foes.hurt(hit.lf.f, hit.lf.m, p);
+      if (hit && hit.core) return hurtCore(hit.b, hit.core, p);
       if (hit && hit.boss) return hurtBoss(hit.boss, p);
       if (best < 399) { sparks(p, 7, 3, null); SND.ricochet(p); }
       return null;
     },
     foe(o, d) {
+      if (D.phase === 'levels') return LV.foe(o, d);
+      if (LV.foes.foe(o, d)) return true;
+      for (const b of BULKS) if (b.st === 'on') for (const c of b.cores) if (!c.dead && raySphere(o, d, c.m.getWorldPosition(new V3()), 0.9) >= 0) return true;
       for (const h of husks) { if (h.st === 'dead' || h.st === 'pod' || h.gone) continue; for (const [c, r] of huskSpheres(h)) if (raySphere(o, d, c, r * 1.3) >= 0) return true; }
       if (BOSS.g.visible && BOSS.st !== 'dead') { for (const lg of BOSS.legs) if (!lg.dead && raySphere(o, d, lg.core.position, 1.2) >= 0) return true; if (BOSS.down && raySphere(o, d, BOSS.eye.getWorldPosition(new V3()), 1.5) >= 0) return true; }
       return false;
     },
     // dead down there: awake again at the last place you came to (the hall, or the chamber's door), what was fighting you put back
     respawn() {
+      if (D.phase === 'levels') { LV.respawn(); return; }
+      for (const b of LV.FX.bolts) LV.FX.scene.remove(b.g); LV.FX.bolts.length = 0;
       for (const h of husks) if (!h.gone && h.st !== 'dead') { h.gone = true; deep.remove(h.root); }
       P.vel.set(0, 0, 0); P.ground = true; P.pitch = 0; D.lock = false; D.look = null;
       if (D.checkpoint === 'arena') {
         P.pos.set(0, 0, GATE_Z - 8.5); P.yaw = 0; bossReset(false); BOSS.st = 'idle'; bossBar(true); BOSS.cd.sweep = 4; BOSS.cd.stomp = 3; BOSS.cd.call = 20; D.lit[N_ARCH] = 1; D.litAt[N_ARCH] = 0;
         if (BOSS.beamSnd) { BOSS.beamSnd.stop(); BOSS.beamSnd = null; }
       } else {
-        P.pos.set(0, 0, -2); P.yaw = 0;
-        for (const w of D.waves) if (w.st === 'on') { w.st = 'wait'; w.husks = []; }
+        const ob = BULKS.filter((b) => b.st === 'open').pop();   // (past the last bulkhead you brought down)
+        P.pos.set(0, 0, ob ? ob.z - 3 : -2); P.yaw = 0;
+        D.waves.forEach((w, i) => { if (w.st === 'on') { w.st = 'wait'; w.husks = []; LV.foes.clear((f) => f.tag === 'W' + i); } });
+        LV.foes.clear((f) => f.alive && f.tag && f.tag[0] === 'H');
       }
     },
   };
-  const raySphere = (o, dir, c, r) => { const oc = o.clone().sub(c), b = oc.dot(dir), cc = oc.lengthSq() - r * r, h = b * b - cc; if (h < 0) return -1; const t = -b - Math.sqrt(h); return t > 0 ? t : (-b + Math.sqrt(h) > 0 ? 0 : -1); };
+  function raySphere(o, dir, c, r) { const oc = o.clone().sub(c), b = oc.dot(dir), cc = oc.lengthSq() - r * r, h = b * b - cc; if (h < 0) return -1; const t = -b - Math.sqrt(h); return t > 0 ? t : (-b + Math.sqrt(h) > 0 ? 0 : -1); }
   function pagesDeep() {
     if (!window.SCF_G) return;
     window.SCF_G.setPages(() => [
@@ -1203,7 +1375,10 @@ export function initDeep(T) {
   HOOK.deep = api;
   // a handle for testing from the console
   window.__deep = { D, L, BOSS, husks, GATE, IRIS, PODS, api, liftCome, toDeep, startArena, bossReset, CAR, act: startAct, hurt: hurtBoss,
-    skipHall() { for (const w of D.waves) { w.st = 'done'; } for (const h of husks) { h.hp = 0; if (h.st !== 'dead') { h.st = 'dead'; h.t = 0; } } },
+    skipHall() { for (const w of D.waves) { w.st = 'done'; } for (const h of husks) { h.hp = 0; if (h.st !== 'dead') { h.st = 'dead'; h.t = 0; } } LV.foes.clear((f) => f.alive && f.tag && f.tag[0] !== 'B'); for (const b of BULKS) { b.st = 'open'; b.g.visible = false; for (const f of b.turrets) { f.alive = false; if (f.g) f.g.visible = false; } } },
+    lv: LV, BULKS, HALLW, enterLevels, hurtCore,
+    levels(i) { if (!inDeep()) toDeep(); D.fade = 0; D.lock = false; enterLevels(i || 0); },
+    bulkOut(i) { const b = BULKS[i]; b.st = 'on'; b.shOpen = 1; for (const c of b.cores) { c.hp = 1; hurtCore(b, c, c.m.getWorldPosition(new V3())); } },
     kneesOut() { for (const lg of BOSS.legs) { lg.hp = 1; hurtBoss({ leg: lg }, lg.knee.clone()); } },
     put(x, z, yaw) { P.pos.set(x, 0, z); P.yaw = yaw || 0; P.vel.set(0, 0, 0); } };
   return Object.assign(api, { pre, step, tick, inDeep });
