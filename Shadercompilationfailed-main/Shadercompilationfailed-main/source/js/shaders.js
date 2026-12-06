@@ -6,6 +6,10 @@ precision highp float;
 uniform float uTime;uniform float uSink;
 uniform vec3 uSkyH;uniform vec3 uSkyZ;uniform vec3 uCloud;uniform vec3 uGrass;uniform float uWorld;uniform float uMoon;uniform float uCrack;
 const float TILE=0.5;
+// uNoUnroll is never set, so it is always 0. Loops end at N+uNoUnroll: a bound the Direct3D shader compiler (Chrome/Edge on Windows)
+// cannot see through, so it keeps each loop as a loop instead of copying its body out hundreds of times. Without this the sky shader
+// took minutes to compile on Windows, the GPU process was killed, and the game said the browser had no WebGL2.
+uniform int uNoUnroll;
 const float BAYER[16]=float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.);
 // 15-bit colour with ordered dither, quantised in sqrt space so the dark end keeps more steps
 uniform float uLin; // 1 = write linear light, untouched (the mirror image in the floor is drawn this way, to be developed with the rest)
@@ -23,7 +27,7 @@ float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
 float n3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(mix(h31(i),h31(i+vec3(1,0,0)),f.x),mix(h31(i+vec3(0,1,0)),h31(i+vec3(1,1,0)),f.x),f.y),
              mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x),mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),f.x),f.y),f.z);}
-float fbm2(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*n2(p);p=p*2.03+vec2(17.1,9.2);a*=.5;}return s;}
+float fbm2(vec2 p){float a=.5,s=0.;for(int i=0;i<4+uNoUnroll;i++){s+=a*n2(p);p=p*2.03+vec2(17.1,9.2);a*=.5;}return s;}
 // The mist under the ladder. Seen from above the roof there is no building and no ground: only this, thickest straight down. uSink is how far it has risen (0 none, 1 everything).
 float mistK(vec3 d){return smoothstep(0.07,-0.30,d.y);} // how much of a line of sight is in it: none above the horizon
 vec3 mistAt(vec3 d){
@@ -46,7 +50,7 @@ vec3 waterSurf(vec2 p,vec3 d){
 vec3 waterIn(vec3 d){ // what is seen from inside it: dark below, the surface pale overhead
   return mix(vec3(0.025,0.16,0.17),vec3(0.12,0.48,0.45),smoothstep(-0.5,0.8,d.y))+vec3(0.45,0.85,0.75)*smoothstep(0.80,0.97,d.y)*0.35;
 }
-float fbm3(vec3 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*n3(p);p=p*2.03+vec3(17.1,9.2,5.3);a*=.5;}return s;}
+float fbm3(vec3 p){float a=.5,s=0.;for(int i=0;i<4+uNoUnroll;i++){s+=a*n3(p);p=p*2.03+vec3(17.1,9.2,5.3);a*=.5;}return s;}
 
 vec3 planetTex(vec3 n,float seed){
   vec3 p=n*1.9+seed*13.7;
@@ -90,7 +94,7 @@ vec3 planetTexR(vec3 n,float seed){
   col=mix(col,vec3(0.78,0.52,0.38),smoothstep(0.55,0.8,f2)*0.55);
   if(ty==2.0)col=mix(vec3(0.55,0.58,0.62),vec3(0.85,0.86,0.88),smoothstep(0.3,0.7,f1))*(0.8+0.3*f2);
   vec3 q=n*7.0+seed;vec3 id=floor(q),fq=fract(q);float cr=0.0;
-  for(int k=-1;k<=1;k++)for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){vec3 g=vec3(float(i),float(j),float(k));vec3 c=id+g;vec3 o=vec3(h31(c),h31(c+3.1),h31(c+7.7));
+  for(int k=-1;k<=1+uNoUnroll;k++)for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){vec3 g=vec3(float(i),float(j),float(k));vec3 c=id+g;vec3 o=vec3(h31(c),h31(c+3.1),h31(c+7.7));
     float rr=0.12+0.25*h31(c+9.9),dd=length(fq-g-o)/rr;if(h31(c+1.7)>0.55)cr+=smoothstep(1.0,0.75,dd)*(smoothstep(0.55,0.95,dd)-0.6*smoothstep(0.8,0.0,dd));}
   return col*(1.0+0.35*cr);}
 vec4 planetDiscR(vec3 d,vec3 pd,float ang,float seed,float aa){
@@ -130,52 +134,58 @@ vec4 planetDisc(vec3 d,vec3 pd,float ang,float seed,float aa){
   float w=aa/sin(ang)+0.003;
   return vec4(col,1.-smoothstep(1.-w,1.+w,r));
 }
+// The planets, in drawing order (later ones cover earlier ones): direction, angular radius, seed.
+// 0-7 hang outside this world; 8-11 outside the far one (8 and 9 seen in the mirrored sky, 8 is the moon you can take in both).
+vec3 skyPlanet(int i,out float ang,out float seed){
+  if(i==0){ang=0.14;seed=1.0;return vec3(0.06,1.0,0.085);}      // the moon you can take: almost overhead, so it shows down a deep skylight
+  if(i==1){ang=0.105;seed=2.0;return vec3(-0.50,0.72,-0.42);}
+  if(i==2){ang=0.06;seed=3.0;return vec3(0.05,0.90,-0.62);}
+  if(i==3){ang=0.27;seed=4.0;return vec3(0.95,0.10,0.30);}       // enormous ones low on every side, so that a window is usually full of one
+  if(i==4){ang=0.20;seed=7.0;return vec3(-0.80,0.16,-0.60);}
+  if(i==5){ang=0.32;seed=8.0;return vec3(-0.28,0.07,0.96);}
+  if(i==6){ang=0.17;seed=9.0;return vec3(0.30,0.14,-0.95);}
+  if(i==7){ang=0.44;seed=11.0;return vec3(0.20,-0.86,-0.40);}    // and one under the floor
+  if(i==8){ang=0.14;seed=1.0;return vec3(0.06,1.0,0.085);}
+  if(i==9){ang=0.105;seed=2.0;return vec3(-0.50,0.72,-0.42);}
+  if(i==10){ang=0.46;seed=5.0;return vec3(-0.30,-0.80,0.52);}
+  ang=0.15;seed=6.0;return vec3(0.90,0.12,-0.42);}
 vec3 skyBase(vec3 d,float aa){
-  float y=d.y;
-  if(uWorld>0.5){ // the far side of the windows: nothing but night in every direction
-    vec3 m=vec3(d.x,abs(d.y),d.z);
-    vec3 sp=spaceCol(d,aa,vec3(4.0));
-    sp+=vec3(0.10,0.02,0.05)*smoothstep(0.35,0.0,abs(y))*(0.6+0.4*fbm2(d.xz*2.0));
-    vec4 p1=planetDisc(m,normalize(vec3(0.06,1.0,0.085)),0.14,1.0,aa);
-    vec4 p2=planetDisc(m,normalize(vec3(-0.50,0.72,-0.42)),0.105,2.0,aa);
-    vec4 p3=planetDisc(d,normalize(vec3(-0.30,-0.80,0.52)),0.46,5.0,aa);
-    vec4 p4=planetDisc(d,normalize(vec3(0.90,0.12,-0.42)),0.15,6.0,aa);
-    sp=mix(sp,p1.rgb,p1.a*uMoon);sp=mix(sp,p2.rgb,p2.a);sp=mix(sp,p3.rgb,p3.a);sp=mix(sp,p4.rgb,p4.a);
-    return sp;
-  }
   // What is really outside is night, in every direction, above and below. The only daylight anywhere is paint on a wall.
-  vec3 sp=spaceCol(d,aa,vec3(0.));
-  vec4 p1=planetDisc(d,normalize(vec3(0.06,1.0,0.085)),0.14,1.0,aa);   // the moon you can take: almost overhead, so it shows down a deep skylight
-  vec4 p2=planetDisc(d,normalize(vec3(-0.50,0.72,-0.42)),0.105,2.0,aa);
-  vec4 p3=planetDisc(d,normalize(vec3(0.05,0.90,-0.62)),0.06,3.0,aa);
-  // enormous ones low on every side, so that a window is usually full of one
-  vec4 p4=planetDisc(d,normalize(vec3(0.95,0.10,0.30)),0.27,4.0,aa);
-  vec4 p5=planetDisc(d,normalize(vec3(-0.80,0.16,-0.60)),0.20,7.0,aa);
-  vec4 p6=planetDisc(d,normalize(vec3(-0.28,0.07,0.96)),0.32,8.0,aa);
-  vec4 p7=planetDisc(d,normalize(vec3(0.30,0.14,-0.95)),0.17,9.0,aa);
-  vec4 p8=planetDisc(d,normalize(vec3(0.20,-0.86,-0.40)),0.44,11.0,aa); // and one under the floor
-  sp=mix(sp,p1.rgb,p1.a*uMoon);sp=mix(sp,p2.rgb,p2.a);sp=mix(sp,p3.rgb,p3.a);sp=mix(sp,p4.rgb,p4.a);
-  sp=mix(sp,p5.rgb,p5.a);sp=mix(sp,p6.rgb,p6.a);sp=mix(sp,p7.rgb,p7.a);sp=mix(sp,p8.rgb,p8.a);
+  // On the far side of the windows: nothing but night in every direction, and the sky above is mirrored below.
+  bool far=uWorld>0.5;
+  vec3 sp=spaceCol(d,aa,far?vec3(4.0):vec3(0.));
+  if(far)sp+=vec3(0.10,0.02,0.05)*smoothstep(0.35,0.0,abs(d.y))*(0.6+0.4*fbm2(d.xz*2.0));
+  vec3 m=vec3(d.x,abs(d.y),d.z);
+  int i0=far?8:0,i1=far?12:8;
+  // one planetDisc in a loop the compiler keeps as a loop (see uNoUnroll), not twelve copies of it
+  for(int i=0;i<12+uNoUnroll;i++){if(i<i0)continue;if(i>=i1)break;
+    float ang,seed;vec3 pd=normalize(skyPlanet(i,ang,seed));
+    vec4 pl=planetDisc((i==8||i==9)?m:d,pd,ang,seed,aa);
+    sp=mix(sp,pl.rgb,pl.a*((i==0||i==8)?uMoon:1.0));}
   return sp;
 }
 `;
 const GLSL_SKY=`
 // The sky breaks like a pane of glass, outward from where the moon was torn off: shards slip out of place, some go dark, some fall out.
 vec3 skyCol(vec3 d,float aa){
-  if(uCrack<=0.0)return skyBase(d,aa);
-  vec3 p=d*5.0,ip=floor(p),fp=fract(p),bid=vec3(0.0);float d1=9.0,d2=9.0;
-  for(int k=-1;k<=1;k++)for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){vec3 g=vec3(float(i),float(j),float(k));
-    vec3 o=vec3(h31(ip+g+3.1),h31(ip+g+17.7),h31(ip+g+41.3));float dd=length(g+o-fp);
-    if(dd<d1){d2=d1;d1=dd;bid=ip+g;}else if(dd<d2)d2=dd;}
-  float e=d2-d1,hh=h31(bid+7.0);
-  float reach=acos(clamp(dot(d,vec3(0.0597,0.9946,0.0845)),-1.0,1.0))/3.14159;
-  float a=clamp((uCrack*1.35-reach)/0.10,0.0,1.0);
-  vec3 off=(vec3(h31(bid+1.3),h31(bid+2.7),h31(bid+5.1))-0.5)*0.34*a*(1.0+0.2*sin(uTime*0.7+hh*30.0));
-  vec3 col=skyBase(normalize(d+off),aa+0.002);
-  col*=1.0-0.6*a*hh;
-  col=mix(col,vec3(0.0),a*step(0.74,hh)*smoothstep(0.5,1.0,a));
-  float ln=1.0-smoothstep(0.0,0.03+aa*5.0,e);
-  col=mix(col,mix(vec3(1.0,0.32,0.2),vec3(0.0),smoothstep(0.35,1.0,a)),ln*smoothstep(0.0,0.15,a));
+  // skyBase is called once, either way: the compiler copies a function out at every call, and this one is large
+  vec3 dd=d;float ax=aa,a=0.0,hh=0.0,e=1.0;
+  if(uCrack>0.0){
+    vec3 p=d*5.0,ip=floor(p),fp=fract(p),bid=vec3(0.0);float d1=9.0,d2=9.0;
+    for(int k=-1;k<=1+uNoUnroll;k++)for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){vec3 g=vec3(float(i),float(j),float(k));
+      vec3 o=vec3(h31(ip+g+3.1),h31(ip+g+17.7),h31(ip+g+41.3));float dl=length(g+o-fp);
+      if(dl<d1){d2=d1;d1=dl;bid=ip+g;}else if(dl<d2)d2=dl;}
+    e=d2-d1;hh=h31(bid+7.0);
+    float reach=acos(clamp(dot(d,vec3(0.0597,0.9946,0.0845)),-1.0,1.0))/3.14159;
+    a=clamp((uCrack*1.35-reach)/0.10,0.0,1.0);
+    vec3 off=(vec3(h31(bid+1.3),h31(bid+2.7),h31(bid+5.1))-0.5)*0.34*a*(1.0+0.2*sin(uTime*0.7+hh*30.0));
+    dd=normalize(d+off);ax=aa+0.002;}
+  vec3 col=skyBase(dd,ax);
+  if(uCrack>0.0){
+    col*=1.0-0.6*a*hh;
+    col=mix(col,vec3(0.0),a*step(0.74,hh)*smoothstep(0.5,1.0,a));
+    float ln=1.0-smoothstep(0.0,0.03+aa*5.0,e);
+    col=mix(col,mix(vec3(1.0,0.32,0.2),vec3(0.0),smoothstep(0.35,1.0,a)),ln*smoothstep(0.0,0.15,a));}
   return col;
 }
 `;
@@ -284,7 +294,7 @@ vec3 realWood(vec2 uv,vec2 fw,out float rough){
   col*=0.85+0.25*pore;rough=0.32+0.15*pore;return col;}
 // how much of the open sky above a point gets down to it (the roof's openings, cast along the light)
 vec2 sunUV(vec3 p){vec2 q=p.xz+SUNL.xz/SUNL.y*(uWH-p.y);return q/uMaze;}
-float sunMask(vec3 p){vec2 uv=sunUV(p);if(uv.x<0.0||uv.y<0.0||uv.x>1.0||uv.y>1.0)return 0.0;return texture(uSun,uv).r;}
+float sunMask(vec3 p){vec2 uv=sunUV(p);if(uv.x<0.0||uv.y<0.0||uv.x>1.0||uv.y>1.0)return 0.0;return textureLod(uSun,uv,0.0).r;} // textureLod: no derivatives, so it may sit in a loop and a branch
 vec4 wallsAt(vec2 xz){vec2 cid=floor(xz/2.0);ivec2 ts=textureSize(uAO,0);if(cid.x<0.0||cid.y<0.0||cid.x>=float(ts.x)||cid.y>=float(ts.y))return vec4(0.0);return texelFetch(uAO,ivec2(cid),0);}
 float sunAt(vec3 p,vec3 n){
   float nl=dot(n,SUNL);if(nl<=0.0||p.y>uWH-0.05)return 0.0;
@@ -304,7 +314,7 @@ float aoAt(vec3 p,vec3 n){
 // dust in the shafts of light, gathered along the line of sight
 float shafts(vec3 cam,vec3 V,float dist){
   float L=min(dist,26.0),j=fract(52.9829189*fract(dot(gl_FragCoord.xy+fract(uTime*7.0)*vec2(31.0,17.0),vec2(0.06711056,0.00583715))));
-  float s=0.0;for(int i=0;i<7;i++){vec3 p=cam+V*(L*(float(i)+j)/7.0);if(p.y>0.0&&p.y<uWH)s+=sunMask(p);}
+  float s=0.0;for(int i=0;i<7+uNoUnroll;i++){vec3 p=cam+V*(L*(float(i)+j)/7.0);if(p.y>0.0&&p.y<uWH)s+=sunMask(p);}
   return s/7.0*L;}
 void main(){
   // second pass: only what lies beyond a window pane, seen through it
@@ -414,18 +424,19 @@ void main(){
   else col=vec3(0.84,0.70,0.32);
   bool real=uReal>0.5;float rough=1.0,F0=0.04,metal=0.0,grout=0.0;vec2 tilt=vec2(0.0);
   if(real){
-    if(vMat==0)col=realChecker(vUV,fw,rough,grout,tilt,TILE);
-    else if(vMat==18)col=realChecker(vUV,fw,rough,grout,tilt,1.0); // the great board: squares a metre wide
-    else if(vMat==1){col=marble(vUV*0.8+vec2(dot(vPos.xz,vec2(0.37,0.61))),0.0,1.0,7.0)*vec3(1.0,0.955,0.87);rough=0.28;} // ivory mouldings
-    else if(vMat==2){col=realWood(vUV,fw,rough);}
-    else if(vMat==6){col=realWood(vec2(vUV.y*0.55,vUV.x*0.5)+3.0,fw.yx*0.55,rough);
-      float d=min(sdBox(vUV-vec2(0.5,0.50),vec2(0.33,0.34)),sdBox(vUV-vec2(0.5,1.47),vec2(0.33,0.37)));float ww=max(fw.x,fw.y)*1.2+0.004;
-      col*=d<0.0?0.86:1.0;col*=1.0-0.55*(1.0-smoothstep(0.006,0.02+ww,abs(d)));}
+    // each material function is called from one place only: the compiler copies a function out at every call
+    if(vMat==0||vMat==18)col=realChecker(vUV,fw,rough,grout,tilt,vMat==18?1.0:TILE); // 18, the great board: squares a metre wide
+    else if(vMat==1||vMat==19||vMat==20){ // 1 ivory mouldings; 19/20 white and black marble
+      bool mo=vMat==1;vec2 q=vec2(dot(vPos.xz,vec2(0.8,0.6))+vPos.y*0.45,dot(vPos.xz,vec2(-0.6,0.8))-vPos.y*0.3);
+      col=marble(mo?vUV*0.8+vec2(dot(vPos.xz,vec2(0.37,0.61))):q*0.9,vMat==20?1.0:0.0,1.0,mo?7.0:(vMat==20?5.0:2.0));
+      if(mo){col*=vec3(1.0,0.955,0.87);rough=0.28;}else{if(vMat==20)col=col*2.0+vec3(0.012,0.012,0.016);rough=0.14;}}
+    else if(vMat==2||vMat==6){bool dr=vMat==6;
+      col=realWood(dr?vec2(vUV.y*0.55,vUV.x*0.5)+3.0:vUV,dr?fw.yx*0.55:fw,rough);
+      if(dr){float d=min(sdBox(vUV-vec2(0.5,0.50),vec2(0.33,0.34)),sdBox(vUV-vec2(0.5,1.47),vec2(0.33,0.37)));float ww=max(fw.x,fw.y)*1.2+0.004;
+        col*=d<0.0?0.86:1.0;col*=1.0-0.55*(1.0-smoothstep(0.006,0.02+ww,abs(d)));}}
     else if(vMat==3){ // verde antico: dark green marble
       float v=veins(vUV,2.2,14.0),cl=fbm2(vUV*3.0);col=mix(vec3(0.05,0.10,0.07)*(0.8+0.5*cl),vec3(0.55,0.62,0.55),v*0.5);rough=0.18;}
     else if(vMat==7||vMat==21){col=vec3(0.83,0.62,0.33);metal=1.0;rough=0.28+0.1*fbm2(vPos.xz*20.0+vPos.y*9.0);} // brass
-    else if(vMat==19||vMat==20){vec2 q=vec2(dot(vPos.xz,vec2(0.8,0.6))+vPos.y*0.45,dot(vPos.xz,vec2(-0.6,0.8))-vPos.y*0.3);
-      col=marble(q*0.9,vMat==20?1.0:0.0,1.0,vMat==20?5.0:2.0);if(vMat==20)col=col*2.0+vec3(0.012,0.012,0.016);rough=0.14;}
   }
   bool vd=vMat>=8&&vMat<=13;
   vec2 lp=(vPos.xz+n.xz*0.45)/uMaze;

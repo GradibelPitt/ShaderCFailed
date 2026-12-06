@@ -3,7 +3,7 @@
 'use strict';
 const startLevel=()=>{const h=/^#(?:level-([12])|(hub))$/.exec(location.hash);return h?h[1]||h[2]:document.documentElement.dataset.level||'1';};
 function boot(data){
-  if(!initGL()){$('nogl').hidden=false;return;}
+  if(!initGL())return; // initGL has put up the message saying why
   try{if(document.fonts&&document.fonts.load)document.fonts.load('32px "VT323"').catch(()=>{});}catch(e){}
   bindInput();
   restoreMaze(data&&data.v===3?data:null); // scene one is always built: it is where scene two leads back to

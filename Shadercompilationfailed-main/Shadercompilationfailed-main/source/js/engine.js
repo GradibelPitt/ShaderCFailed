@@ -27,7 +27,24 @@ function modelOrb(tx,ty,tz,th,sc){const c=Math.cos(th),s=Math.sin(th),tc=Math.co
 /* ---------- WebGL ---------- */
 const canvas=$('gl');
 // desynchronized: lets the browser hand frames to the screen without waiting a compositor frame (lower input-to-photon latency)
-const gl=canvas.getContext('webgl2',{antialias:false,alpha:false,powerPreference:'high-performance',desynchronized:true});
+// If the preferred settings are refused (some drivers turn down desynchronized or the discrete GPU), ask again with plainer ones.
+let glWhy='';
+canvas.addEventListener('webglcontextcreationerror',e=>{if(e.statusMessage)glWhy=e.statusMessage;},false);
+const gl=(()=>{for(const a of [{antialias:false,alpha:false,powerPreference:'high-performance',desynchronized:true},{antialias:false,alpha:false,powerPreference:'high-performance'},{antialias:false,alpha:false},{}]){
+  try{const g=canvas.getContext('webgl2',a);if(g)return g;}catch(e){glWhy=String(e&&e.message||e);}}return null;})();
+// The graphics driver can reset (the GPU process restarts). Everything on the GPU is gone then, so the page starts again once it is back;
+// if it does not come back, say so instead of leaving a frozen picture.
+canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();
+  setTimeout(()=>{if(gl&&gl.isContextLost())showNoGL('lost');},4000);},false);
+canvas.addEventListener('webglcontextrestored',()=>{location.reload();},false);
+// The message over a black screen when nothing can be drawn, saying what actually went wrong.
+function showNoGL(kind,detail){const el=$('nogl');if(!el)return;
+  const msg={nogl:'This browser could not start WebGL2'+(glWhy?' ('+glWhy+')':'')+'. Make sure hardware acceleration is on in the browser settings, update the graphics driver, then restart the browser.',
+    shader:'The graphics card refused to build the shaders. Updating the graphics driver usually fixes this.',
+    lost:'The graphics driver stopped responding. Reload the page; if it keeps happening, restart the browser.'}[kind]||kind;
+  el.textContent='';const a=document.createElement('span');a.textContent=msg;el.appendChild(a);
+  if(detail){const d=document.createElement('small');d.style.cssText='display:block;margin-top:12px;opacity:.6;font-size:12px;white-space:pre-wrap;max-height:40vh;overflow:auto';d.textContent=String(detail).slice(0,1500);el.appendChild(d);}
+  el.style.flexDirection='column';el.hidden=false;}
 function compile(vs,fs){
   const mk=(ty,src)=>{const s=gl.createShader(ty);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error('shader: '+gl.getShaderInfoLog(s));return s;};
   const p=gl.createProgram();gl.attachShader(p,mk(gl.VERTEX_SHADER,vs));gl.attachShader(p,mk(gl.FRAGMENT_SHADER,fs));gl.linkProgram(p);
@@ -37,9 +54,9 @@ function compile(vs,fs){
 }
 let progMain,progSky,progMerge,progBright,progKuw,progBlur,progPost,vao,vbo,vaoSky,lightTex=[],FB=null;
 function initGL(){
-  if(!gl)return false;
+  if(!gl){showNoGL('nogl');return false;}
   try{progMain=compile(VS_MAIN,FS_MAIN);progSky=compile(VS_SKY,FS_SKY);progMerge=compile(VS_QUAD,FS_MERGE);progBright=compile(VS_QUAD,FS_BRIGHT);progKuw=compile(VS_QUAD,FS_KUW);progBlur=compile(VS_QUAD,FS_BLUR);progPost=compile(VS_QUAD,FS_POST);}
-  catch(e){console.error(e);return false;}
+  catch(e){console.error(e);showNoGL(gl.isContextLost()?'lost':'shader',e&&e.message);return false;}
   vao=gl.createVertexArray();vbo=gl.createBuffer();gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,vbo);
   const st=13*4;
   gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,st,0);
