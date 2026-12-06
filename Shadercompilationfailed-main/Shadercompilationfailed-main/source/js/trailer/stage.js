@@ -43,7 +43,7 @@ export class Stage {
     this.pre = null;   // called before each of the level's frames (the adapter moves the player, sets things off)
   }
   async load(host) {
-    let html = await (await fetch(this.url, { cache: 'no-store' })).text();
+    let html = await (await fetch((this.opts.base || '') + this.url, { cache: 'no-store' })).text();
     const f = this.frame = document.createElement('iframe'); f.className = 'stage'; f.setAttribute('tabindex', '-1'); f.setAttribute('aria-hidden', 'true'); host.appendChild(f);
     const w = this.w = f.contentWindow; w.__stage = this;
     // the level's three.js goes through the trailer's wrapper; its fonts are not needed
@@ -51,7 +51,9 @@ export class Stage {
     html = html.replace(/<link[^>]+fonts\.googleapis[^>]*>/g, '');
     if (this.opts.level) html = html.replace(/data-level="[^"]*"/, 'data-level="' + this.opts.level + '"');
     const boot = '<script>parent.__cineInstall(window)</' + 'script><style>' + (this.opts.css || '') + '</style>';
-    html = html.replace(/<head>/i, '<head>' + boot);
+    // the page's own files (js/, css/, img/, models/) come from the same folder the page did: the trailer's copy of the game, not the game being worked on
+    const base = this.opts.base ? '<base href="' + new URL(this.opts.base, location.href).href + '">' : '';
+    html = html.replace(/<head>/i, '<head>' + base + boot);
     window.__cineInstall = (win) => this.install(win);
     if (this.opts.hash) { this._url = location.href; history.replaceState(null, '', location.pathname + location.search + this.opts.hash); }   // some pages read the address for a way in (#nointro, #collapse); put back by unhash() once the level is up
     const d = w.document; d.open(); d.write(html); d.close();
@@ -79,6 +81,8 @@ export class Stage {
     try { w.Element.prototype.requestPointerLock = function () { return Promise.resolve(); }; } catch (e) {}
     w.addEventListener('error', (e) => { S.errors.push(String(e.message || (e.target && e.target.src) || 'error')); }, true);
     w.addEventListener('unhandledrejection', (e) => { S.errors.push(String(e.reason && e.reason.message || e.reason)); });
+    // (the copy carries no sound files: nothing is heard from the levels anyway; anything that asks for one gets the game's)
+    { const f0 = w.fetch.bind(w), B = this.opts.base; if (B) w.fetch = (u, o) => { try { const a = new URL(typeof u === 'string' ? u : u.url, w.document.baseURI).href; if (a.includes('/' + B + 'audio/')) return f0(a.replace('/' + B + 'audio/', '/audio/'), o); } catch (e) {} return f0(u, o); }; }
     w.open = () => null; w.alert = w.confirm = w.prompt = () => false;
     if (this.opts.onInstall) this.opts.onInstall(w, this);
   }

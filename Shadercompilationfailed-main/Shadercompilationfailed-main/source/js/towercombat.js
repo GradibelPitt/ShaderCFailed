@@ -46,6 +46,7 @@ export function initCombat(T) {
   const deckY = (th) => th / TAU * PITCH;
   const S = { has: false, mag: 17, cool: 0, reload: -1, slide: 0, kick: 0, draw: -1, hp: 100, hurtT: 0, lastHit: 99, dead: -1, lift: null, wave: 0, shake: 0, ads: 0, adsHeld: false, bloom: 0, recP: 0, recY: 0, fovKick: 0, breath: 0, roll: 0, flashT: 0 };
   const MAG = 17;
+  const FIRE_GAP = 0.115, RELOAD_SPD = 1.3, DRAW_T = 0.4;   // (time between shots, s; reload played this much faster; drawing it, s)
 
   /* ================= sound ================= */
   const ac = () => { const a = T.ac(); return a && a.state === 'running' ? a : null; };
@@ -575,12 +576,14 @@ export function initCombat(T) {
   const raySphere = (o, dir, c, r) => { const oc = o.clone().sub(c), b = oc.dot(dir), cc = oc.lengthSq() - r * r, h = b * b - cc; if (h < 0) return -1; const t = -b - Math.sqrt(h); return t > 0 ? t : (-b + Math.sqrt(h) > 0 ? 0 : -1); };
   function rayCyl(o, d, R, inside) { const a = d.x * d.x + d.z * d.z, b = 2 * (o.x * d.x + o.z * d.z), c = o.x * o.x + o.z * o.z - R * R, h = b * b - 4 * a * c; if (h < 0 || a < 1e-9) return Infinity; const s = Math.sqrt(h); const t = inside ? (-b + s) / (2 * a) : (-b - s) / (2 * a); return t > 0 ? t : Infinity; }
   function fire() {
+    if (S.has && S.cool > 0 && S.cool < 0.09 && S.reload < 0 && S.dead < 0) { S.queued = true; return; }   // (a click just before it is ready is kept, not lost)
     if (!S.has || S.reload >= 0 || S.cool > 0 || S.dead >= 0 || S.draw >= 0) return;
-    if (S.mag <= 0) { SND.dry(); S.cool = 0.25; startReload(); return; }
-    S.mag--; S.cool = 0.15; S.slide = 1; S.shake = Math.max(S.shake, 0.14); S.bloom = Math.min(2.4, S.bloom + 0.75); showAmmo(); SND.shot();
+    S.queued = false;
+    if (S.mag <= 0) { SND.dry(); S.cool = 0.2; startReload(); return; }
+    S.mag--; S.cool = FIRE_GAP; S.slide = 1; S.shake = Math.max(S.shake, 0.14); S.bloom = Math.min(2.4, S.bloom + 0.75); showAmmo(); SND.shot();
     // the kick: the gun back and up on its springs, a little to one side; the view snaps up and climbs a little, and comes back
-    const adsK = 1 - 0.45 * S.ads; KZ.hit(0.95 * adsK); KP.hit(4.2 * adsK); KY.hit(rnd(-0.7, 0.7)); KR.hit(rnd(-1.6, 1.6) * adsK);
-    CP.hit(1.05 * rnd(0.9, 1.1)); CR.hit(rnd(-0.35, 0.35)); S.recP += 2.3 * DEG * 0.3 * rnd(0.85, 1.15); S.recY += rnd(-0.62, 0.62) * DEG * 0.4; S.fovKick = Math.min(3, S.fovKick + 1.2);
+    const adsK = 1 - 0.45 * S.ads; KZ.hit(0.85 * adsK); KP.hit(3.6 * adsK); KY.hit(rnd(-0.6, 0.6)); KR.hit(rnd(-1.3, 1.3) * adsK);
+    CP.hit(0.9 * rnd(0.9, 1.1)); CR.hit(rnd(-0.3, 0.3)); S.recP += 2.0 * DEG * 0.3 * rnd(0.85, 1.15); S.recY += rnd(-0.55, 0.55) * DEG * 0.4; S.fovKick = Math.min(2.4, S.fovKick + 0.9);
     VM.flash.visible = true; VM.flash.material.rotation = Math.random() * TAU; VM.flash.scale.setScalar(0.06 + Math.random() * 0.03); S.flashT = 0.04; S.flashF = 2;
     U.uMuz.value.set(camera.position.x, camera.position.y, camera.position.z, 9);
     ejectShell();
@@ -597,7 +600,7 @@ export function initCombat(T) {
     else if (best < 159) { sparks(p, 7, 3, null); SND.ricochet(p); }
     if (S.mag === 0) S.slideLock = true;
   }
-  function startReload() { if (!S.has || S.reload >= 0 || S.mag === MAG || S.dead >= 0) return; S.reload = 0; S.reloadEmpty = S.mag === 0; showAmmo(); }
+  function startReload() { S.queued = false; if (!S.has || S.reload >= 0 || S.mag === MAG || S.dead >= 0) return; S.reload = 0; S.reloadEmpty = S.mag === 0; showAmmo(); }
   function ejectShell() {
     if (!VM.ready) return;
     const m = new THREE.Mesh(shellGeo, shellMat); VM.cam.add(m);
@@ -632,6 +635,7 @@ export function initCombat(T) {
     if (e.code === 'KeyR') startReload();
     if (e.code === 'KeyE') { const w = what(); if (w === 'gun') take(); else if (w === 'lift') callLift(P.k); }
   });
+  function give() { S.has = true; GROUND.g.visible = false; S.draw = 0; S.mag = MAG; XH.style.display = 'block'; AMMO.style.display = 'block'; showAmmo(); pages(); }
   function take() { S.has = true; GROUND.g.visible = false; S.draw = 0; S.mag = MAG; SND.pickup(); XH.style.display = 'block'; AMMO.style.display = 'block'; showAmmo(); pages(); }
   // what E would do now
   function what() {
@@ -657,8 +661,8 @@ export function initCombat(T) {
   // about 16.5/.53; recoil 2.3 degrees up, .62 to the side, recovering at 8 a second; aim in .13 s, 1.16 times closer)
   const ARMY = new Spring(31, 0.66), ARMP = new Spring(33.5, 0.66), TIPY = new Spring(48, 0.55), TIPP = new Spring(50, 0.55), INX = new Spring(22, 0.56), INZ = new Spring(20.7, 0.56);
   const SPX = new Spring(16.5, 0.53), SPY = new Spring(17.6, 0.53), SPZ = new Spring(16.5, 0.53), SRX = new Spring(16, 0.5), SRY = new Spring(16, 0.5), SRZ = new Spring(14.8, 0.5);
-  const KZ = new Spring(30, 0.55), KP = new Spring(26, 0.5), KY = new Spring(24, 0.6), KR = new Spring(24, 0.6);   // the gun's kick
-  const CP = new Spring(18, 0.45), CR = new Spring(16, 0.5);                                                     // the view's kick
+  const KZ = new Spring(34, 0.68), KP = new Spring(30, 0.64), KY = new Spring(27, 0.7), KR = new Spring(27, 0.7);   // the gun's kick (quicker back, less wobble)
+  const CP = new Spring(21, 0.6), CR = new Spring(18, 0.62);                                                     // the view's kick
   const ADS_POSE = { x: 0, y: -0.0217, z: -0.125, rx: 0, ry: 0 }, SHOULDER = new V3(0.02, -0.2, 0.12), ZOOM = 1.35, ADS_T = 0.13;   // (the gun drawn right up to the eye and the view pushed in, so the hands sit low and the wrists are out of the picture)
   const FOV0 = camera.fov;
   // how wide the shots go (degrees): from the hip, wider moving and just after firing; down the sights, tight
@@ -668,6 +672,8 @@ export function initCombat(T) {
   for (let i = 0; i < PH_AT.length; i++) makePhage(i);
   function tick(dt, t) {
     const live = !INTRO.on;
+    // out of the pod: the pistol is already in your hand (nothing to pick up)
+    if (live && !S.has) give();
     // being dead: dark, then awake by the pod again
     if (S.dead >= 0) { S.dead += dt; T.grade.uniforms.uDead.value = ease(S.dead / 1.1); if (S.dead > 2.6) respawn(); }
     else T.grade.uniforms.uDead.value = Math.max(0, T.grade.uniforms.uDead.value - dt * 0.8);
@@ -694,8 +700,8 @@ export function initCombat(T) {
     if (live && !CINE.on) {
       S.ads += ((S.adsHeld && S.has && S.reload < 0 && S.dead < 0 && S.draw < 0 && (VM.run || 0) < 0.3 ? 1 : 0) - S.ads) * Math.min(1, dt / (ADS_T * 0.45));
       if (S.ads < 0.002) S.ads = 0;
-      S.recP *= Math.exp(-8 * dt); S.recY *= Math.exp(-8 * dt); CP.step(dt); CR.step(dt); S.fovKick = Math.max(0, S.fovKick - dt * 3.2 * Math.max(1, S.fovKick));
-      S.bloom = Math.max(0, S.bloom - dt * 3.2);
+      S.recP *= Math.exp(-10 * dt); S.recY *= Math.exp(-10 * dt); CP.step(dt); CR.step(dt); S.fovKick = Math.max(0, S.fovKick - dt * 3.2 * Math.max(1, S.fovKick));
+      S.bloom = Math.max(0, S.bloom - dt * 4);
       const right = new V3(Math.cos(P.yaw), 0, -Math.sin(P.yaw)), vr = P.vel.dot(right);
       S.roll += (-clamp(vr / 4.6, -1, 1) * 0.024 * (S.has ? 1 : 0.5) - S.roll) * Math.min(1, dt * 10);
       const hs = Math.hypot(P.vel.x, P.vel.z); S.breath += dt * (1 + Math.min(1, hs / 2) * 0.6);
@@ -719,6 +725,7 @@ export function initCombat(T) {
       const a = Math.atan2(f.x * d.z - f.z * d.x, f.dot(d)); DMGS.style.transform = `rotate(${a}rad)`; DMGS.style.opacity = String(dmgT); } else DMGS.style.opacity = '0';
     // the pistol in your hands
     S.cool = Math.max(0, S.cool - dt);
+    if (S.queued && S.cool <= 0) { S.queued = false; if (live && !CINE.on && !paused()) fire(); }
     if (S.flashT > 0 || S.flashF > 0) { S.flashT -= dt; S.flashF--; if (S.flashT <= 0 && S.flashF <= 0) VM.flash.visible = false; }
     vmTick(dt, t);
   }
@@ -765,16 +772,16 @@ export function initCombat(T) {
     VMrun += (run - VMrun) * Math.min(1, dt * (run ? 8 : 15)); VM.run = VMrun;
     /* the pose: hip or down the sights, walking, running, breathing */
     const bob = P.bob * Math.PI * 2 / 1.44, bk = clamp(hs / 2, 0, 1) * (1 - 0.75 * ads), calm = 1 - Math.min(1, hs / 2);
-    S.slide = Math.max(0, S.slide - dt * 16);
+    S.slide = Math.max(0, S.slide - dt * 22);
     const B = { x: lerp(BASE.x, ADS_POSE.x, ads), y: lerp(BASE.y, ADS_POSE.y, ads), z: lerp(BASE.z, ADS_POSE.z, ads), rx: lerp(BASE.rx, ADS_POSE.rx, ads), ry: lerp(BASE.ry, ADS_POSE.ry, ads) };
     let x = B.x + Math.sin(bob * 0.5) * 0.007 * bk + INX.x * sw + SPX.x, y = B.y - Math.abs(Math.cos(bob * 0.5)) * 0.007 * bk - VMrun * 0.05 + SPY.x + Math.sin(S.breath * 1.55) * 0.0012 * calm * hip, z = B.z + INZ.x * sw + SPZ.x + KZ.x * 0.038;
     let rx = B.rx - VMrun * 0.55 + SRX.x * 0.04 + KP.x * 0.04, ry = B.ry + VMrun * 0.3 + SRY.x * 0.04 + KY.x * 0.03, rz = VMrun * 0.25 + SRZ.x * 0.04 + KR.x * 0.03 + Math.sin(bob * 0.5) * 0.01 * bk;
     // drawing it: up from below
-    if (S.draw >= 0) { S.draw += dt / 0.55; const k = ease(S.draw); y -= (1 - k) * 0.22; rx -= (1 - k) * 0.9; rz += (1 - k) * 0.3; if (S.draw >= 1) { S.draw = -1; SRX.hit(-0.6); SPY.hit(0.08); } }
+    if (S.draw >= 0) { S.draw += dt / DRAW_T; const k = ease(S.draw); y -= (1 - k) * 0.22; rx -= (1 - k) * 0.9; rz += (1 - k) * 0.3; if (S.draw >= 1) { S.draw = -1; SRX.hit(-0.6); SPY.hit(0.08); } }
     // reloading: tilt it, the magazine drops out, the left hand goes for another and puts it in, (if it was empty) the slide goes home
     const LH = VM.H.gL, mag = VM.P.mag; LH.position.set(0, 0, 0); mag.position.set(0, 0, 0); mag.visible = true;
     if (S.reload >= 0) {
-      S.reload += dt; const r = S.reload, D = S.reloadEmpty ? 1.75 : 1.45;
+      S.reload += dt * RELOAD_SPD; const r = S.reload, D = S.reloadEmpty ? 1.75 : 1.45;
       const tilt = ease(r / 0.25) * (1 - ease((r - D + 0.3) / 0.3)); rz += tilt * 0.45; rx += tilt * 0.18; y += tilt * 0.015;
       if (r > 0.2 && !S.r1) { S.r1 = true; SND.magOut(); SPY.hit(0.06); SRZ.hit(0.4); }
       if (r > 0.2 && r < 0.9) { mag.position.y = -ease((r - 0.2) / 0.25) * 0.2; mag.visible = r < 0.5; }

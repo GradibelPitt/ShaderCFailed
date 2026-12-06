@@ -4,6 +4,7 @@
 import { Stage } from './stage.js';
 import { FX } from './fx.js';
 import { buildFuture } from './future.js';
+import { buildAlley, alleyUniforms } from './alley.js';
 import { BEAT, BAR, at, DURATION, HITS, buildScore, renderScore, wavOf } from './music.js';
 import { SHOTS, CAPTIONS, DEFS, EVENTS } from './shots.js';
 
@@ -16,19 +17,22 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), sm = (a, b, x) => { cons
 const master = $('film'); const fx = new FX(master); fx.size(FW, FH);
 const text = document.createElement('canvas'); text.width = FW; text.height = FH; const tc = text.getContext('2d');
 const host = $('stages'); host.style.width = FW + 'px'; host.style.height = FH + 'px';
-const stages = {}; let future = null, rk = null;
+// The levels are the game's own pages, but a copy of them kept for the trailer (trailer_scenes/, taken 2026-12-03): the game itself can be in
+// the middle of being changed without the trailer breaking. To film the game as it is now instead, add ?live=1 to the address.
+const SCENES = Q.get('live') ? '' : 'trailer_scenes/';
+const stages = {}; let future = null, rk = null, alley = null;
 const film = window.__film = { stages, fx, FW, FH, T: -1, shot: -1, ready: false, playing: false, log: [] };
 
 /* ---------------- loading: every level, one after another ---------------- */
 async function loadAll(onProgress) {
-  future = buildFuture(fx);
+  future = buildFuture(fx); alley = buildAlley(fx); fx.scene('fut', alley, alleyUniforms(0, { e: [0, 1, 1], a: [3, 1, 0], f: 60 }), 0.1);
   let i = 0;
   for (const D of DEFS) {
     onProgress(i++, DEFS.length, D.label);
-    const S = stages[D.id] = new Stage(D.id, D.url, { level: D.level, seed: 1979 + i * 7, hash: D.hash }); S.def = D; S.bgUntil = -1; S.clock = 0;
+    const S = stages[D.id] = new Stage(D.id, D.url, { base: SCENES, level: D.level, seed: 1979 + i * 7, hash: D.hash }); S.def = D; S.bgUntil = -1; S.clock = 0;
     await S.load(host);
     const t0 = performance.now(); let ok = false;
-    while (performance.now() - t0 < 90000) {   // its own start-up: built, lit, and through its loading screen
+    while (performance.now() - t0 < 300000) {   // its own start-up: built, lit, and through its loading screen
       S.step(1 / 60); try { ok = !!D.ready(S.w); } catch (e) { ok = false; }
       if (ok && S.frames > 30 && !(S.w.SCF_LOADING && S.w.SCF_LOADING.active)) break;
       await new Promise((r) => setTimeout(r, S.frames % 4 ? 0 : 8));
@@ -92,6 +96,7 @@ function frame(T, dt, blind) {
     if (!blind) A = fx.fromCanvas(S.name, sh.canvas ? sh.canvas(S) : S.canvas);
   } else if (!blind) {
     if (sh.src === 'ext' || sh.src === 'fly') { if (rk) A = fx.scene('rk', rk[sh.src], { uT: sh.time(u, local) }, sh.scale || 1); }
+    else if (sh.src === 'alley') A = fx.scene('fut', alley, alleyUniforms(sh.time(u, local), sh.view(u, local)), sh.scale || 1);
     else if (future[sh.src]) A = fx.scene('fut', future[sh.src], { uT: sh.time ? sh.time(u, local) : local, uK: sh.k ? sh.k(u, local) : 0 }, sh.scale || 1);
     else if (sh.src === 'title') { const w = stages.hub.w; w.ttlDraw(sh.time(u, local, T)); A = fx.fromCanvas('title', w.document.getElementById('ttl')); }
   }
