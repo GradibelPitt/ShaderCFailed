@@ -1,0 +1,44 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>phyrexgun test</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head><body>
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { makeEnv } from './js/fb_world.js';
+import { createPhyrexGun } from './js/phyrexgun.js';
+addEventListener('contextmenu', (e) => e.preventDefault());
+addEventListener('mousedown', (e) => { if (e.button === 0) G.fireDown(); if (e.button === 2) G.aimDown(); });
+addEventListener('mouseup', (e) => { if (e.button === 0) G.fireUp(); if (e.button === 2) G.aimUp(); });
+addEventListener('keydown', (e) => { if (e.code === 'KeyR') G.reload(); });
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(innerWidth, innerHeight); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.95; document.body.appendChild(r.domElement);
+const world = new THREE.Scene(); world.background = new THREE.Color(0x0b0f16);
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 500); camera.position.set(0, 1.62, 0); world.add(camera);
+const fl = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: 0x202430, roughness: 0.8 })); fl.rotation.x = -Math.PI / 2; world.add(fl);
+world.add(new THREE.HemisphereLight(0x8090b0, 0x201010, 1));
+const tgt = new THREE.Mesh(new THREE.SphereGeometry(3, 24, 16), new THREE.MeshStandardMaterial({ color: 0x802020 })); tgt.position.set(0, 6, -30); world.add(tgt);
+const env = makeEnv(r);
+const VM = { scene: new THREE.Scene(), cam: new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.01, 10) };
+VM.scene.add(VM.cam); VM.scene.environment = env; VM.scene.environmentIntensity = 0.35;
+const VL = { hemi: new THREE.HemisphereLight(0x5a6c90, 0x1a0806, 0.6), key: new THREE.DirectionalLight(0xff4a30, 1.2), sky: new THREE.DirectionalLight(0xa8c0ff, 0.5) };
+for (const k in VL) VM.scene.add(VL[k]); VL.key.position.set(0.3, 0.4, -1); VL.sky.position.set(0, 1, 0.3);
+const G = createPhyrexGun(THREE, { camera, vmScene: VM.scene, worldScene: world });
+VM.cam.add(G.root);
+window.G = G; window.VM = VM; window.camera = camera;
+const composer = new EffectComposer(r); composer.addPass(new RenderPass(world, camera));
+const vp = new RenderPass(VM.scene, VM.cam); vp.clear = false; vp.clearDepth = true; composer.addPass(vp);
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.6, 0.5, 0.9)); composer.addPass(new OutputPass());
+window.orbit = null; // {dist, yaw, pitch}: look at the gun from outside (test only)
+const ocam = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.01, 10);
+let P = { pitch: 0.17, yaw: 0 };
+window.step = (dt, c) => { const s = G.tick(dt, c || {}); for (const x of s) { const t = x.origin.clone().addScaledVector(x.dir, 30); G.tracer(t); } P.pitch += G.recoil.pitch; P.yaw += G.recoil.yaw; camera.rotation.set(P.pitch, P.yaw, 0, 'YXZ'); camera.fov = 2 * Math.atan(Math.tan(35 * Math.PI / 180) / G.zoom) * 180 / Math.PI; camera.updateProjectionMatrix(); VM.cam.fov = G.vmFov; VM.cam.updateProjectionMatrix(); camera.updateMatrixWorld(); return s.length; };
+window.render = () => {
+  if (orbit) { const g = G.root.children[0]; g.updateWorldMatrix(true, true); const c = g.localToWorld(new THREE.Vector3(...(orbit.c||[0,0,-0.2]))); ocam.position.set(c.x + Math.sin(orbit.yaw) * Math.cos(orbit.pitch) * orbit.dist, c.y + Math.sin(orbit.pitch) * orbit.dist, c.z + Math.cos(orbit.yaw) * Math.cos(orbit.pitch) * orbit.dist); ocam.lookAt(c); VM.scene.background = new THREE.Color(0x14161c); r.render(VM.scene, ocam); VM.scene.background = null; return; }
+  composer.render();
+};
+window.ready = () => G.hands.ready;
+let lastT = performance.now(); (function loop(now) { requestAnimationFrame(loop); if (window.__manual) return; const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now; step(dt); render(); })(lastT);
+</script></body></html>

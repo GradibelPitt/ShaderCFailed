@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-level="bossplane-test">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>血色位面 · 测试 (Blood Plane test)</title>
+<!-- A page only for trying the blood-moon plane (js/bossplane_moon.js) on its own, without the boss: first person, WASD / mouse,
+     Shift to run, T to stop time (dt = 0, as the boss page's time-stop does). Not linked from the game. -->
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  #c{position:fixed;inset:0;width:100%;height:100%;outline:none;cursor:pointer;background:#000}
+  #hud{position:fixed;left:12px;top:10px;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#f88;pointer-events:none;white-space:pre}
+  #err{position:fixed;left:12px;bottom:12px;max-width:80vw;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#f99;white-space:pre-wrap;display:none;z-index:5}
+</style>
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<canvas id="c" tabindex="0"></canvas>
+<div id="hud">血色位面 测试 · WASD 移动 · 鼠标看 · Shift 跑 · T 时停</div>
+<div id="err"></div>
+<script>
+  window.__showErr = function (m) { var e = document.getElementById('err'); e.style.display = 'block'; e.textContent += String(m) + '\n'; };
+  window.addEventListener('error', function (e) { window.__showErr(e.message || 'error'); }, true);
+  window.addEventListener('unhandledrejection', function (e) { window.__showErr(e.reason && e.reason.message || e.reason); });
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { buildPlane } from './js/bossplane_moon.js';
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5)); renderer.setSize(innerWidth, innerHeight, false);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.08, 1000); camera.rotation.order = 'YXZ';
+scene.add(new THREE.HemisphereLight(0xffffff, 0x222222, 0.3));   // the boss page's weak light
+let t = 0;
+const plane = buildPlane({ THREE, scene, camera, renderer, time: () => t });
+scene.add(plane.root); scene.background = plane.background; scene.fog = plane.fog; plane.enter();
+// a stand-in for the boss: a standard-material column at the far side of the arena, to see the plane's lights on it
+const dummy = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.6, 6, 24), new THREE.MeshStandardMaterial({ color: 0x888888, metalness: 0.6, roughness: 0.35 }));
+dummy.position.set(0, 3, -14); scene.add(dummy);
+const P = { x: plane.spawn.x, z: plane.spawn.z, yaw: plane.spawn.yaw, pitch: 0.1 };
+const q = new URLSearchParams(location.search); if (q.has('pitch')) P.pitch = +q.get('pitch'); if (q.has('yaw')) P.yaw = +q.get('yaw');
+const keys = {}; let stop = false;
+addEventListener('keydown', (e) => { keys[e.code] = true; if (e.code === 'KeyT') stop = !stop; });
+addEventListener('keyup', (e) => { keys[e.code] = false; });
+canvas.addEventListener('mousedown', () => canvas.requestPointerLock && canvas.requestPointerLock());
+addEventListener('mousemove', (e) => { if (document.pointerLockElement !== canvas) return; P.yaw -= e.movementX * 0.0022; P.pitch = Math.max(-1.5, Math.min(1.5, P.pitch - e.movementY * 0.0022)); });
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+let last = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const sp = keys.ShiftLeft ? 6 : 1.8, f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+  let nx = P.x + (-Math.sin(P.yaw) * f + Math.cos(P.yaw) * s) * sp * dt, nz = P.z + (-Math.cos(P.yaw) * f - Math.sin(P.yaw) * s) * sp * dt;
+  if (plane.canStand(nx, nz)) { P.x = nx; P.z = nz; }
+  camera.position.set(P.x, plane.floorY + 1.62, P.z); camera.rotation.set(P.pitch, P.yaw, 0); camera.updateMatrixWorld();
+  const pdt = stop ? 0 : dt; t += pdt;
+  plane.tick(pdt, t);
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(frame);
+window.__plane = { plane, P, camera, setView(yaw, pitch) { P.yaw = yaw; P.pitch = pitch; } };
+</script>
+</body>
+</html>

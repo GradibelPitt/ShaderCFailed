@@ -4,7 +4,9 @@
 // Top left of the book: back to the main menu (index.html; click twice). Top middle: Level select, straight to the level-select hall (hub.html),
 // always shown but locked until this save has been there once (SCF_SAVE hubSeen). Top right: settings (mouse sensitivity, volume), kept for all saves,
 // and under them Admin settings, which act on the save being played only: Unlock all levels (SCF_SAVE allLevels), and Unlock all items:
-// every thing there is to carry put in your hands (SCF_SAVE allItems; adminItems: the ones it gave, taken back again when it is turned off).
+// every thing there is to carry put in your hands (SCF_SAVE allItems; adminItems: the ones it gave, taken back again when it is turned off),
+// Unlimited health (infHP), Noclip / Free fly (noclip), and Jump to: Black Tower (blacktower.html#nointro, no opening) and Final boss.
+// Admin settings open in a panel of their own, bigger than the book (#gmAdmin; root class 'adm' while it is up).
 // While the book is open the game gets no keys and no clicks, and the pointer is let go so the buttons can be clicked.
 // Also here: the settings themselves (window.SCF_SETTINGS), and the volume, applied to every sound the page makes by putting a gain
 // between each audio context and its speakers (so every scene's own sound code works unchanged). Load this right after js/save.js.
@@ -69,7 +71,26 @@
 #gmenu .adm:hover{border-color:#e0692a;color:#e0692a}
 #gmenu .tog{display:flex;align-items:center;gap:12px;margin:16px 0 2px;cursor:pointer}
 #gmenu .tog input{width:22px;height:22px;accent-color:#e0692a;cursor:pointer;flex:none}
-#gmenu .note{margin:2px 0 0 34px;font-size:16px;color:#7a8a8f}`;
+#gmenu .note{margin:2px 0 0 34px;font-size:16px;color:#7a8a8f}
+#gmenu.adm .book,#gmenu.adm #gmProg{display:none!important}#gmenu:not(.adm) #gmAdmin{display:none}
+#gmAdmin{position:relative;width:min(1040px,94vw);max-height:92vh;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#e0b84a transparent;box-sizing:border-box;padding:22px 30px 18px;border-radius:12px;
+  background:#fff8dc;color:#35424a;font:20px/1.3 'Gochi Hand','Comic Sans MS','Segoe Print',cursive;box-shadow:0 18px 60px rgba(0,0,0,.6),inset 0 0 0 6px #ffd84a}
+#gmAdmin .ahead{display:flex;align-items:center;gap:16px;margin:0 0 6px}
+#gmAdmin .ahead h1{flex:1;margin:0;text-align:center}
+#gmAdmin .ahead button,#gmAdmin .ahead .sp{min-width:170px}
+#gmAdmin .ahead button{font:inherit;font-size:18px;padding:4px 12px 5px;border:0;border-radius:9px;cursor:pointer;background:#ffe9a8;color:#5a4318;box-shadow:0 3px 0 #d8b24a;text-align:left}
+#gmAdmin .ahead button:hover{background:#ffdf86}
+#gmAdmin .sub{margin:0 0 10px;text-align:center;font-size:16px;color:#7a8a8f}
+#gmAdmin h2{margin:16px 0 8px;font-size:22px;font-weight:400;color:#b8572a;border-bottom:2px dashed #e6d6a6;padding-bottom:2px}
+#gmAdmin .agrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}
+#gmAdmin .card{display:block;margin:0;padding:12px 14px;border-radius:10px;background:#fffdf0;box-shadow:0 2px 0 #e6d6a6,inset 0 0 0 2px #f0e3b8;cursor:pointer;text-align:left;font:inherit;color:inherit;border:0}
+#gmAdmin .card:hover{box-shadow:0 2px 0 #e0692a,inset 0 0 0 2px #e0692a}
+#gmAdmin .card .t{display:flex;align-items:center;gap:10px;font-size:21px}
+#gmAdmin .card input{width:22px;height:22px;accent-color:#e0692a;cursor:pointer;flex:none;margin:0}
+#gmAdmin .card .d{display:block;margin:4px 0 0;font-size:15.5px;line-height:1.3;color:#7a8a8f}
+#gmAdmin .card.go .t::after{content:'\\203A';margin-left:auto;color:#e0692a;font-size:26px;line-height:1}
+#gmAdmin .card.go{background:#fff3df}
+#gmAdmin .close{margin:16px 0 0;text-align:right;font-size:17px;color:#7a8a8f}`;
   let root = null;
   function build() {
     if (root) return;
@@ -79,7 +100,7 @@
       const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Gochi+Hand&display=swap'; document.head.appendChild(l);
     }
     root = document.createElement('div'); root.id = 'gmenu'; root.hidden = true;
-    root.innerHTML = '<div class="book" role="dialog" aria-label="Instruction book"><div class="top"><button id="gmMain">&larr; Main menu</button><button id="gmHub"></button><button id="gmSet">Settings &#9881;</button></div><div id="gmBody"></div></div><aside id="gmProg" hidden></aside>';
+    root.innerHTML = '<div class="book" role="dialog" aria-label="Instruction book"><div class="top"><button id="gmMain">&larr; Main menu</button><button id="gmHub"></button><button id="gmSet">Settings &#9881;</button></div><div id="gmBody"></div></div><div id="gmAdmin" role="dialog" aria-label="Admin settings"></div><aside id="gmProg" hidden></aside>';
     document.body.appendChild(root);
     root.addEventListener('mousedown', (e) => { e.stopPropagation(); if (e.target === root) setOpen(false); });
     root.addEventListener('click', (e) => e.stopPropagation());
@@ -121,25 +142,35 @@
   }
   function render() {
     const body = root.querySelector('#gmBody'); root.querySelector('#gmSet').innerHTML = view === 'admin' ? '&larr; Back to settings' : view === 'settings' ? '&larr; Back to the book' : 'Settings &#9881;';
-    if (view === 'admin') {   // acts on the save being played, not on every save
-      const on = !!(window.SCF_SAVE && SCF_SAVE.get('allLevels')), onI = !!(window.SCF_SAVE && SCF_SAVE.get('allItems')), onH = !!(window.SCF_SAVE && SCF_SAVE.get('infHP'));
-      body.innerHTML = '<h1>Admin settings</h1><div class="set">'
-        + '<label class="tog"><input type="checkbox" id="gmAll"' + (on ? ' checked' : '') + '> Unlock all levels</label>'
-        + '<p class="note">Only this save. The level-select hall shows every place, and Level select opens.</p>'
-        + '<label class="tog"><input type="checkbox" id="gmItems"' + (onI ? ' checked' : '') + '> Unlock all items</label>'
-        + '<p class="note">Only this save. The size gun, the power strip, the air pump and the inflatable rocket, all in your hands (scroll to switch). Turned off, it takes back only what it gave.</p>'
-        + '<label class="tog"><input type="checkbox" id="gmHP"' + (onH ? ' checked' : '') + '> Unlimited health</label>'
-        + '<p class="note">Only this save. Nothing hurts you in a fight and you cannot die.</p>'
-        + '<button class="adm" id="gmFB">Start final boss &rsaquo;</button>'
-        + '<p class="note" style="margin-left:0">Straight to the final boss fight.</p></div>'
-        + '<p class="close">This save only &middot; <kbd class="gk">G</kbd> close</p>';
-      body.querySelector('#gmAll').onchange = (e) => {
-        if (window.SCF_SAVE) { SCF_SAVE.set('allLevels', !!e.target.checked); if (e.target.checked) SCF_SAVE.set('adminUsed', true); }   // (adminUsed stays: some achievements do not count after it)
+    root.classList.toggle('adm', view === 'admin');
+    if (view === 'admin') {   // its own, bigger panel (the book has no room for all of it); acts on the save being played, not on every save
+      const SV = window.SCF_SAVE, g = (k) => !!(SV && SV.get(k)), P = root.querySelector('#gmAdmin');
+      const tog = (id, on, t, d) => '<label class="card"><span class="t"><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '> ' + t + '</span><span class="d">' + d + '</span></label>';
+      const go = (id, t, d) => '<button class="card go" id="' + id + '"><span class="t">' + t + '</span><span class="d">' + d + '</span></button>';
+      P.innerHTML = '<div class="ahead"><button id="gmABack">&larr; Back to settings</button><h1>Admin settings</h1><span class="sp"></span></div>'
+        + '<p class="sub">Everything here acts on this save only.</p>'
+        + '<h2>Unlocks</h2><div class="agrid">'
+        + tog('gmAll', g('allLevels'), 'Unlock all levels', 'The level-select hall shows every place, and Level select opens.')
+        + tog('gmItems', g('allItems'), 'Unlock all items', 'The size gun, the power strip, the air pump and the inflatable rocket, all in your hands (scroll to switch). Turned off, it takes back only what it gave.')
+        + '</div><h2>Cheats</h2><div class="agrid">'
+        + tog('gmHP', g('infHP'), 'Unlimited health', 'Nothing hurts you in a fight and you cannot die.')
+        + tog('gmFly', g('noclip'), 'Noclip / Free fly', 'Through walls, no gravity. <kbd>W A S D</kbd> fly where you look, <kbd>Space</kbd> up, <kbd>C</kbd> down, <kbd>Shift</kbd> faster.')
+        + '</div><h2>Jump to</h2><div class="agrid">'
+        + go('gmBT', 'Black Tower', 'Straight into the Black Tower, past the opening (you are already out of the pod).')
+        + go('gmFB', 'Final boss', 'Straight to the final boss fight.')
+        + '</div><p class="close"><kbd class="gk">G</kbd> close &middot; <kbd>Esc</kbd> close</p>';
+      const used = () => { if (SV) SV.set('adminUsed', true); };   // (adminUsed stays: some achievements do not count after it)
+      const goTo = (url) => { used(); (window.scfGo ? scfGo(url) : (location.href = url)); };
+      P.querySelector('#gmABack').onclick = () => { view = 'settings'; render(); };
+      P.querySelector('#gmAll').onchange = (e) => {
+        if (SV) { SV.set('allLevels', !!e.target.checked); if (e.target.checked) used(); }
         hubButton(); if (typeof hubRows === 'function') hubRows();   // standing in the hall: the screen changes now
       };
-      body.querySelector('#gmItems').onchange = (e) => allItems(!!e.target.checked);
-      body.querySelector('#gmFB').onclick = () => { if (window.SCF_SAVE) SCF_SAVE.set('adminUsed', true); (window.scfGo ? scfGo('finalboss.html') : (location.href = 'finalboss.html')); };
-      body.querySelector('#gmHP').onchange = (e) => { if (window.SCF_SAVE) { SCF_SAVE.set('infHP', !!e.target.checked); if (e.target.checked) SCF_SAVE.set('adminUsed', true); } };
+      P.querySelector('#gmItems').onchange = (e) => allItems(!!e.target.checked);
+      P.querySelector('#gmHP').onchange = (e) => { if (SV) { SV.set('infHP', !!e.target.checked); if (e.target.checked) used(); } };
+      P.querySelector('#gmFly').onchange = (e) => { if (SV) { SV.set('noclip', !!e.target.checked); if (e.target.checked) used(); } };
+      P.querySelector('#gmBT').onclick = () => goTo('blacktower.html#nointro');   // #nointro: no pod, no lid to push (js/blacktower.js INTRO)
+      P.querySelector('#gmFB').onclick = () => goTo('finalboss.html');
       return;
     }
     if (view === 'settings') {

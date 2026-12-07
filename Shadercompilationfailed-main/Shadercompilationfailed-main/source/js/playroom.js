@@ -1201,6 +1201,7 @@ function updatePlayer(dt) {
     else { fade = Math.max(0, 1 - blink.t); if (blink.t >= 1) { blink = null; fade = 0; } }
     if (blink && blink.phase === 0) return;
   }
+  if (window.SCF_NOCLIP && SCF_NOCLIP() && (player.mode === 'walk' || player.mode === 'ladder')) { player.mode = 'walk'; player.mantle = null; player.swim = false; player.crouch = false; SCF_FLY(player.pos, player.yaw, player.pitch, dt, player.vel, 3.0); player.onGround = false; player.ground = 0; player.h = H_STAND; return; }   // Admin settings: Noclip / Free fly
   if (player.mantle) {
     const m = player.mantle; m.t = Math.min(1, m.t + dt / m.dur); const e = m.t * m.t * (3 - 2 * m.t);
     player.pos.set(m.from.x + (m.to.x - m.from.x) * e * e, m.from.y + (m.to.y - m.from.y) * Math.min(1, e * 1.35), m.from.z + (m.to.z - m.from.z) * e * e);

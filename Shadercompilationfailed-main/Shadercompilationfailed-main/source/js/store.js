@@ -1032,6 +1032,7 @@ function stepPlayer(dt) {
 }
 function updatePlayer(dt) {
   { const kt = small ? 0.42 : 1; if (scaleK !== kt) setScale(Math.abs(kt - scaleK) < dt * 1.6 ? kt : scaleK + Math.sign(kt - scaleK) * dt * 1.6); }
+  if (window.SCF_NOCLIP && SCF_NOCLIP()) { if (player.mode === 'ladder') { player.mode = 'walk'; player.lad = null; } SCF_FLY(player.pos, player.yaw, player.pitch, dt, player.vel, 3.0); player.onGround = false; player.ground = 0; player.h = H_STAND; return; }   // Admin settings: Noclip / Free fly
   tryMountLadder();
   if (player.mode === 'ladder') updateLadder(dt);
   else for (let i = 0; i < 4; i++) { stepPlayer(dt / 4); ductStep(); if (player.mode !== 'walk') break; }

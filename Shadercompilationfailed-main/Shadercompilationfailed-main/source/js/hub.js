@@ -37,6 +37,7 @@ const FS_HUB=`#version 300 es
 precision highp float;
 in vec3 vDir;out vec4 o;
 uniform vec3 uEye;uniform float uTime;uniform sampler2D uScr;
+uniform float uGBox;uniform float uGMag;uniform float uGSky; // story glitch (js/glitch.js): the field turns to bare grey model out to uGBox metres
 const vec3 SUN=vec3(-0.699,0.619,-0.359);          // over your right shoulder as you arrive: the grass ahead is all in the light, the screen's shadow lies off to one side
 const vec3 BOX=vec3(${SW}.0,${SH/2},${ST});
 const float GH=0.17;                                 // how tall the grass stands
@@ -121,7 +122,12 @@ void main(){
   vec3 col=sky(rd);
   // ground, with the horizon drawn as a clean line
   float e=fwidth(rd.y)+1e-6,gk=clamp(0.5-rd.y/e,0.0,1.0),tg=1e9;
-  if(gk>0.0){tg=min(-ro.y/min(rd.y,-2e-5),6e4);col=mix(col,field(ro,rd,tg,seen),gk);}
+  if(uGSky>0.0)col=mix(col,vec3(0.50,0.51,0.53)*(0.80+0.30*clamp(rd.y,0.0,1.0)),uGSky); // the sky with no texture on it
+  if(gk>0.0){tg=min(-ro.y/min(rd.y,-2e-5),6e4);vec3 fc=field(ro,rd,tg,seen);
+    if(tg<uGBox*(0.7+0.6*h1(floor((ro.xz+rd.xz*tg)*0.25)))){vec2 gp=ro.xz+rd.xz*tg,gq=abs(fract(gp)-0.5),gw=fwidth(gp)*1.2;
+      float ln=max(smoothstep(0.5-0.02-gw.x,0.5-0.02,gq.x),smoothstep(0.5-0.02-gw.y,0.5-0.02,gq.y));
+      fc=mix(vec3(0.52)*(1.0-0.30*ln),vec3(0.62,0.63,0.65),1.0-exp(-tg*0.012));}
+    col=mix(col,fc,gk);}
   if(rd.y>=0.0)tg=1e9;
   // the screen. What is on it is looked up out here, where every pixel does it, so the picture is filtered cleanly.
   float tp=(BOX.z-ro.z)/rd.z;vec3 fp=ro+rd*tp;
@@ -133,7 +139,9 @@ void main(){
     else sc=vec3(0.85,0.87,0.91)*(0.60+0.52*max(dot(n,SUN),0.0));
     // grass stands up against its foot
     float s=abs(n.z)>0.5?q.x:q.z,fr=0.035+0.10*h1(vec2(floor(s*70.0),3.0))+0.05*h1(vec2(floor(s*23.0),9.0));
-    if(q.y<fr){sc=mix(G1,G2,0.25+0.5*h1(vec2(floor(s*70.0),5.0)))*(0.45+0.55*q.y/fr)*(n.z>0.5?0.62:1.0);em=0.0;}
+    bool gbx=tb<uGBox;
+    if(gbx){if(n.z>0.5&&uGMag>0.0){vec2 mq=floor(vec2(q.x,q.y)*1.5);sc=mod(mq.x+mq.y,2.0)<0.5?vec3(1.0,0.0,1.0):vec3(0.0);em=0.0;}else if(n.z<=0.5)sc=vec3(0.56)*(0.60+0.52*max(dot(n,SUN),0.0));}
+    else if(q.y<fr){sc=mix(G1,G2,0.25+0.5*h1(vec2(floor(s*70.0),5.0)))*(0.45+0.55*q.y/fr)*(n.z>0.5?0.62:1.0);em=0.0;}
     float k=seen*(1.0-smoothstep(120.0,180.0,tb));
     col=mix(col,sc,k);alpha=mix(1.0,0.75,em*k);              // alpha 0.75 is what the engine lets glow
   }
@@ -336,6 +344,11 @@ function updateHub(dt){
   if(Snd.ctx&&!HB.wind&&!HB.gone&&HB.title<0){Snd.mute=true;const t=Snd.ctx.currentTime;Snd.droneOff();if(Snd.pad)Snd.pad.gain.setTargetAtTime(0,t,0.05);Snd.master.gain.setTargetAtTime(0.9,t,0.4);windOn();}
   if(HB.menu){P.yaw-=dt*0.022;P.pitch=0.05;return;} // the main menu: no walking, the view turns slowly over the grass (js/menu.js)
   const busy=HB.pick>=0; // a line has been chosen: you stand where you are until it takes you
+  {const I=!busy&&window.SCF_FLYIN&&SCF_FLYIN(4.6);if(I){ // Admin settings: Noclip / Free fly: through the screen and the computer, never under the grass
+    const fx=Math.sin(P.yaw),fz=Math.cos(P.yaw),cp=Math.cos(P.pitch),sp=Math.sin(P.pitch);let x=fx*cp*I.f-fz*I.s,z=fz*cp*I.f+fx*I.s,y=sp*I.f+I.u;
+    const l=Math.hypot(x,y,z);if(l>1){x/=l;y/=l;z/=l;}const d=I.sp*Math.min(dt,0.1);
+    HB.x=wd(HB.x+x*d,HP);HB.z=wd(HB.z+z*d,HP);HB.y=Math.max(0,HB.y+y*d);HB.vy=HB.y>0?1e-6:0;P.vx=P.vz=P.av=P.cr=0;G.jb=0;
+    const aim=locked?null:HB.mouse,row=hubRow(aim);if(row!==HB.hover){HB.hover=row;HB.dirty=true;}return;}}
   const crouch=!busy&&(keys.has('KeyC')||G.tCrouch);P.cr+=((crouch?1:0)-P.cr)*(1-Math.exp(-dt*14));
   let turn=busy?0:(keys.has('ArrowRight')||(!locked&&keys.has('KeyD'))?1:0)-(keys.has('ArrowLeft')||(!locked&&keys.has('KeyA'))?1:0);if(!busy&&joy.id>=0)turn+=joy.x*0.9;
   P.av+=(turn*2.4-P.av)*(1-Math.exp(-dt*24));P.yaw-=P.av*dt;
@@ -409,6 +422,7 @@ function sceneHub(C,VP,fovy,asp,time){
   gl.bindFramebuffer(gl.FRAMEBUFFER,FB.s2.fb);gl.viewport(0,0,FB.lw,FB.lh);gl.disable(gl.DEPTH_TEST);gl.useProgram(m.p);
   gl.uniform3f(m.u.uR,Rt[0]*tf*asp,Rt[1]*tf*asp,Rt[2]*tf*asp);gl.uniform3f(m.u.uU,C.U[0]*tf,C.U[1]*tf,C.U[2]*tf);gl.uniform3fv(m.u.uF,C.F);
   gl.uniform3fv(m.u.uEye,C.eye);gl.uniform1f(m.u.uTime,time%4096);bindTex(0,HB.tex,m.u.uScr);
+  {const gb=window.SCF_GB;if(m.u.uGBox){gl.uniform1f(m.u.uGBox,gb?gb.r:0);gl.uniform1f(m.u.uGMag,gb?gb.mag:0);gl.uniform1f(m.u.uGSky,gb?gb.sky:0);}} // js/glitch.js
   gl.bindVertexArray(vaoSky);gl.drawArrays(gl.TRIANGLES,0,3);gl.bindVertexArray(vao);
 }
 /* ---------- choosing ---------- */

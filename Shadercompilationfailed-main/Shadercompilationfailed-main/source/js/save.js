@@ -16,6 +16,7 @@
 //   allItems   true when Admin settings has put every thing there is to carry in your hands; adminItems: the ids it gave (taken back when it is turned off)
 //   ach        the achievements earned in this save (ids; js/achieve.js)
 //   infHP      true while Admin settings' Unlimited health is on: no damage, no dying (ask window.SCF_INFHP())
+//   noclip     true while Admin settings' Noclip / Free fly is on: through walls, no gravity (ask window.SCF_NOCLIP(); scenes move with SCF_FLY)
 //   adminUsed  true once Admin settings has unlocked all levels in this save, even if it was turned off again
 //   gun        true once the size gun (伸缩枪) at the end of the flooded passages behind the pool has been found (js/sizegun.js: Z smaller, X bigger)
 'use strict';
@@ -85,4 +86,28 @@
   };
   // Admin settings > Unlimited health (无限血量): true while this save takes no damage. Every combat scene asks this in its damage().
   window.SCF_INFHP = () => !!(window.SCF_SAVE && window.SCF_SAVE.get('infHP'));
+  // Admin settings > Noclip / Free fly (穿模自由飞行): true while this save flies through everything. Every scene's walking code asks it first,
+  // through SCF_FLY (three.js scenes: camera rotation order YXZ, yaw 0 looks down -Z) or SCF_FLYIN (the raymarched scenes, own axes).
+  // Keys, read here so every page reads them the same way: WASD where you look, Space up, C down, Shift three times as fast.
+  window.SCF_NOCLIP = () => !!(window.SCF_SAVE && window.SCF_SAVE.get('noclip'));
+  const FK = new Set();
+  const typing = (e) => { const t = e.target; return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable); };
+  addEventListener('keydown', (e) => { if (!typing(e)) FK.add(e.code); }, true);
+  addEventListener('keyup', (e) => { FK.delete(e.code); }, true);
+  addEventListener('blur', () => { FK.clear(); });
+  // null when noclip is off; else f (forward), s (right), u (up), each -1..1, and the speed for base (the scene's own run speed)
+  window.SCF_FLYIN = (base) => {
+    if (!window.SCF_NOCLIP()) return null;
+    const k = (c) => (FK.has(c) ? 1 : 0), fast = FK.has('ShiftLeft') || FK.has('ShiftRight');
+    return { f: k('KeyW') - k('KeyS'), s: k('KeyD') - k('KeyA'), u: k('Space') - k('KeyC'), sp: (base || 4.6) * (fast ? 3 : 1) };
+  };
+  // moves pos (x, y, z: feet) along the view for one frame and stops vel; false (nothing done) when noclip is off
+  window.SCF_FLY = (pos, yaw, pitch, dt, vel, base) => {
+    const I = window.SCF_FLYIN(base); if (!I) return false;
+    const sy = Math.sin(yaw), cy = Math.cos(yaw), sp = Math.sin(pitch), cp = Math.cos(pitch);
+    let x = -sy * cp * I.f + cy * I.s, y = sp * I.f + I.u, z = -cy * cp * I.f - sy * I.s; const l = Math.hypot(x, y, z); if (l > 1) { x /= l; y /= l; z /= l; }
+    const d = I.sp * Math.min(dt, 0.1); pos.x += x * d; pos.y += y * d; pos.z += z * d;
+    if (vel) { vel.x = 0; vel.y = 0; vel.z = 0; }
+    return true;
+  };
 })();

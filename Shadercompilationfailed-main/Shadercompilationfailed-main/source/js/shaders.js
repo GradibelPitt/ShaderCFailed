@@ -255,6 +255,7 @@ vec3 matDoor(vec2 uv,vec2 fw){
 // where walls meet floor and ceiling (uAO: one texel per cell, a wall on each side in r g b a), shafts of starlight falling through the
 // openings in the roof (uSun: where the roof is open, 8 texels a cell) with dust lit up in them, and a true mirror image in the floor (uRefl).
 uniform highp sampler2D uAO;uniform sampler2D uSun;uniform sampler2D uRefl;uniform float uReflOn;uniform vec2 uClip;uniform vec3 uSunCol;uniform float uCheap;
+uniform float uGBox;uniform float uGMag;uniform float uGSeed; // story glitch (js/glitch.js): grey-box out to this many metres, the share of it in missing-texture magenta
 const vec3 SUNL=vec3(0.0995,0.9926,0.0697);
 float veins(vec2 p,float sc,float sharp){
   vec2 q=p*sc;vec2 wv=vec2(fbm2(q*0.55+3.1),fbm2(q*0.55+7.7));
@@ -438,6 +439,13 @@ void main(){
       float v=veins(vUV,2.2,14.0),cl=fbm2(vUV*3.0);col=mix(vec3(0.05,0.10,0.07)*(0.8+0.5*cl),vec3(0.55,0.62,0.55),v*0.5);rough=0.18;}
     else if(vMat==7||vMat==21){col=vec3(0.83,0.62,0.33);metal=1.0;rough=0.28+0.1*fbm2(vPos.xz*20.0+vPos.y*9.0);} // brass
   }
+  // "shader compilation failed": near you the surfaces lose their materials and show the bare grey model under them, as the stairwell does
+  bool gb=false;
+  if(uGBox>0.0&&(vMat<8||vMat>13)&&vMat!=4&&vMat!=10){
+    vec3 gc=floor(vPos*0.5-n*0.05);float gh=h21(gc.xz+gc.y*17.0+uGSeed);
+    if(dist<uGBox*(0.7+0.6*gh)){gb=true;lit=true;glow=false;rough=1.0;metal=0.0;F0=0.02;tilt=vec2(0.0);
+      if(gh<uGMag){vec2 mq=floor(vUV*4.0);col=mod(mq.x+mq.y,2.0)<0.5?vec3(1.0,0.0,1.0):vec3(0.0);lit=false;}
+      else{vec2 gq=abs(fract(vUV)-0.5);col=vec3(0.56)*(1.0-0.16*step(0.475,max(gq.x,gq.y)));}}}
   bool vd=vMat>=8&&vMat<=13;
   vec2 lp=(vPos.xz+n.xz*0.45)/uMaze;
   bool outside=lp.x<0.0||lp.y<0.0||lp.x>1.0||lp.y>1.0||vPos.y<-0.3||vPos.y>uWH+0.3;
@@ -479,7 +487,7 @@ void main(){
   float w=max(lw,fe*0.9);
   float line=1.0-smoothstep(w-fe*0.5-1e-4,w+fe*0.5+1e-4,e);
   line*=clamp(lw/max(fe*0.9,1e-5),0.25,1.0);
-  if(vMat!=8&&!(real&&!vd))col=mix(col,col*0.12,line*0.85);
+  if(vMat!=8&&(!(real&&!vd)||gb))col=mix(col,col*0.12,line*0.85);
   if(vMat==10||uNoFog>0.5){}else if(vMat==12||vMat==13)col=mix(vec3(0.085),col,exp(-dist*0.0075));
   else if(vd){float dk=exp(-dist*0.05);
     // the ladder below you does not end: it goes on down into the mist for as far as you can see

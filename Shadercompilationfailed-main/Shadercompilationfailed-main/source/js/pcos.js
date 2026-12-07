@@ -129,6 +129,27 @@
       'many years of service.',
     ]), '10/06/1998'),
   ]);
+  // The case notes: his "doctor's" session logs, left on his own disk by the care software (C:\Program Files\Lucid Care\sessions).
+  // The story is only hinted at: the patient has no name here, only a number, and the notes get stranger the further the save has got
+  // (window.SCF_GLITCH.stage(), js/glitch.js); with every level unlocked by Admin settings they are all there.
+  const HEAD = (n, date) => ['LUCID CARE  |  SESSION LOG', 'PATIENT: S-0417              ATTENDING: DR. LIN', 'SESSION: ' + n + '                   ' + date, '-----------------------------------------------', ''];
+  const NOTE = (n, date, lines) => F('session_' + n + '.log', T(HEAD(n, date).concat(lines)), date);
+  const NOTES = [
+    NOTE('01', '02/06/2023', ['Patient oriented to place, not to date.', 'Reports a recurring dream: "a tall black building".', 'Reports waking up "somewhere else" for a moment, then here.', '', 'Assessment: early-onset memory disorder, progressive.', 'Plan: structured memory training. Begin with the', 'checkerboard module. Encourage the diary.']),
+    NOTE('02', '03/14/2023', ['Patient completed the first module. Within expected range.', 'Asked why the sky "loads in late" in the mornings.', 'Reassured. Phrase noted.', '', 'Diary entries consistent with diagnosis.', 'Patient believes the diary. Good.']),
+    NOTE('03', '05/02/2023', ['Episode reported. Patient says the surfaces "lost their', 'colour" for several seconds. "Everything was grey, like', 'it was not finished."', 'Explained: a known symptom. Breathing exercise given.', '', 'Memory suppression dose increased   0.4 -> 0.6']),
+    NOTE('04', '07/19/2023', ['Patient again describes the black tower.', 'New details: rows of pods, red light, "people asleep', 'in them". Says one of the pods was his.', '', 'Patient asked whether I am real.', 'I said yes.', '', 'Note: do not let him ask that again.']),
+    NOTE('05', '09/02/2023', ['Patient found the grey stairwell. Not scheduled.', 'Asset coverage in that sector is below threshold.', 'Patch requested.', '', 'Dose increased   0.6 -> 0.9', 'Stamp integrity  71%']),
+    NOTE('06', '11/30/2023', ['Patient has stopped describing the tower.', 'He draws it instead. Every page.', '', 'Environment recompiled after every session now.', 'Compile errors are rising.', '', '  ERROR: shader compilation failed', '         subject memory mismatch']),
+    NOTE('07', '12/01/2023', ['Diagnosis: no abnormality.', '', '', 'Maintain diagnosis.']),
+  ];
+  const SESS = D('sessions', []);
+  ROOT.kids.find((k) => k.name === 'Program Files').kids.push(D('Lucid Care', [F('readme.txt', T(['Lucid Care Patient Monitor 2.1', '', 'This folder is kept up to date remotely.', 'Do not open. Do not move. Do not delete.']), '01/09/2023'), SESS]));
+  function syncNotes() {
+    let st = 0; try { st = window.SCF_GLITCH ? SCF_GLITCH.stage() : 0; } catch (e) { st = 0; }
+    const all = !!(window.SCF_SAVE && SCF_SAVE.get('allLevels')), n = all ? NOTES.length : Math.max(2, Math.min(NOTES.length, st - 1));
+    SESS.kids = NOTES.slice(0, n); SESS.kids.forEach((k) => { k.parent = SESS; });
+  }
   ROOT.kids.forEach(function link(n) { if (n.type === 'dir') n.kids.forEach((k) => { k.parent = n; link(k); }); });
   ROOT.kids.forEach((k) => { k.parent = ROOT; });
   BIN.kids.forEach((k) => { k.parent = BIN; });
@@ -363,7 +384,7 @@
     }
     // the way out
     function upload() {
-      done = true; const steps = ['', 'root@localhost: access granted.', '', 'Locating memory banks ........ OK', 'Mapping hippocampal index ..... FRAGMENTED', 'Rebuilding index from diary ... OK', '', 'UPLOADING CONSCIOUSNESS'];
+      done = true; const steps = ['', 'root@localhost: access granted.', '', 'Locating memory banks ........ OK', 'Mapping hippocampal index ..... FRAGMENTED', 'Rebuilding index from diary ... OK', 'Verifying diagnosis ........... MISMATCH', '', 'WARNING: shader compilation failed', '         subject memory mismatch', 'Ignoring warning .............. OK', '', 'UPLOADING CONSCIOUSNESS'];
       let i = 0, pct = 0; out.classList.add('up');
       const t1 = setInterval(() => {
         if (i < steps.length) { say(steps[i++]); draw(); return; }
@@ -389,13 +410,13 @@
     draw();
   }
   // ---------------------------------------------------------------- out: into the black tower
-  // The upload done, the screen goes white, then black, and he is somewhere else: blacktower.html, in a pod (its opening is his waking).
+  // The upload done, the screen goes white, then black, and he is somewhere else: hospital.html, in a hospital bed (and from there, the tower).
   function wake() {
     try { const s = window.SCF_SAVE; if (s) s.set('uploaded', true); } catch (e) {}
     const end = el('div', 'end', ''); root.appendChild(end);
     requestAnimationFrame(() => { end.style.opacity = '1'; });
     setTimeout(() => { scr.remove(); end.classList.add('dark'); }, 1800);
-    setTimeout(() => { (window.scfGo ? scfGo('blacktower.html') : (location.href = 'blacktower.html')); }, 2600);
+    setTimeout(() => { (window.scfGo ? scfGo('hospital.html') : (location.href = 'hospital.html')); }, 2600);   // first the hospital (js/hospital.js); its hidden computer leads on to the tower
   }
   // ---------------------------------------------------------------- on and off
   function shutDown() {
@@ -410,7 +431,7 @@
     if (window.PCOS.onClose) window.PCOS.onClose();
   }
   function openOS() {
-    build(); if (openFlag) return; openFlag = true; root.hidden = false;
+    build(); if (openFlag) return; openFlag = true; root.hidden = false; syncNotes();
     try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) {}
     window.dispatchEvent(new Event('blur'));   // every scene lets go of held keys
     desktop(); scr.classList.add('on');

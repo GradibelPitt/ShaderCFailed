@@ -44,6 +44,7 @@ addEventListener('mousemove', (e) => {
   P.yaw -= (e.movementX || 0) * sk; P.pitch = clamp(P.pitch - (e.movementY || 0) * sk, -1.5, 1.5);
 });
 function step(dt) {
+  if (window.SCF_FLY && SCF_FLY(P.pos, P.yaw, P.pitch, dt, null, 9)) { P.vy = 0; P.ground = false; camera.position.set(P.pos.x, P.pos.y + EYE, P.pos.z); camera.rotation.set(P.pitch, P.yaw, 0, 'YXZ'); return; }   // Admin settings: Noclip / Free fly
   const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
   const s = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
   const sp = keys.ShiftLeft || keys.ShiftRight ? 9 : 4.2;

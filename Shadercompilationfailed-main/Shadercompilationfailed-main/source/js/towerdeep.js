@@ -987,6 +987,7 @@ export function initDeep(T) {
   const WALK = 1.55, RUN = 4.6, GRAV = 9.8, JUMP = 3.6;
   function step(dt) {
     if (D.phase === 'levels') { LV.step(dt); return; }   // (past the Shepherd, the levels have their own floors)
+    if (!D.lock) if (window.SCF_FLY && SCF_FLY(P.pos, P.yaw, P.pitch, dt, P.vel, RUN)) { P.ground = false; return; }   // Admin settings: Noclip / Free fly
     if (D.lock) { P.vel.set(0, P.vel.y, 0); }
     else {
       if (keys.ArrowLeft) P.yaw += 1.8 * dt; if (keys.ArrowRight) P.yaw -= 1.8 * dt;

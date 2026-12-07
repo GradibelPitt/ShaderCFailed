@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boss arena preview</title>
+<!-- A preview of the final boss's phase-1 arena (js/bossarena.js) on its own: walk the deck in first person. Not linked from the game. -->
+<!-- Click to look round; WASD to walk, Shift faster, Space/C up/down (noclip). Keys 1-7: fixed views. P: phase 2 on/off. B: the old boss on/off. -->
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  #c{position:fixed;inset:0;width:100%;height:100%;outline:none}
+  #hud{position:fixed;left:12px;top:10px;font:12px/1.5 ui-monospace,Consolas,monospace;color:#cbb;text-shadow:0 0 4px #000;pointer-events:none}
+  #err{position:fixed;left:12px;bottom:12px;max-width:80vw;font:12px/1.4 ui-monospace,Consolas,monospace;color:#f99;white-space:pre-wrap}
+</style>
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<canvas id="c" tabindex="0"></canvas>
+<div id="hud">点击开始 · WASD 移动 · Shift 加速 · 空格/C 升降 · 1-7 固定视角 · P 二阶段 · B 旧Boss</div>
+<div id="err"></div>
+<script>
+  addEventListener('error', function (e) { document.getElementById('err').textContent += (e.message || e.target && e.target.src || 'error') + '\n'; }, true);
+  addEventListener('unhandledrejection', function (e) { document.getElementById('err').textContent += (e.reason && e.reason.message || e.reason) + '\n'; });
+</script>
+<script type="module" src="js/bossarena_preview.js"></script>
+</body>
+</html>

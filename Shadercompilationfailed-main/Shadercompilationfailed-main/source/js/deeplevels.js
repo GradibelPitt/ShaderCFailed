@@ -681,6 +681,7 @@ export function initLevels(K) {
   const WALK = 1.55, RUN = 4.6, GRAV = 9.8, JUMP = 3.6;
   function step(dt) {
     const W = LV.W; if (!W) return;
+    if (!LV.lock) if (window.SCF_FLY && SCF_FLY(P.pos, P.yaw, P.pitch, dt, P.vel, RUN)) { P.ground = false; return; }   // Admin settings: Noclip / Free fly
     if (LV.lock) P.vel.set(0, P.vel.y, 0);
     else {
       if (keys.ArrowLeft) P.yaw += 1.8 * dt; if (keys.ArrowRight) P.yaw -= 1.8 * dt;

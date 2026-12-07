@@ -830,6 +830,7 @@ function drawWorld(w,pass,C,VP,fovy,asp,time,refl){
   {const pl=C.g>0?0:WH;gl.uniform1f(m.u.uReal,realLook()?1:0);gl.uniform1f(m.u.uLin,refl?1:0);gl.uniform2f(m.u.uClip,pl,refl?(C.g>0?1:-1):0);
     gl.uniform1f(m.u.uReflOn,!refl&&pass===0&&rfFB&&rfFB.ok?1:0);
     gl.uniform3fv(m.u.uSunCol,w?[0.55,0.20,0.16]:[1.15,1.20,1.30]);
+    {const gb=window.SCF_GB;if(m.u.uGBox){gl.uniform1f(m.u.uGBox,gb?gb.r:0);gl.uniform1f(m.u.uGMag,gb?gb.mag:0);gl.uniform1f(m.u.uGSeed,gb?gb.seed:0);}} // js/glitch.js
     bindTex(5,aoTex,m.u.uAO);bindTex(6,sunTex[w],m.u.uSun);bindTex(4,rfFB&&rfFB.ok&&!refl?rfFB.tex:lightTex[0],m.u.uRefl);}
   gl.uniformMatrix4fv(m.u.uVP,false,VP);gl.uniform3fv(m.u.uCam,C.eye);gl.uniform1f(m.u.uTime,tm);gl.uniform1f(m.u.uG,C.g);gl.uniform1f(m.u.uSeed,0);
   gl.uniform2f(m.u.uMaze,lvl.W*CELL,lvl.H*CELL);gl.uniform3fv(m.u.uAmb,md.amb);gl.uniform3fv(m.u.uFog,md.fog);gl.uniform3fv(m.u.uFwd,C.F);
@@ -1057,6 +1058,11 @@ function updatePlay(dt){
   if(G.climb){updateClimb(dt);return;}
   if(flip){updateFlip(dt);return;}
   if(xing){updateCross(dt);return;}
+  {const I=window.SCF_FLYIN&&SCF_FLYIN(4.6*(0.4+0.6*P.size));if(I){ // Admin settings: Noclip / Free fly: through the maze's walls, between its floor and its ceiling
+    const fx=Math.sin(P.yaw),fz=Math.cos(P.yaw),cp=Math.cos(P.pitch),sp=Math.sin(P.pitch);let x=fx*cp*I.f-fz*P.g*I.s,z=fz*cp*I.f+fx*P.g*I.s,y=sp*I.f+I.u;
+    const l=Math.hypot(x,y,z);if(l>1){x/=l;y/=l;z/=l;}const d=I.sp*Math.min(dt,0.1);
+    P.x=clamp(P.x+x*d,0.02,lvl.W*CELL-0.02);P.z=clamp(P.z+z*d,0.02,lvl.H*CELL-0.02);P.jy=clamp(P.jy+y*d,0,WH-eyeH()-0.08);
+    P.vx=P.vz=P.vy=P.av=0;P.cr=0;G.jb=0;G.coyote=0.1;G.push=0;return;}}
   if(curCell()<0)toStart(); // should never happen: the scene is closed on every side
   if(G.cool>0)G.cool-=dt;if(G.coolS>0)G.coolS-=dt;
   const crouch=keys.has('KeyC')||G.tCrouch;

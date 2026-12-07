@@ -127,6 +127,11 @@ function vClear(x,z){const m=0.4;
 function updateVoid(dt){
   if(Snd.ctx&&!Snd.mute)Snd.silence();
   const asking=Qs.i>=0; // once the questions have started there is nothing left to do but fall
+  {const I=!asking&&window.SCF_FLYIN&&SCF_FLYIN(4.6);if(I){ // Admin settings: Noclip / Free fly
+    const fx=Math.sin(P.yaw),fz=Math.cos(P.yaw),cp=Math.cos(P.pitch),sp=Math.sin(P.pitch);let x=fx*cp*I.f-fz*I.s,z=fz*cp*I.f+fx*I.s,y=sp*I.f+I.u;
+    const l=Math.hypot(x,y,z);if(l>1){x/=l;y/=l;z/=l;}const d=I.sp*Math.min(dt,0.1);V.x+=x*d;V.z+=z*d;V.y+=y*d;
+    V.x-=VPX*Math.floor(V.x/VPX);V.z-=VPZ*Math.floor(V.z/VPZ);V.y-=VPY*Math.floor(V.y/VPY);
+    P.vx=P.vz=P.av=P.cr=0;V.vy=0;V.on=false;V.air=0;G.plunge=false;G.pt=0;G.jb=0;G.fall=0;G.fovAdd=0;qUpdate();return;}}
   const crouch=!asking&&(keys.has('KeyC')||G.tCrouch);P.cr+=((crouch?1:0)-P.cr)*(1-Math.exp(-dt*14));
   let turn=asking?0:(keys.has('ArrowRight')||(!locked&&keys.has('KeyD'))?1:0)-(keys.has('ArrowLeft')||(!locked&&keys.has('KeyA'))?1:0);if(!asking&&joy.id>=0)turn+=joy.x*0.9;
   P.av+=(turn*2.4-P.av)*(1-Math.exp(-dt*24));P.yaw-=P.av*dt;
@@ -159,6 +164,7 @@ function drawVoid(C,VP,time){
   const m=progMain,lw=FB.lw,lh=FB.lh;gl.useProgram(m.p);
   gl.uniformMatrix4fv(m.u.uVP,false,VP);gl.uniform3fv(m.u.uCam,C.eye);gl.uniform1f(m.u.uTime,time%1000);gl.uniform1f(m.u.uG,1);gl.uniform1f(m.u.uSeed,0);
   gl.uniform2f(m.u.uMaze,1,1);gl.uniform3fv(m.u.uFwd,C.F);gl.uniform1f(m.u.uWorld,0);gl.uniform1i(m.u.uPass,0);gl.uniform2f(m.u.uRes,lw,lh);
+  if(m.u.uGBox)gl.uniform1f(m.u.uGBox,0); // the void is the bare model already: js/glitch.js has nothing to take off it
   gl.uniform1f(m.u.uHold,0);gl.uniform1f(m.u.uNoFog,0);gl.uniform1f(m.u.uOpK,0);gl.uniform1f(m.u.uSink,0);gl.uniform1f(m.u.uBright,0);gl.uniform1f(m.u.uWH,WH);
   bindTex(0,lightTex[0],m.u.uLight);bindTex(1,lightTex[0],m.u.uPrev);bindTex(2,lightTex[0],m.u.uPrevD);
   gl.bindVertexArray(VD.vao);const mm=new Float32Array(IDENT),rad=0.5*Math.hypot(VPX,VPY,VPZ);

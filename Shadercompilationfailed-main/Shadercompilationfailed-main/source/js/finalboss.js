@@ -170,6 +170,7 @@ function step(dt) {
   P.vel.x += (wx - P.vel.x) * k; P.vel.z += (wz - P.vel.z) * k;
   S.dodgeCD = Math.max(0, S.dodgeCD - dt); if ((S.blinkN ?? BLINKP.max) < BLINKP.max) { S.blinkCD = (S.blinkCD || 0) - dt; if (S.blinkCD <= 0) { S.blinkN = (S.blinkN ?? BLINKP.max) + 1; S.blinkCD = S.blinkN < BLINKP.max ? S.blinkCD + BLINKP.cd : 0; } } else S.blinkCD = 0; S.blinkFx = Math.max(0, (S.blinkFx || 0) - dt * 3); S.recallCD = Math.max(0, (S.recallCD || 0) - dt); if (!S.shield) S.shieldCD = Math.max(0, (S.shieldCD || 0) - dt);
   if (S.rw) { rewindTick(dt); return; }
+  if (S.mode === 'fight' && S.dead < 0) if (window.SCF_FLY && SCF_FLY(P.pos, P.yaw, P.pitch, dt, P.vel, RUN)) { P.ground = false; S.dodge = -1; return; }   // Admin settings: Noclip / Free fly
   if (S.dodge >= 0) {   // the dash: fast at first, easing out, along the direction it was started in
     S.dodge += dt; const u = clamp(S.dodge / DODGE.dur, 0, 1), v = DODGE.dist / DODGE.dur * 2 * (1 - u);
     P.vel.x = S.dodgeDir.x * v; P.vel.z = S.dodgeDir.z * v; if (u >= 1) { S.dodge = -1; P.vel.multiplyScalar(0.35); }
