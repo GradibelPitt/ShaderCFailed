@@ -486,6 +486,15 @@ const EMPTY = (() => {
   pud.rotation.x = -Math.PI / 2; pud.scale.set(1.1, 1.1, 1); pud.position.copy(polar(pr, pa, helix(pa) + 0.012)); pud.rotation.z = -pa; pud.renderOrder = 1; scene.add(pud);
   return { a, y, group: g, lidPivot, uFill, hanging, pud };
 })();
+// the tag on its foot: the same number as on the case notes on the computer (S-0417). Never mentioned.
+{
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 96; const x = cv.getContext('2d');
+  x.fillStyle = '#1a1716'; x.fillRect(0, 0, 256, 96); x.strokeStyle = '#4a4440'; x.lineWidth = 4; x.strokeRect(6, 6, 244, 84);
+  x.fillStyle = '#d8ccc4'; x.font = 'bold 50px monospace'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('S-0417', 128, 50);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.1), new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(0.32, 0.27, 0.26), fog: false }));
+  tag.position.set(0, 0.24, 0.5); tag.rotation.x = -0.25; EMPTY.group.add(tag);
+}
 
 /* ---------------- outside: the field of towers, and the sky ---------------- */
 const FAR = { towers: null, sky: null };
@@ -546,6 +555,13 @@ const FAR = { towers: null, sky: null };
       gl_FragColor = vec4(c, 1.0);
     }` }));
   sky.renderOrder = -10; scene.add(sky); FAR.sky = sky;
+  // far out past the openings, a single red light that beats, higher than the rest: the Spire (the story map: seen again from the roof)
+  { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const x = cv.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,90,70,1)'); gr.addColorStop(0.18, 'rgba(255,40,30,0.55)'); gr.addColorStop(1, 'rgba(255,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+    const sm = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), blending: THREE.AdditiveBlending, depthWrite: false, fog: false, transparent: true });
+    const sp = new THREE.Sprite(sm); sp.position.set(-3000, 420, 140); sp.scale.setScalar(150); sp.renderOrder = -9; sp.frustumCulled = false;
+    sp.onBeforeRender = () => { const k = 0.5 + 0.5 * Math.sin(U.uTime.value * 1.3); sm.opacity = 0.35 + 0.65 * k * k; };
+    sky.add(sp); }
 }
 
 /* ---------------- rain ---------------- */

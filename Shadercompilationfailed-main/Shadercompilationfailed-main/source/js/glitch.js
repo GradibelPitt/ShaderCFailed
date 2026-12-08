@@ -15,6 +15,10 @@
   const BASE = (document.currentScript && document.currentScript.src) || location.href;
   const EARLY = ["It's happening again. Breathe.", "That isn't real. Look at the floor.", "Count the tiles with me. One. Two. Three.", "You've seen this before. It always passes.", "Stay with my voice. You're safe here."];
   const LATE = ["There is no tower.", "Whatever you saw, it was not real.", "Don't go looking for it.", "Stay. Please stay.", "We have talked about this. The pods are not real."];
+  const DESP = ["Stay. Please stay.", "Don't open any more of them.", "You were happy here. Remember?", "Nobody has to know you saw it.", "Whatever is out there, it is worse than this."];
+  // how many breaches the save has opened (js/save.js SCF_BREACH, part of the story map): the doctor gets more urgent with each one
+  function breaches() { try { if (window.SCF_BREACH) return SCF_BREACH.count(); const d = window.SCF_SAVE && SCF_SAVE.all(); return d ? (d.breachCinema ? 1 : 0) + (d.breachSat ? 1 : 0) + (d.breachHub ? 1 : 0) : 0; } catch (e) { return 0; } }
+  function doctorLine(st) { const b = breaches(); if (b >= 3) return pick(Math.random() < 0.7 ? DESP : LATE); if (b === 2) return pick(Math.random() < 0.75 ? LATE : DESP); if (b === 1 || st >= 5) return pick(Math.random() < 0.6 ? LATE : EARLY); return pick(EARLY); }
   const VOIDL = ["You're on the stairs again. Come back up.", "There's nothing down there. Nothing at all.", "This is where it is thinnest. Don't stay long."];
   const ERRS = ['WARN  texture cache miss (sector 5)', 'WARN  material fallback: default_grey', 'ERROR shader compilation failed', 'ERROR subject memory mismatch', 'INFO  recompiling environment...'];
 
@@ -176,7 +180,7 @@
     // the flash: two frames of somewhere else
     u.fl.style.display = (t < 0.07 || (t > 0.12 && t < 0.24)) ? 'block' : 'none';
     if (t > 0.12 && t < 0.24) u.im.style.transform = 'translateX(' + (Math.random() * 14 - 7) + 'px) scale(1.03)';
-    if (!R.said && t > 0.6) { R.said = true; say(pick(R.kind === 'void' ? VOIDL : R.st >= 5 ? (Math.random() < 0.6 ? LATE : EARLY) : EARLY), R.st >= 2); }
+    if (!R.said && t > 0.6) { R.said = true; say(R.kind === 'void' ? pick(VOIDL) : doctorLine(R.st), R.st >= 2 || breaches() > 0); }
     if (R.kind === 'void') { if (t > 4.2) return end(); requestAnimationFrame(step); return; }
     // the grey: it spreads out from you, holds, then the world recompiles in a few stutters
     const end1 = 0.25 + 1.05 + R.hold, k = t < 0.25 ? 0 : t < 1.3 ? ease((t - 0.25) / 1.05) : 1;

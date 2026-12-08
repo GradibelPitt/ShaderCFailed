@@ -1,7 +1,9 @@
 /* Objectives for the older levels, in the shared box (js/objective.js). Reads each scene's own state a few times a second and
    changes nothing in it. Only where the player would not know what to do; the box goes once the step is done.
    - Store (js/store.js, window.__store): "Check the shelves" until you take one of the things on them.
-   - Chessboard maze (level1, window.__cp with G.mode 'play'): "Find a way out" until you go down the ladder into the water. */
+   - Chessboard maze (level1, window.__cp with G.mode 'play'): "Find a way out" until you go down the ladder into the water.
+   - Hub (after su was blocked for too few breaches, save key uploadBlocked; js/pcos.js): "Break another hook in the stamp" with hints
+     for the hooks still holding, then "Go back to the computer" once SCF_BREACH.canUpload() (all three). */
 (function () {
   'use strict';
   if (!window.SCF_OBJ) return;
@@ -10,6 +12,15 @@
   function pick() {
     const S = window.__store;
     if (S && S.on) return has('socket') || has('pump') ? 'done' : ['Check the shelves', 'Grab something useful'];
+    const B = window.SCF_BREACH, SV = window.SCF_SAVE;
+    if (B && SV && document.documentElement.dataset.level === 'hub' && SV.get('uploadBlocked') && !SV.get('uploaded')) {
+      if (B.canUpload()) return ['Go back to the computer', 'Try su again'];
+      const left = [];
+      if (!B.has('cinema')) left.push('The film is still playing.');
+      if (!B.has('sat')) left.push('Something above the moon is still broadcasting.');
+      if (!B.has('hub')) left.push('There is still a top to the stairs.');
+      return ['Break another hook in the stamp', left.join(' ')];
+    }
     const C = window.__cp;
     if (C && C.G && C.G.mode === 'play') {
       return C.G.deep || C.G.gone ? 'done' : ['Find a way out'];

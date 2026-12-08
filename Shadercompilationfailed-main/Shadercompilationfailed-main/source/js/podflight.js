@@ -1,0 +1,384 @@
+// The ejection pod: from the Moon Station out to RELAY 0417, flown by hand. Always first person, from the seat.
+// The relay is the great tower with the broken ring that hangs high over the Earth beyond the open end of the hall (megas[0] in
+// moonstation.js): it has a body, and the pod can hit it. On top of its top block stands a docking pad: a pylon, a lit pad with chasing
+// green lamps round its rim, a beam of green light going up from it for kilometres, a blinking beacon you can see from the station, and
+// above the pad a ring of light. Bring the pod into that ring and hold it still there: the pod clamps on, and the satellite takes over.
+//
+// Controls: mouse turns the pod (arrow keys too), Q / E roll, W / S thrust forward and back, A / D sideways, Space up, C down,
+// Shift boost (forward, and only far from the relay), X brake (the flight computer kills your speed against the relay), H controls.
+// When no thrust key is held the pod slowly settles to a stop against the relay on its own, so it is never lost tumbling.
+//
+// moonstation.js: `const POD = initPod({...})`; in its loop `POD.tick(dt)` while POD.active (instead of walking/driving), then
+// `POD.place()` (instead of placeCamera). Start it with POD.start({ pos, dir }) (window.__moon.pod.start), or open moonstation.html?pod.
+// When it docks: SAVE 'relayDocked' = true, window event 'scf:relay-docked', then window.SCF_SAT.enter(info) if the satellite interior
+// is on this page, otherwise it goes to satellite.html. POD.onDock can be set to take over instead.
+import * as THREE from 'three';
+
+const V3 = THREE.Vector3, Q4 = THREE.Quaternion;
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+
+// the pad, in the relay's own units (its group is scaled; SS turns them into metres)
+const PAD_X = 40, PAD_Z = 0, TOP_Y = 2200, PAD_Y = 2620, PAD_R = 30, STOP_H = 9, RING_R = 10;
+// the relay's body for knocking into, in its own units: the tower (a column), the broken ring (a fat torus), the pad
+const COL_R = 310, COL_Y0 = -2600, RING_RR = 2000, RING_Y = 300, RING_A = 390, RING_B = 300;
+// docking: how close to the middle of the ring (m), how slow against it (m/s), how long held (s)
+const DOCK_D = 24, DOCK_V = 6, DOCK_HOLD = 1.0;
+const ACC = 34, BRAKE = 140, BOOST_ACC = 420, CRUISE = 160, BOOST_MAX = 2600, ROT = 1.25, ROLL = 1.4;
+
+export function initPod(ctx) {
+  const { scene, camera, canvas, megas } = ctx;
+  const keys = ctx.keys || {};
+  const SAVE = window.SCF_SAVE || { get: () => undefined, set() {} };
+  const sat = megas[0].g, SS = sat.scale.x;
+  const POD = { active: false, phase: 'off', onDock: null };
+
+  /* ---------------- the docking pad on the relay ---------------- */
+  const padG = new THREE.Group(); sat.add(padG);
+  const lit = new THREE.MeshStandardMaterial({ color: 0x8a9096, roughness: 0.55, metalness: 0.6 });
+  const darkM = new THREE.MeshStandardMaterial({ color: 0x2a2e33, roughness: 0.7, metalness: 0.5 });
+  const GREEN = new THREE.Color(0.35, 1.0, 0.6);
+  const glowM = (k, op) => new THREE.MeshBasicMaterial({ color: GREEN.clone().multiplyScalar(k), transparent: op !== undefined, opacity: op === undefined ? 1 : op, depthWrite: op === undefined, blending: op === undefined ? THREE.NormalBlending : THREE.AdditiveBlending, side: THREE.DoubleSide });
+  const mesh = (geo, m, x, y, z) => { const me = new THREE.Mesh(geo, m); me.position.set(x, y, z); me.frustumCulled = false; padG.add(me); return me; };
+  mesh(new THREE.CylinderGeometry(7, 11, PAD_Y - TOP_Y, 12), darkM, PAD_X, (PAD_Y + TOP_Y) / 2, PAD_Z);                 // the pylon
+  for (let k = 0; k < 3; k++) { const a = k * 2.094; const b = mesh(new THREE.CylinderGeometry(2, 2, 330, 6), darkM, PAD_X + Math.cos(a) * 18, TOP_Y + 150, PAD_Z + Math.sin(a) * 18); b.rotation.set(Math.sin(a) * 0.12, 0, -Math.cos(a) * 0.12); }   // its struts
+  mesh(new THREE.CylinderGeometry(PAD_R, PAD_R * 0.8, 4, 32), lit, PAD_X, PAD_Y - 2, PAD_Z);                               // the pad
+  const ringMarks = [];
+  for (const [r0, r1] of [[PAD_R * 0.86, PAD_R * 0.94], [PAD_R * 0.36, PAD_R * 0.42]]) {
+    const g = new THREE.RingGeometry(r0, r1, 48); g.rotateX(-Math.PI / 2); ringMarks.push(mesh(g, glowM(2.6), PAD_X, PAD_Y + 0.06, PAD_Z));
+  }
+  { const g = new THREE.PlaneGeometry(PAD_R * 1.1, 1.0); g.rotateX(-Math.PI / 2); mesh(g, glowM(2.2), PAD_X, PAD_Y + 0.07, PAD_Z); const g2 = g.clone(); g2.rotateY(Math.PI / 2); mesh(g2, glowM(2.2), PAD_X, PAD_Y + 0.07, PAD_Z); }   // the cross
+  const rimLamps = [];
+  for (let k = 0; k < 20; k++) { const a = k / 20 * Math.PI * 2; rimLamps.push(mesh(new THREE.BoxGeometry(2.2, 1.4, 2.2), glowM(1), PAD_X + Math.cos(a) * PAD_R * 1.0, PAD_Y + 0.4, PAD_Z + Math.sin(a) * PAD_R * 1.0)); }
+  // the ring of light to stop in, and its cross-hair
+  const holo = new THREE.Group(); holo.position.set(PAD_X, PAD_Y + STOP_H, PAD_Z); padG.add(holo);
+  const holoM = glowM(1.6, 0.55);
+  { const t = new THREE.Mesh(new THREE.TorusGeometry(RING_R, 0.35, 8, 64), holoM); t.rotation.x = Math.PI / 2; t.frustumCulled = false; holo.add(t);
+    for (let k = 0; k < 4; k++) { const tk = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.3, 0.3), holoM); const a = k * Math.PI / 2; tk.position.set(Math.cos(a) * (RING_R - 1.6), 0, Math.sin(a) * (RING_R - 1.6)); tk.rotation.y = -a; tk.frustumCulled = false; holo.add(tk); } }
+  // the beam: up from the pad for kilometres, fading
+  { const h = 2600, g = new THREE.CylinderGeometry(3.5, 6, h, 16, 8, true); g.translate(0, h / 2, 0);
+    const pos = g.attributes.position, col = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) { const f = Math.pow(1 - pos.getY(i) / h, 1.6) * 0.9; col[i * 3] = GREEN.r * f; col[i * 3 + 1] = GREEN.g * f; col[i * 3 + 2] = GREEN.b * f; }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), PAD_X, PAD_Y, PAD_Z); }
+  // the beacon: a point that stays a few pixels across however far away it is, blinking twice and then a pause
+  const beaconM = new THREE.PointsMaterial({ color: new THREE.Color(1.2, 3.2, 1.9), size: 12, sizeAttenuation: false, transparent: true, depthWrite: false, depthTest: false });   // seen through the relay's own body too: it is what you steer by
+  { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([PAD_X, PAD_Y + STOP_H, PAD_Z, PAD_X, PAD_Y + 900, PAD_Z], 3)); const p = new THREE.Points(g, beaconM); p.frustumCulled = false; padG.add(p); }
+  const dockLocal = new V3(PAD_X, PAD_Y + STOP_H, PAD_Z);
+  const dockW = new V3(), dockPrev = new V3(), dockVel = new V3(), padUp = new V3();
+  function dockWorld() { sat.updateMatrixWorld(true); dockW.copy(dockLocal).applyMatrix4(sat.matrixWorld); padUp.set(0, 1, 0).transformDirection(sat.matrixWorld); return dockW; }
+  // lights for the pad and the pod's own inside (nothing else in the station is lit by three's lights: it all lights itself)
+  const sunL = new THREE.DirectionalLight(0xfff4e8, 2.2); sunL.position.copy(ctx.sun || new V3(-0.45, 0.62, 0.62)).multiplyScalar(1000); scene.add(sunL); scene.add(sunL.target);
+  const fillL = new THREE.HemisphereLight(0x8fb4e8, 0x1a1c22, 0.6); scene.add(fillL);
+
+  /* ---------------- the pod: its inside, round your head ---------------- */
+  const cock = new THREE.Group(); cock.visible = false; scene.add(cock);
+  const shell = new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.8, metalness: 0.3 });
+  const trim = new THREE.MeshStandardMaterial({ color: 0x16181b, roughness: 0.6, metalness: 0.6 });
+  const pad2 = new THREE.MeshStandardMaterial({ color: 0x6b5a4a, roughness: 0.95 });
+  const cbox = (sx, sy, sz, m, x, y, z, rx = 0, ry = 0, rz = 0) => { const me = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m); me.position.set(x, y, z); me.rotation.set(rx, ry, rz); me.frustumCulled = false; cock.add(me); return me; };
+  const bar = (a, b, t, m) => { const A = new V3(...a), B = new V3(...b), L = A.distanceTo(B); const me = new THREE.Mesh(new THREE.BoxGeometry(t, t, L), m); me.position.copy(A).add(B).multiplyScalar(0.5); me.lookAt(B); me.frustumCulled = false; cock.add(me); return me; };
+  // the canopy frame: a hoop round the front window, two pillars, a thin bar across the top, side window frames
+  const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.98, 0.05, 8, 48, Math.PI), trim); hoop.position.set(0, -0.12, -0.95); hoop.frustumCulled = false; cock.add(hoop);
+  bar([-0.98, -0.12, -0.95], [-0.95, -0.55, -0.85], 0.09, trim); bar([0.98, -0.12, -0.95], [0.95, -0.55, -0.85], 0.09, trim);
+  bar([-0.7, 0.58, -0.6], [-0.85, 0.5, 0.4], 0.06, trim); bar([0.7, 0.58, -0.6], [0.85, 0.5, 0.4], 0.06, trim);
+  bar([0, 0.86, -0.95], [0, 0.78, 0.4], 0.05, trim);
+  bar([-1.0, -0.12, -0.95], [-1.05, -0.1, 0.3], 0.06, trim); bar([1.0, -0.12, -0.95], [1.05, -0.1, 0.3], 0.06, trim);
+  // walls below the windows, the seat's sides, the floor
+  cbox(0.12, 0.6, 1.5, shell, -1.05, -0.45, -0.2); cbox(0.12, 0.6, 1.5, shell, 1.05, -0.45, -0.2);
+  cbox(2.2, 0.08, 1.6, shell, 0, -0.85, -0.2);
+  cbox(0.1, 0.5, 0.5, pad2, -0.42, -0.55, 0.15); cbox(0.1, 0.5, 0.5, pad2, 0.42, -0.55, 0.15);
+  // the dashboard, tipped toward you, with three screens on it and a strip of small lamps
+  const dash = new THREE.Group(); dash.position.set(0, -0.58, -0.84); dash.rotation.x = 0.75; dash.scale.setScalar(0.9); cock.add(dash);
+  { const d = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.08, 0.5), shell); d.frustumCulled = false; dash.add(d);
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.1, 0.05), trim); lip.position.set(0, 0.02, -0.25); lip.frustumCulled = false; dash.add(lip); }
+  const screens = [];
+  for (const [x, w] of [[-0.52, 0.42], [0, 0.5], [0.52, 0.42]]) {
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 160; const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace;
+    const g = new THREE.PlaneGeometry(w, w * 0.625); g.rotateX(-Math.PI / 2);
+    const s = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tx, toneMapped: false })); s.position.set(x, 0.045, 0); s.frustumCulled = false; dash.add(s);
+    screens.push({ cv, c2: cv.getContext('2d'), tx });
+  }
+  const leds = [];
+  for (let k = 0; k < 9; k++) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.02, 0.02), new THREE.MeshBasicMaterial({ color: 0x223322 })); l.position.set(-0.6 + k * 0.15, 0.05, 0.21); l.frustumCulled = false; dash.add(l); leds.push(l); }
+  // the stick between your knees
+  { const st = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.025, 0.32, 10), trim); st.position.set(0, -0.68, -0.42); st.rotation.x = -0.25; st.frustumCulled = false; cock.add(st);
+    const kn = new THREE.Mesh(new THREE.SphereGeometry(0.04, 12, 8), pad2); kn.position.set(0, -0.53, -0.46); kn.frustumCulled = false; cock.add(kn); }
+  const inL = new THREE.PointLight(0xffd7a8, 0.6, 3, 2); inL.position.set(0, 0.5, 0.2); cock.add(inL);
+  const dashL = new THREE.PointLight(0x7dffb4, 0.35, 1.6, 2); dashL.position.set(0, -0.3, -0.6); cock.add(dashL);
+
+  /* ---------------- on the screen ---------------- */
+  const hud = document.createElement('div');
+  hud.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:6;display:none;font-family:'Segoe UI',system-ui,sans-serif;color:#e8dcd8;text-shadow:0 0 6px rgba(0,0,0,.9)";
+  hud.innerHTML = '<div id="podMk" style="position:absolute;width:46px;height:46px;margin:-23px 0 0 -23px;border:2px solid #5dff9e;box-shadow:0 0 12px rgba(93,255,158,.6),inset 0 0 8px rgba(93,255,158,.35)">'
+    + '<div id="podMkT" style="position:absolute;left:54px;top:-4px;white-space:nowrap;font-size:13px;letter-spacing:.14em;color:#c9ffe0"></div></div>'
+    + '<div id="podArr" style="position:absolute;width:0;height:0;border-left:13px solid transparent;border-right:13px solid transparent;border-bottom:24px solid #5dff9e;margin:-12px 0 0 -13px;filter:drop-shadow(0 0 6px rgba(93,255,158,.8))"></div>'
+    + '<div id="podPro" style="position:absolute;width:16px;height:16px;margin:-8px 0 0 -8px;border:2px solid rgba(232,220,216,.85);border-radius:50%"><div style="position:absolute;left:5px;top:-9px;width:2px;height:7px;background:rgba(232,220,216,.85)"></div><div style="position:absolute;left:-9px;top:5px;width:7px;height:2px;background:rgba(232,220,216,.85)"></div><div style="position:absolute;right:-9px;top:5px;width:7px;height:2px;background:rgba(232,220,216,.85)"></div></div>'
+    + '<div style="position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border:1px solid rgba(232,220,216,.6)"></div>'
+    + '<div id="podCap" style="position:absolute;left:0;right:0;top:max(22px,env(safe-area-inset-top));text-align:center;font-size:clamp(14px,1.25vw,19px);letter-spacing:.3em;transition:opacity .6s"></div>'
+    + '<div id="podBar" style="position:absolute;left:50%;top:60%;width:240px;margin-left:-120px;height:8px;border:1px solid rgba(93,255,158,.8);background:rgba(10,8,10,.5);display:none"><div id="podBarF" style="height:100%;width:0;background:#5dff9e"></div></div>'
+    + '<div id="podHelp" style="position:absolute;left:0;right:0;top:calc(max(22px,env(safe-area-inset-top)) + 40px);text-align:center;font-size:clamp(13px,1.05vw,16px);line-height:2;letter-spacing:.1em;transition:opacity .8s"></div>'
+    + '<div id="podFade" style="position:absolute;inset:0;background:#000;opacity:0"></div>';
+  document.body.appendChild(hud);
+  const $ = (id) => hud.querySelector('#' + id);
+  const mk = $('podMk'), mkT = $('podMkT'), arr = $('podArr'), pro = $('podPro'), cap = $('podCap'), barEl = $('podBar'), barF = $('podBarF'), help = $('podHelp'), fade = $('podFade');
+  const K = (k) => '<kbd style="display:inline-block;min-width:12px;padding:3px 6px;margin:0 .25em;border:1px solid rgba(255,230,220,.55);background:rgba(10,8,10,.5);color:#fff;font:600 12px/1 \'Segoe UI\',system-ui,sans-serif">' + k + '</kbd>';
+  const HELP_FULL = 'MOUSE ' + K('&larr;&uarr;&darr;&rarr;') + ' TURN &nbsp;·&nbsp; ' + K('Q') + K('E') + ' ROLL &nbsp;·&nbsp; ' + K('W') + K('S') + ' THRUST &nbsp;·&nbsp; ' + K('A') + K('D') + ' SIDEWAYS &nbsp;·&nbsp; ' + K('Space') + K('C') + ' UP / DOWN'
+    + '<br>' + K('Shift') + ' BOOST &nbsp;·&nbsp; ' + K('X') + ' BRAKE &nbsp;·&nbsp; FLY INTO THE GREEN RING AND HOLD STILL TO DOCK &nbsp;·&nbsp; ' + K('H') + ' HIDE';
+  let helpOn = true, helpT = 0;
+  function setCap(t) { if (cap.textContent !== t) cap.textContent = t; }
+  function fmtD(d) { return d >= 1000 ? (d / 1000).toFixed(d >= 10000 ? 1 : 2) + ' km' : Math.round(d) + ' m'; }
+
+  /* ---------------- sound ---------------- */
+  let AC = null, thrN = null, thrG = null, thrF = null, humG = null;
+  function audio() {
+    if (AC) { if (AC.state === 'suspended') AC.resume().catch(() => {}); return; }
+    try {
+      const C = window.AudioContext || window.webkitAudioContext; if (!C) return; AC = new C();
+      const n = AC.sampleRate * 2, b = AC.createBuffer(1, n, AC.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      thrN = AC.createBufferSource(); thrN.buffer = b; thrN.loop = true; thrF = AC.createBiquadFilter(); thrF.type = 'bandpass'; thrF.frequency.value = 900; thrF.Q.value = 0.6;
+      thrG = AC.createGain(); thrG.gain.value = 0; thrN.connect(thrF); thrF.connect(thrG); thrG.connect(AC.destination); thrN.start();
+      const o = AC.createOscillator(); o.frequency.value = 52; humG = AC.createGain(); humG.gain.value = 0; o.connect(humG); humG.connect(AC.destination); o.start();
+    } catch (e) { AC = null; }
+  }
+  function blip(f, len, g, type = 'sine') {
+    if (!AC || AC.state !== 'running') return;
+    const t = AC.currentTime, o = AC.createOscillator(), gg = AC.createGain(); o.type = type; o.frequency.value = f; gg.gain.setValueAtTime(g, t); gg.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(gg); gg.connect(AC.destination); o.start(t); o.stop(t + len + 0.05);
+  }
+  function thud(k) {
+    if (!AC || AC.state !== 'running') return;
+    const t = AC.currentTime, len = Math.floor(AC.sampleRate * 0.5), b = AC.createBuffer(1, len, AC.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 4);
+    const s = AC.createBufferSource(); s.buffer = b; const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 220; const g = AC.createGain(); g.gain.value = 0.9 * k;
+    s.connect(f); f.connect(g); g.connect(AC.destination); s.start(t); blip(48, 0.6, 0.5 * k);
+  }
+
+  /* ---------------- flying ---------------- */
+  const S = { pos: new V3(), vel: new V3(), q: new Q4(), t: 0, dockT: 0, shake: 0, hitT: 0, launchDir: new V3(), dk: null, endT: 0, beepT: 0, fov: 72, thr: 0, lastIn: 0 };
+  const _v = new V3(), _w = new V3(), _r = new V3(), _q = new Q4(), _m = new THREE.Matrix4(), _inv = new THREE.Matrix4(), AX = new V3(1, 0, 0), AY = new V3(0, 1, 0), AZ = new V3(0, 0, 1);
+  const locked = () => document.pointerLockElement === canvas;
+  let mdx = 0, mdy = 0;
+  addEventListener('mousemove', (e) => { if (!POD.active || !locked()) return; mdx += e.movementX || 0; mdy += e.movementY || 0; });
+  addEventListener('keydown', (e) => { if (!POD.active || e.repeat) return; if (e.code === 'KeyH') { helpOn = !helpOn; helpT = 99; } });
+
+  POD.start = function (o = {}) {
+    const p = o.pos ? (o.pos.isVector3 ? o.pos.clone() : new V3(...o.pos)) : new V3(-5800, -80, -9750);
+    S.pos.copy(p); dockWorld(); dockPrev.copy(dockW);
+    S.launchDir.copy(o.dir ? (o.dir.isVector3 ? o.dir : new V3(...o.dir)) : _v.copy(dockW).sub(p)).normalize();
+    _m.lookAt(S.pos, _w.copy(S.pos).add(S.launchDir), AY); S.q.setFromRotationMatrix(_m);
+    S.vel.set(0, 0, 0); S.t = 0; S.dockT = 0; S.shake = 0; S.endT = 0; S.dk = null; mdx = mdy = 0;
+    // the pod model on the gantry leaves with you (you are inside it now), and the walking HUD goes: item bar, grapple hint, helmet visor
+    POD.group = o.group || null; if (POD.group) POD.group.visible = false; hideWalkHud(true);
+    POD.active = true; POD.phase = 'launch'; cock.visible = true; hud.style.display = 'block'; fade.style.opacity = '0'; helpOn = true; helpT = 0;
+    if (window.SCF_PROG) window.SCF_PROG.mark('moon.pod');
+    if (window.SCF_G && window.SCF_G.setPages) window.SCF_G.setPages(() => [{ t: 'Ejection Pod', html: '<p>Fly the pod to RELAY 0417: the green beacon.</p><p>Mouse turns, <kbd>W</kbd> <kbd>S</kbd> thrust, <kbd>A</kbd> <kbd>D</kbd> sideways, <kbd>Space</kbd> <kbd>C</kbd> up and down, <kbd>Q</kbd> <kbd>E</kbd> roll, <kbd>Shift</kbd> boost, <kbd>X</kbd> brake.</p><p>Bring the pod into the green ring above the pad and hold it still to dock.</p>' }]);
+    audio(); thud(0.6);
+    return POD;
+  };
+
+  const WALK_HUD = ['equip', 'grapple', 'mxhelm'], hudWas = {};
+  function hideWalkHud(h) { for (const id of WALK_HUD) { const el = document.getElementById(id); if (!el) continue; if (h) { hudWas[id] = el.style.display; el.style.display = 'none'; } else if (id in hudWas) el.style.display = hudWas[id]; } }
+  function relVel(out) { return out.copy(S.vel).sub(dockVel); }
+
+  function collide() {
+    sat.updateMatrixWorld(true); _inv.copy(sat.matrixWorld).invert();
+    const p = _v.copy(S.pos).applyMatrix4(_inv), R = 2.2 / SS;
+    let n = null, pen = 0;
+    // the tower
+    if (p.y > COL_Y0 - R && p.y < TOP_Y + R) {
+      const d = Math.hypot(p.x, p.z);
+      if (d < COL_R + R) {
+        const pr = COL_R + R - d, pt = TOP_Y + R - p.y, pb = p.y - (COL_Y0 - R);
+        if (pt < pr && pt < pb) { n = _r.set(0, 1, 0); pen = pt; } else if (pb < pr) { n = _r.set(0, -1, 0); pen = pb; } else { n = _r.set(p.x / (d || 1), 0, p.z / (d || 1)); pen = pr; }
+      }
+    }
+    // the ring
+    if (!n) {
+      const rad = Math.hypot(p.x, p.z), dr = rad - RING_RR, dy = p.y - RING_Y, A = RING_A + R, B = RING_B + R, e = Math.hypot(dr / A, dy / B);
+      if (e < 1) { const gx = dr / (A * A), gy = dy / (B * B), gl = Math.hypot(gx, gy) || 1; n = _r.set(p.x / (rad || 1) * gx / gl, gy / gl, p.z / (rad || 1) * gx / gl); pen = (1 - e) * Math.min(A, B); }
+    }
+    // the pad and its pylon
+    if (!n) {
+      const dx = p.x - PAD_X, dz = p.z - PAD_Z, d = Math.hypot(dx, dz);
+      if (d < PAD_R + R && p.y > PAD_Y - 4 - R && p.y < PAD_Y + R) {
+        const up = PAD_Y + R - p.y, dn = p.y - (PAD_Y - 4 - R);
+        if (up < dn) { n = _r.set(0, 1, 0); pen = up; } else { n = _r.set(0, -1, 0); pen = dn; }
+      } else if (d < 11 + R && p.y > TOP_Y && p.y < PAD_Y) { n = _r.set(dx / (d || 1), 0, dz / (d || 1)); pen = 11 + R - d; }
+    }
+    if (!n) return;
+    n.transformDirection(sat.matrixWorld);
+    S.pos.addScaledVector(n, pen * SS + 0.01);
+    const rv = relVel(_w), vn = rv.dot(n);
+    if (vn < 0) {
+      S.vel.addScaledVector(n, -1.35 * vn);
+      const tang = rv.addScaledVector(n, -vn); S.vel.addScaledVector(tang, -0.25);
+      if (-vn > 3 && S.hitT <= 0) { thud(clamp(-vn / 40, 0.25, 1)); S.shake = Math.max(S.shake, clamp(-vn / 30, 0.2, 1.2)); S.hitT = 0.4; blip(880, 0.15, 0.05, 'square'); }
+    }
+  }
+
+  POD.tick = function (dt) {
+    if (!POD.active) return;
+    S.t += dt; S.hitT -= dt; S.shake = Math.max(0, S.shake - dt * 1.5);
+    dockWorld(); dockVel.copy(dockW).sub(dockPrev).divideScalar(Math.max(dt, 1e-4)); dockPrev.copy(dockW);
+    if (dockVel.length() > 400) dockVel.set(0, 0, 0);   // (the first frame, or a jump)
+    const sens = 0.0022 * (window.SCF_SETTINGS ? window.SCF_SETTINGS.get('sens') : 1);
+    const free = POD.phase === 'fly';
+    // turning: the mouse directly, about the pod's own axes; the arrow keys and Q / E at a steady rate
+    if (free) {
+      let yaw = -mdx * sens, pit = -mdy * sens, rol = 0;
+      if (keys.ArrowLeft) yaw += ROT * dt; if (keys.ArrowRight) yaw -= ROT * dt; if (keys.ArrowUp) pit += ROT * 0.8 * dt; if (keys.ArrowDown) pit -= ROT * 0.8 * dt;
+      if (keys.KeyQ) rol += ROLL * dt; if (keys.KeyE) rol -= ROLL * dt;
+      S.q.multiply(_q.setFromAxisAngle(AY, yaw)).multiply(_q.setFromAxisAngle(AX, pit)).multiply(_q.setFromAxisAngle(AZ, rol)).normalize();
+    }
+    mdx = mdy = 0;
+    const dist = S.pos.distanceTo(dockW);
+    if (POD.phase === 'launch') {
+      // down the rail: shoved hard along it for three seconds, then it is yours
+      const k = clamp(S.t / 3.2, 0, 1);
+      S.vel.copy(S.launchDir).multiplyScalar(30 + 200 * smooth(k)); S.shake = Math.max(S.shake, 0.5 * (1 - k));
+      if (thrG) thrG.gain.setTargetAtTime(0.25 * (1 - k * 0.6), AC.currentTime, 0.1);
+      if (S.t > 3.2) { POD.phase = 'fly'; blip(660, 0.12, 0.08); setTimeout(() => blip(990, 0.18, 0.08), 140); }
+    } else if (POD.phase === 'fly') {
+      const fw = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), sd = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0), up = (keys.Space ? 1 : 0) - (keys.KeyC ? 1 : 0);
+      const boost = (keys.ShiftLeft || keys.ShiftRight) && fw > 0, brake = !!keys.KeyX;
+      const rv = relVel(_w), rs = rv.length();
+      const boostCap = clamp(dist * 0.12, 60, BOOST_MAX), canBoost = boostCap > CRUISE * 1.05;
+      _v.set(sd * ACC, up * ACC, -fw * (boost && canBoost ? BOOST_ACC : ACC)).applyQuaternion(S.q);
+      S.vel.addScaledVector(_v, dt);
+      const anyIn = fw || sd || up;
+      if (brake && rs > 0.01) S.vel.addScaledVector(rv, -Math.min(1, BRAKE * dt / rs));
+      else if (!anyIn && rs < CRUISE * 1.2) S.vel.addScaledVector(rv, -(1 - Math.exp(-0.22 * dt)));   // the flight computer settles you against the relay
+      // a top speed against the relay: cruise without boost; with it, more the farther out you are (it closes down as you come in,
+      // so you cannot ram the relay at full speed). Let go of boost and the pod eases back down toward cruise.
+      relVel(_w); const rs2 = _w.length(), lim = boost && canBoost ? boostCap : Math.max(CRUISE, Math.min(rs2, boostCap));
+      if (rs2 > lim) S.vel.addScaledVector(_w, -(1 - lim / rs2) * Math.min(1, dt * (rs2 > boostCap ? 2.5 : 0.8)));
+      S.thr += ((boost && canBoost ? 1 : anyIn ? 0.45 : 0) + (brake ? 0.35 : 0) - S.thr) * Math.min(1, dt * 6);
+      if (thrG) { thrG.gain.setTargetAtTime(0.16 * S.thr, AC.currentTime, 0.06); thrF.frequency.setTargetAtTime(600 + 900 * S.thr, AC.currentTime, 0.1); }
+      if (boost && canBoost) S.shake = Math.max(S.shake, 0.12);
+      // the dock
+      const inZone = dist < DOCK_D, slow = relVel(_w).length() < DOCK_V;
+      if (inZone && slow) S.dockT += dt; else S.dockT = Math.max(0, S.dockT - dt * 2);
+      if (S.dockT >= DOCK_HOLD) startDock();
+      S.beepT -= dt;
+      if (dist < 400 && S.beepT <= 0) { blip(inZone ? (slow ? 1320 : 990) : 760, 0.06, 0.04); S.beepT = inZone ? 0.18 : clamp(dist / 400, 0.25, 1.0); }
+    } else if (POD.phase === 'dock') {
+      const D = S.dk; D.t += dt; const k = smooth(D.t / 2.4);
+      S.pos.lerpVectors(D.p0, dockW, k); S.q.slerpQuaternions(D.q0, D.q1(), k); S.vel.copy(dockVel);
+      if (thrG) thrG.gain.setTargetAtTime(0.05 * (1 - k), AC.currentTime, 0.1);
+      if (D.t > 2.4 && !D.clamped) { D.clamped = true; thud(1); S.shake = 0.9; setCap('DOCKED · RELAY 0417'); SAVE.set('relayDocked', true); if (window.SCF_PROG) window.SCF_PROG.mark('moon.relay'); }
+      if (D.clamped) { S.endT += dt; fade.style.opacity = String(clamp((S.endT - 1.2) / 1.6, 0, 1)); if (S.endT > 3.0 && !D.handed) { D.handed = true; handOver(); } }
+    }
+    if (POD.phase === 'launch' || POD.phase === 'fly') S.pos.addScaledVector(S.vel, dt);
+    if (POD.phase === 'fly') {
+      collide();
+      // the station's own floor and platform, from below or above: you bounce off
+      const B = ctx.bounds;
+      if (B && S.pos.x > B.x0 && S.pos.x < B.x1 && S.pos.z > B.z0 && S.pos.z < B.z1 && S.pos.y < 3 && S.pos.y > -26) {
+        const upSide = S.pos.y > -12; S.pos.y = upSide ? 3 : -26; if ((upSide && S.vel.y < 0) || (!upSide && S.vel.y > 0)) { if (Math.abs(S.vel.y) > 3) thud(0.4); S.vel.y *= -0.3; }
+      }
+      // too far out: gently turned back
+      if (dist > 160000) S.vel.addScaledVector(_v.copy(dockW).sub(S.pos).normalize(), 60 * dt);
+    }
+  };
+  function startDock() {
+    POD.phase = 'dock'; blip(1320, 0.3, 0.08); setCap('DOCKING');
+    const q0 = S.q.clone();
+    S.dk = { t: 0, p0: S.pos.clone(), q0, clamped: false, handed: false,
+      // end level with the pad, still facing the way you came in
+      q1: () => { const f = _v.set(0, 0, -1).applyQuaternion(q0); f.addScaledVector(padUp, -f.dot(padUp)); if (f.lengthSq() < 1e-4) f.set(1, 0, 0).addScaledVector(padUp, -padUp.x); f.normalize();
+        _m.lookAt(_r.set(0, 0, 0), f, padUp); return _q.setFromRotationMatrix(_m); } };
+  }
+  function handOver() {
+    const info = { relay: 'RELAY 0417', from: 'moon' };
+    try { window.dispatchEvent(new CustomEvent('scf:relay-docked', { detail: info })); } catch (e) {}
+    if (typeof POD.onDock === 'function') { POD.onDock(info); return; }
+    if (window.SCF_SAT && typeof window.SCF_SAT.enter === 'function') { POD.stop(); window.SCF_SAT.enter(info); return; }
+    location.href = 'satellite.html';   // the interior is a page of its own (js/satellite.js)
+  }
+  POD.stop = function () { POD.active = false; POD.phase = 'off'; cock.visible = false; hud.style.display = 'none'; hideWalkHud(false); if (thrG) thrG.gain.value = 0; };
+
+  /* ---------------- the view, the screens, the marks ---------------- */
+  let scrT = 0;
+  POD.place = function () {
+    if (!POD.active) return;
+    dockWorld();
+    cock.position.copy(S.pos); cock.quaternion.copy(S.q); cock.updateMatrixWorld(true);
+    const sh = S.shake * S.shake;
+    camera.position.copy(S.pos).add(_v.set((Math.random() - 0.5) * 0.03 * sh, 0.0 + (Math.random() - 0.5) * 0.03 * sh, 0).applyQuaternion(S.q));
+    camera.quaternion.copy(S.q).multiply(_q.setFromAxisAngle(AZ, (Math.random() - 0.5) * 0.01 * sh));
+    camera.updateMatrixWorld(true);
+    const rs = relVel(_w).length(), dist = S.pos.distanceTo(dockW);
+    const f = 72 + 10 * clamp(rs / BOOST_MAX, 0, 1); if (Math.abs(f - S.fov) > 0.05) { S.fov = f; camera.fov = f; camera.updateProjectionMatrix(); }
+    // the beacon and the lamps
+    const tt = performance.now() / 1000;
+    const bl = (tt % 1.6), on = bl < 0.12 || (bl > 0.28 && bl < 0.40);
+    beaconM.opacity = on ? 1 : 0.35; beaconM.size = dist > 3000 ? 12 : 7;
+    for (let k = 0; k < rimLamps.length; k++) { const ph = ((tt * 1.6 - k / rimLamps.length) % 1 + 1) % 1; rimLamps[k].material.color.copy(GREEN).multiplyScalar(ph < 0.15 ? 5 : 0.4); }
+    const inZone = dist < DOCK_D;
+    holoM.opacity = 0.35 + 0.3 * Math.sin(tt * 4) * 0.5 + (inZone ? 0.3 : 0);
+    holo.rotation.y = tt * 0.4;
+    for (let k = 0; k < leds.length; k++) leds[k].material.color.setHex(((tt * 3 + k * 0.37) % 1) < (0.3 + 0.5 * S.thr) ? 0x66ff99 : 0x1a2a1e);
+    // the mark on the relay
+    const w = innerWidth, h = innerHeight;
+    _r.copy(dockW).project(camera);
+    const ahead = _v.copy(dockW).sub(camera.position).dot(_w.set(0, 0, -1).applyQuaternion(camera.quaternion)) > 0;
+    const sx = (_r.x * 0.5 + 0.5) * w, sy = (-_r.y * 0.5 + 0.5) * h, onScr = ahead && sx > 30 && sx < w - 30 && sy > 30 && sy < h - 30;
+    if (POD.phase === 'dock' || POD.phase === 'off') { mk.style.display = 'none'; arr.style.display = 'none'; }
+    else if (onScr) {
+      mk.style.display = 'block'; arr.style.display = 'none'; mk.style.left = sx + 'px'; mk.style.top = sy + 'px';
+      const sz = clamp(46 + (dist < 600 ? (600 - dist) / 6 : 0), 46, 140); mk.style.width = mk.style.height = sz + 'px'; mk.style.margin = (-sz / 2) + 'px 0 0 ' + (-sz / 2) + 'px';
+      mk.style.borderColor = inZone ? '#ffffff' : '#5dff9e';
+      mkT.style.left = (sz + 8) + 'px';
+      mkT.innerHTML = 'RELAY 0417<br>' + fmtD(dist) + (dist < 3000 ? '<br>' + rs.toFixed(1) + ' m/s' : '');
+    } else {
+      mk.style.display = 'none'; arr.style.display = 'block';
+      let dx = _r.x, dy = -_r.y; if (!ahead) { dx = -dx; dy = -dy; } const L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L;
+      const ex = w / 2 + dx * (w / 2 - 50), ey = h / 2 + dy * (h / 2 - 50);
+      arr.style.left = ex + 'px'; arr.style.top = ey + 'px'; arr.style.transform = 'rotate(' + (Math.atan2(dy, dx) + Math.PI / 2) + 'rad)';
+    }
+    // where you are drifting (against the relay)
+    if (rs > 1 && POD.phase === 'fly') {
+      _r.copy(camera.position).addScaledVector(relVel(_w).normalize(), 1000).project(camera);
+      const fwd = _w.dot(_v.set(0, 0, -1).applyQuaternion(camera.quaternion)) > 0;
+      const px = (_r.x * 0.5 + 0.5) * w, py = (-_r.y * 0.5 + 0.5) * h;
+      if (fwd && px > 0 && px < w && py > 0 && py < h) { pro.style.display = 'block'; pro.style.left = px + 'px'; pro.style.top = py + 'px'; } else pro.style.display = 'none';
+    } else pro.style.display = 'none';
+    // the words
+    if (POD.phase === 'launch') setCap('LAUNCH');
+    else if (POD.phase === 'fly') setCap(inZone ? (rs < DOCK_V ? 'HOLD STILL' : 'TOO FAST · SLOW DOWN') : dist < 1500 ? 'DOCKING PAD AHEAD · STOP IN THE RING' : 'MANUAL CONTROL · RELAY 0417');
+    barEl.style.display = POD.phase === 'fly' && inZone ? 'block' : 'none'; barF.style.width = (100 * clamp(S.dockT / DOCK_HOLD, 0, 1)) + '%';
+    helpT += 1 / 60;
+    if (helpT > 14 && helpOn && helpT < 99) helpOn = false;
+    if (POD.phase === 'fly' || POD.phase === 'launch') { help.innerHTML = helpOn ? HELP_FULL : K('H') + ' CONTROLS'; help.style.opacity = helpOn ? '1' : '0.55'; }
+    // the screens on the dash, ten times a second
+    scrT -= 1 / 60; if (scrT <= 0) { scrT = 0.1; drawScreens(dist, rs, inZone); }
+  };
+
+  function drawScreens(dist, rs, inZone) {
+    const G = '#7dffb4', DIM = 'rgba(125,255,180,.35)';
+    // left: where the relay is, seen from the pod (a dot on a round scope; hollow when it is behind you)
+    { const { c2: c, tx } = screens[0]; c.fillStyle = '#04110a'; c.fillRect(0, 0, 256, 160); c.strokeStyle = DIM; c.lineWidth = 2;
+      c.beginPath(); c.arc(128, 84, 62, 0, 7); c.stroke(); c.beginPath(); c.arc(128, 84, 30, 0, 7); c.stroke(); c.beginPath(); c.moveTo(60, 84); c.lineTo(196, 84); c.moveTo(128, 18); c.lineTo(128, 150); c.stroke();
+      _v.copy(dockW).sub(S.pos).applyQuaternion(_q.copy(S.q).invert()).normalize();
+      const ang = Math.acos(clamp(-_v.z, -1, 1)), r = ang / Math.PI * 62, a2 = Math.atan2(-_v.y, _v.x);
+      c.fillStyle = G; c.strokeStyle = G; c.beginPath(); c.arc(128 + Math.cos(a2) * r, 84 + Math.sin(a2) * r, 6, 0, 7); if (_v.z < 0) c.fill(); else c.stroke();
+      c.font = '600 16px Consolas,monospace'; c.fillText('NAV', 10, 22); tx.needsUpdate = true; }
+    // middle: distance and speed
+    { const { c2: c, tx } = screens[1]; c.fillStyle = '#04110a'; c.fillRect(0, 0, 256, 160); c.fillStyle = G;
+      c.font = '600 15px Consolas,monospace'; c.fillText('RELAY 0417', 12, 24); c.fillText('DIST', 12, 64); c.fillText('REL V', 12, 120);
+      c.font = '700 34px Consolas,monospace'; c.fillText(fmtD(dist), 80, 72); c.fillText(rs.toFixed(rs < 100 ? 1 : 0), 80, 128);
+      c.font = '600 14px Consolas,monospace'; c.fillText('m/s', 210, 128); tx.needsUpdate = true; }
+    // right: the dock's two conditions
+    { const { c2: c, tx } = screens[2]; c.fillStyle = '#04110a'; c.fillRect(0, 0, 256, 160); c.font = '600 16px Consolas,monospace';
+      const row = (y, t, ok) => { c.fillStyle = ok ? G : DIM; c.fillRect(14, y - 14, 16, 16); c.fillText(t, 42, y); };
+      c.fillStyle = G; c.fillText('DOCK', 14, 24);
+      row(64, 'IN RING   ' + (dist < DOCK_D ? 'YES' : fmtD(Math.max(0, dist - DOCK_D))), dist < DOCK_D);
+      row(96, 'SPEED < ' + DOCK_V + '  ' + (rs < DOCK_V ? 'YES' : 'NO'), rs < DOCK_V);
+      c.strokeStyle = G; c.strokeRect(14, 120, 228, 18); c.fillStyle = G; c.fillRect(16, 122, 224 * clamp(S.dockT / DOCK_HOLD, 0, 1), 14);
+      tx.needsUpdate = true; }
+  }
+
+  POD.debug = { S, keys, dockWorld: () => dockWorld().clone(), dockNow() { dockWorld(); S.pos.copy(dockW); S.vel.copy(dockVel); }, near(d = 300) { dockWorld(); S.pos.copy(dockW).addScaledVector(padUp, d * 0.4).add(_v.set(d * 0.9, 0, 0)); S.vel.copy(dockVel); _m.lookAt(S.pos, dockW, AY); S.q.setFromRotationMatrix(_m); } };
+  return POD;
+}

@@ -662,6 +662,14 @@ box(0.5, 0.42, 0.5, M.chair, 37.6, 0.44, -3.6, { col: true, round: 0.05 }); box(
 for (const [z, s] of [[-3.0, 11], [-3.7, 12]]) { box(0.03, 0.34, 0.27, M.desk, 35.1, 1.75, z, { uv: false }); plane(0.24, 0.31, std({ map: textTex([['CERTIFICATE', 36, '700'], ['of Medical Practice', 22, '500'], ['', 30], ['M. LIN', 30, '700'], ['KERNEL HEALTH SYSTEMS', 18, '500']], { w: 256, h: 330, top: 40, bg: '#fbf8ef', border: '#c9a96a' }), roughness: 0.6 }), 35.117, 1.75, z, 0, Math.PI / 2, { dyn: true }); }
 const DESKFILE = box(0.24, 0.015, 0.32, std({ color: 0xe9d9a8, roughness: 0.8 }), 37.3, 0.785, -4.5, { cast: false, dyn: true });
 DESKFILE.visible = false;
+// the breaches (js/save.js SCF_BREACH) leave marks here, never explained: the pool's breach puts a fish tank in her office whose water never compiled
+const BREACH = (id) => { try { if (window.SCF_BREACH) return SCF_BREACH.has(id); return !!SAVE.get({ cinema: 'breachCinema', sat: 'breachSat' }[id]); } catch (e) { return false; } };
+if (BREACH('cinema')) {
+  box(0.46, 0.74, 0.92, M.desk, 39.5, 0.37, -4.85, { col: true });
+  box(0.42, 0.44, 0.86, std({ color: 0xdfe8ea, roughness: 0.05, transparent: true, opacity: 0.16, depthWrite: false }), 39.5, 0.96, -4.85, { cast: false, dyn: true, uv: false });
+  box(0.39, 0.34, 0.83, GREY, 39.5, 0.91, -4.85, { cast: false, dyn: true });
+  box(0.44, 0.03, 0.88, M.plastic, 39.5, 1.195, -4.85, { cast: false });
+}
 // pot plants: an urn of long leaves
 function plant(x, z, sc = 1) {
   const g = new THREE.Group(); g.position.set(x, 0, z); g.scale.setScalar(sc); world.add(g);
@@ -979,6 +987,8 @@ const skin = std({ color: 0xe6eef2, roughness: 0.6, envMapIntensity: 0.6 });   /
   };
   for (let k = 0; k < 46; k++) { const m = new THREE.Mesh(geo, mat), b = { m }; spawn(b, true); m.scale.setScalar(b.s); m.renderOrder = 2; CITY.add(m); AERO.bubbles.push(b); AERO.spawn = spawn; }
 }
+// the moon's breach: a red moon hangs in the perfect daytime sky, small, over the towers to the north
+if (BREACH('sat')) { const rm = new THREE.Mesh(new THREE.SphereGeometry(22, 32, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.95, 0.2, 0.15), fog: false })); rm.position.set(-70, 185, -600); CITY.add(rm); }
 CITY.traverse((o) => { o.userData.keep = true; o.userData.noAO = true; });
 function aeroTick(dt) {
   if (!CITY.visible) return; AERO.t += dt;

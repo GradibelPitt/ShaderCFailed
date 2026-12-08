@@ -1217,6 +1217,7 @@ function deathTick(dt) {
     DTH.im.instanceMatrix.needsUpdate = true; if (fx) fx.needsUpdate = true;
   }
   if (t > D_BURST + 1.5 && !B.said) { B.said = true; showMsg('PROCESS TERMINATED', '', 7); HUD.boss.style.opacity = '0'; S.mode = 'victory'; }
+  if (t > D_BURST + 5 && !B.said2 && window.SCF_ENDING && !window.SCF_ENDING.off) { B.said2 = true; B.ending = true; window.SCF_ENDING.go(); }   // js/endingroute.js: on to Dawn (ending.html)
   if (t > D_BURST + 8 && !B.said2) { B.said2 = true; showSub('Press E to fight again', 999); }
 }
 
@@ -1334,7 +1335,9 @@ function anchorTick(a, dt) {
 function hurtAnchor(a, p) {
   a.hp -= (window.SCF_DMG ? SCF_DMG(BAL.dmgBody * PHYREX.dmgMul, a.hp) : BAL.dmgBody * PHYREX.dmgMul); a.ax.hit(0.55); SPK.emit(p, 12, 4); SND.ping(p, false); hitmark(true);
   if (a.hp <= 0) { a.dead = true; S.xFreeze = XFREEZE; if (XL.length) SND.tsOn(); SND.boom(a.g.position, true); GORE.emit(a.g.position, 80, 7); SPK.emit(a.g.position, 60, 8); S.shake = 1;
-    const left = anchors.filter((x) => !x.dead).length; anchorHud(); if (left === 0) { S.plane.done = true; later(0.8, () => startTrans('out')); } }
+    const left = anchors.filter((x) => !x.dead).length; anchorHud();
+    if (PLANE && PLANE.patchBroken) { try { PLANE.patchBroken(left, anchors.length); } catch (e) {} }
+    if (left === 0) { S.plane.done = true; later(0.8, () => startTrans('out')); } }
 }
 function anchorHud() { const left = anchors.filter((x) => !x.dead).length; HUD.anch.innerHTML = `ANCHORS ${anchors.length - left} / ${anchors.length}<br><span style="font-size:11px;opacity:.7">break the anchors to tear your way out</span>`; HUD.anch.style.opacity = PLANE ? '1' : '0'; }
 function startDrag() {
@@ -1850,7 +1853,7 @@ addEventListener('keydown', (e) => {
   if (paused() || e.repeat) return;
   if (S.mode === 'fight' && S.bossTS > 0 && e.code === 'KeyR' && !e.repeat) useTimeStop();   // the one thing you can do while it holds you
   if (S.mode === 'fight' && !(S.bossTS > 0)) { if (e.code === 'Digit1') swapTo(0); if (e.code === 'KeyR' && !e.repeat) useTimeStop(); if (e.code === 'KeyQ' && !e.repeat) raiseShield(); if (e.code === 'KeyE' && !e.repeat) recall(); if (e.code === 'KeyF' && !e.repeat) toggleTP(); }   // R: the time stop at once, the gun stays in your hands
-  if (S.mode === 'victory' && e.code === 'KeyE' && B.said2) { rematch(); }
+  if (S.mode === 'victory' && e.code === 'KeyE' && B.said2 && !B.ending) { rematch(); }
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; dragging = false; PG.fireUp(); PG.aimUp(); });

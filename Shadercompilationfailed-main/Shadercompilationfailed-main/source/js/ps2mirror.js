@@ -409,8 +409,13 @@ export function buildMirror(o) {
     const chain = []; for (let p = src; p && p !== scene; p = p.parent) chain.push(p);
     ps2Scene.add(dst); recs.push({ src, dst, chain, inst: src.isInstancedMesh });
   }
+  // o.extra: groups that exist only on the other side of the glass (never in the real room), given in the real room's coordinates;
+  // o.extraAt: [x, y, z] where they stand: they are gone whenever you come within two metres of that spot
+  const extras = [];
+  for (const g of (o.extra || [])) { g.updateMatrixWorld(true); g.traverse((src) => { if (!src.isMesh) return; const dst = new THREE.Mesh(src.geometry, ps2Mat(src.material, src)); dst.matrixAutoUpdate = false; dst.matrixWorldAutoUpdate = false; dst.matrixWorld.multiplyMatrices(MM, src.matrixWorld); dst.frustumCulled = false; ps2Scene.add(dst); extras.push(dst); }); }
   function sync() {
     scene.updateMatrixWorld();
+    if (extras.length && o.extraAt) { const c = camera.position, ax = o.extraAt[0], az = o.extraAt[2], near = Math.hypot(c.x - ax, c.z - az) < 2 || Math.hypot(c.x - (2 * a - ax), c.z - az) < 2; for (const e of extras) e.visible = !near; }
     for (const r of recs) {
       let vis = true; for (const p of r.chain) if (!p.visible) { vis = false; break; }
       r.dst.visible = vis; if (!vis) continue;

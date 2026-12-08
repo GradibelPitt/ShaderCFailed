@@ -1172,7 +1172,9 @@ function interact() {
   P.g.visible = false; if (window.Equip) { window.Equip.add(P.id); window.Equip.say(P.got, 3.5); } pickSound();
   if (P.id === 'socket') startFall();
 }
-function syncPickups() { for (const P of pickups) P.g.visible = !(window.Equip && window.Equip.has(P.id)); if ((window.SCF_SAVE && window.SCF_SAVE.get('shelfDown')) || (window.Equip && window.Equip.has('socket'))) fallNow(); }
+function syncPickups() { for (const P of pickups) P.g.visible = !(window.Equip && window.Equip.has(P.id)); const SV = window.SCF_SAVE, gave = SV && Array.isArray(SV.get('adminItems')) ? SV.get('adminItems') : [];
+  // down only once the strip was really taken off that shelf: shelfDown, or (saves from before shelfDown) carrying it, unless Admin's Unlock all items gave it
+  if ((SV && SV.get('shelfDown')) || (window.Equip && window.Equip.has('socket') && !gave.includes('socket'))) fallNow(); }
 
 /* ------------------------------------------------------------------ */
 /* input                                                               */

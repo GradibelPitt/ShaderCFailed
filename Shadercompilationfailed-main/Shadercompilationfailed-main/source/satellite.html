@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en" data-level="sat">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShaderCompilationFailed · Relay 0417</title>
+<!-- Relay 0417: inside the satellite the pod docks to (from moonstation.html). A long fall down its maintenance shaft, the grapple
+     launcher to hang, swing and dodge, the broadcast fuses at the bottom, and out of the door back into the stair void (js/satellite.js). -->
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none;cursor:pointer;background:#000}
+  #err{position:fixed;left:12px;bottom:12px;max-width:80vw;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#f99;white-space:pre-wrap;display:none;z-index:5}
+</style>
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<script src="js/loading.js"></script>
+<canvas id="c" tabindex="0" aria-label="Relay 0417"></canvas>
+<div id="err"></div>
+<script>
+  window.__showErr = function (m) { var e = document.getElementById('err'); e.style.display = 'block'; e.textContent += String(m) + '\n'; };
+  window.addEventListener('error', function (e) { window.__showErr(e.message || (e.target && e.target.src) || 'error'); }, true);
+  window.addEventListener('unhandledrejection', function (e) { window.__showErr(e.reason && e.reason.message || e.reason); });
+  // The grapple here swings on a rope (js/satellite.js), not the reel-in of js/grapple.js: this page's clicks are taken first,
+  // before grapple.js (loaded by equip.js below) adds its own listener.
+  window.__SATHOOK = null;
+  window.addEventListener('mousedown', function (e) { if (window.__SATHOOK && window.__SATHOOK(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+</script>
+<script src="js/mouse.js"></script>
+<script src="js/save.js"></script>
+<script src="js/achieve.js"></script>
+<script src="js/progress.js"></script>
+<script src="js/gmenu.js"></script>
+<script src="js/objective.js"></script>
+<script src="js/equip.js"></script>
+<script type="module" src="js/satellite.js"></script>
+</body>
+</html>

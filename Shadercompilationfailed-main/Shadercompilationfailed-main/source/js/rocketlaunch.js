@@ -8,6 +8,7 @@
 // Kept in the save (window.SCF_SAVE):
 //   rocketAt        [x, y, z, yaw] where the rocket stands in the void (one block of it, repeated like everything there), or nothing
 //   rocketLaunched  true once it has taken you up
+//   rocketFlat      [x, y, z, yaw] where it took off from: after the flight it lies there, empty of air, for good (the story map, 2026-12-08)
 // A plain script, loaded after js/level2.js on every page that has the void; level2.js calls rocketTick and rocketDraw, level1.js's interact calls rocketE.
 'use strict';
 (function () {
@@ -15,6 +16,7 @@
   const RH = 7.2;           // how tall it stands once it has filled with air, in metres
   const RK = { at: null, grow: 1, prog: null, vao: null, n: 0, VP: null, busy: false, covered: false, told: false, aimed: false };
   { const a = S() && S().get('rocketAt'); if (Array.isArray(a) && a.length === 4) RK.at = a.slice(); }
+  { const a = S() && S().get('rocketFlat'); if (Array.isArray(a) && a.length === 4 && S().get('rocketLaunched')) RK.flat = a.slice(); }
 
   /* ---------------- the rocket itself ---------------- */
   // turned on a lathe and sewn from eight gores (each one bulging a little, like anything blown up), a red nose, four fins, a round window
@@ -82,16 +84,16 @@
 
   // drawn from js/level2.js, after the void, into the same picture and depth: once for every copy of the block near enough to see
   window.rocketDraw = function (C, VP) {
-    RK.VP = VP; if (!RK.at) return;
+    RK.VP = VP; if (!RK.at && !RK.flat) return;
     if (!RK.prog) build();
     const p = RK.prog; gl.useProgram(p.p); gl.uniformMatrix4fv(p.u.uVP, false, VP); gl.uniform3fv(p.u.uCam, C.eye); gl.uniform3fv(p.u.uFwd, C.F);
     gl.bindVertexArray(RK.vao);
     const g = RK.grow, e = g < 1 ? 1 - Math.pow(1 - g, 3) : 1, wob = g < 1 ? Math.sin(g * 26) * 0.06 * (1 - g) : 0, s = 0.18 + 0.82 * e;
-    const [x, y, z, yaw] = RK.at;
+    const flat = !RK.at, [x, y, z, yaw] = RK.at || RK.flat;
     for (let b = -3; b <= 3; b++) for (let c = -2; c <= 2; c++) for (let a = -2; a <= 2; a++) {
       const ox = x + a * VPX, oy = y + b * VPY, oz = z + c * VPZ, dx = ox - C.eye[0], dy = oy - C.eye[1], dz = oz - C.eye[2];
       if (dx * dx + dy * dy + dz * dz > 380 * 380) continue;
-      gl.uniformMatrix4fv(p.u.uM, false, model(ox, oy, oz, yaw, s * (1 - wob * 0.5), s * (1 + wob)));
+      gl.uniformMatrix4fv(p.u.uM, false, flat ? model(ox, oy + 0.01, oz, yaw, 1.12, 0.055) : model(ox, oy, oz, yaw, s * (1 - wob * 0.5), s * (1 + wob)));
       gl.drawArrays(gl.TRIANGLES, 0, RK.n);
     }
   };
@@ -155,7 +157,7 @@
   function launch() {
     RK.busy = true; if (EQ()) EQ().prompt(null);
     try { if (document.exitPointerLock && document.pointerLockElement) document.exitPointerLock(); } catch (e) {}
-    const sv = S(); if (sv) { sv.set('rocketAt', null); sv.set('rocketLaunched', true); }
+    const sv = S(); if (sv) { sv.set('rocketFlat', RK.at ? RK.at.slice() : null); sv.set('rocketAt', null); sv.set('rocketLaunched', true); }
     const cv = document.createElement('canvas'); cv.id = 'rkfly';
     cv.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:60;background:#000;opacity:0;transition:opacity .7s';
     document.body.appendChild(cv); requestAnimationFrame(() => { cv.style.opacity = '1'; });

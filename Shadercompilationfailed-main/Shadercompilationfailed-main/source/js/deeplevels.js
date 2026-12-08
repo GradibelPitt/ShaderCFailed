@@ -577,6 +577,11 @@ export function initLevels(K) {
         doors.push({ b, m, h, y0: 0, open: 0, lock: lock === undefined ? -1 : lock, lm, c: new V3((x0 + x1) / 2, 0, (z0 + z1) / 2) });
       },
       prop(m) { scene.add(m); props.push(m); },
+      // bits of the dream left lying about down here (the story: these yards were built out of his memories). Never explained.
+      pawn(x, y, z, s) { s = s || 1; const pts = [[0, 0], [0.22, 0], [0.22, 0.05], [0.17, 0.08], [0.15, 0.12], [0.09, 0.3], [0.07, 0.42], [0.12, 0.45], [0.07, 0.48], [0.1, 0.56], [0.1, 0.64], [0.06, 0.69], [0, 0.7]].map(([r, h]) => new THREE.Vector2(r * s, h * s)); const g = new THREE.LatheGeometry(pts, 16); g.translate(x, y, z); kit.geo(g, 14); },
+      seats(x0, x1, z, y, face) { for (let x = x0; x <= x1 + 1e-6; x += 0.62) { kit.abox(x - 0.26, y, z - 0.22, x + 0.26, y + 0.45, z + 0.22, 3); kit.abox(x - 0.27, y + 0.45, z - 0.25, x + 0.27, y + 0.55, z + 0.25, 15); kit.abox(x - 0.27, y + 0.55, z + face * 0.2, x + 0.27, y + 1.05, z + face * 0.3, 15); kit.abox(x + 0.27, y + 0.4, z - 0.25, x + 0.33, y + 0.7, z + 0.25, 1); } },
+      balls(cx, cz, y, r, n) { const g = new THREE.SphereGeometry(0.09, 10, 7), m = new THREE.MeshBasicMaterial({ color: 0xffffff }), im = new THREE.InstancedMesh(g, m, n), M4 = new THREE.Matrix4(), C = new THREE.Color(), COL = [[0.55, 0.08, 0.07], [0.07, 0.2, 0.5], [0.55, 0.45, 0.06], [0.08, 0.38, 0.12]]; for (let i = 0; i < n; i++) { const a = Math.random() * TAU, d = Math.sqrt(Math.random()) * r; M4.makeTranslation(cx + Math.cos(a) * d, y + 0.09 + (Math.random() < 0.15 ? 0.13 : 0), cz + Math.sin(a) * d); im.setMatrixAt(i, M4); im.setColorAt(i, C.setRGB(...COL[i % 4]).multiplyScalar(0.55)); } B.prop(im); },
+      cart(x, z, yaw) { const c = Math.cos(yaw), sn = Math.sin(yaw), Pt = (u, y, w) => new V3(x + u * c + w * sn, y, z - u * sn + w * c); for (const [u0, u1] of [[-0.3, 0.3]]) for (const w of [-0.45, 0.45]) kit.beam(Pt(u0, 0.95, w), Pt(u1, 0.95, w), 0.03, 0.03, 1); for (const u of [-0.3, 0.3]) kit.beam(Pt(u, 0.95, -0.45), Pt(u, 0.95, 0.45), 0.03, 0.03, 1); for (const [u, w] of [[-0.3, -0.45], [0.3, -0.45], [-0.3, 0.45], [0.3, 0.45]]) { kit.beam(Pt(u * 0.8, 0.15, w * 0.85), Pt(u, 0.95, w), 0.025, 0.025, 1); kit.abox(Pt(u * 0.8, 0, w * 0.85).x - 0.05, 0, Pt(u * 0.8, 0, w * 0.85).z - 0.05, Pt(u * 0.8, 0, w * 0.85).x + 0.05, 0.1, Pt(u * 0.8, 0, w * 0.85).z + 0.05, 3); } kit.beam(Pt(-0.32, 1.05, -0.6), Pt(0.32, 1.05, -0.6), 0.04, 0.04, 3); for (let i = -2; i <= 2; i++) kit.beam(Pt(i * 0.12, 0.5, -0.45), Pt(i * 0.12, 0.95, 0.45), 0.012, 0.012, 1); },
       take() {
         const m = new THREE.Mesh(kit.take(), deepMat); m.frustumCulled = false; scene.add(m);
         if (RY.P.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(RY.P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(RY.N, 3)); g.setAttribute('aIdx', new THREE.Float32BufferAttribute(RY.I, 1)); g.setAttribute('aT', new THREE.Float32BufferAttribute(RY.T, 1)); const r = new THREE.Mesh(g, rayMat); r.frustumCulled = false; r.renderOrder = 5; scene.add(r); }
@@ -772,6 +777,7 @@ export function initLevels(K) {
       // by the door: sandbags (crates, low), the start: a few boxes
       for (const [x, z] of [[-4, -29], [4, -29], [0, -25.5]]) B.crate(x, z, 2.6, 0.9, 1.0, 4);
       for (const [x, z] of [[-3, 21], [3.5, 23]]) B.crate(x, z, 1.4, 1.4, 1.2);
+      B.pawn(-3.2, 1.2, 21.1, 0.8);
       B.door(0, 0, -34, [0, 1]);
       for (const [x, z] of [[0, 24], [-13, 14], [-13, -4], [-13, -22], [13, 14], [13, -4], [13, -22], [0, -29]]) B.lamp([x, 6.6, z], [x, 0, z - 1], 5.5, 0.62, null, true);
       for (const [x, z] of [[-3, 6], [3, 6], [-3, -7], [3, -7]]) B.lamp([x, 3.4, z], null, 2.4, 0, [1, 0.85, 0.65]);
@@ -793,6 +799,7 @@ export function initLevels(K) {
       B.container(-12, -1.3, -6, 1.3, 2.6, 0, true); B.container(-3, -1.3, 3, 1.3, 2.6, 0, false); B.container(6, -1.3, 12, 1.3, 2.6, 0, true);
       B.container(-10.3, 6, -7.7, 12, 2.6, 0, true); B.container(7.7, 6, 10.3, 12, 2.6, 0, true);
       B.ramp(-1, 6.5, 1, 1.3, 0, 2.6, 'z', 0);
+      B.cart(-5.6, 14.4, 0.5);
       for (const [x, z] of [[3.2, 10.5], [-3.4, 11.5], [14, 3], [-14, -3], [14, -14], [-14, 14]]) B.crate(x, z, 1.3, 1.3, 1.2);
       for (const [x, z] of [[-15, -15], [15, -15], [-15, 15], [15, 15]]) { B.deco(x - 1.2, 0, z - 1.2, x + 1.2, 0.04, z + 1.2, 12); B.deco(x - 0.9, 0, z - 0.9, x + 0.9, 0.06, z + 0.9, 3); }
       B.door(0, 0, -18, [0, 1]);
@@ -864,6 +871,7 @@ export function initLevels(K) {
       B.block(-22, 14, -15, 22, 3.6, 15); B.rail(-15, 14, -15, 22, 3.6);
       for (const [x, z] of [[-1.5, 13.5], [1.6, 14], [-12, 4], [8, -9], [-8, -16], [17, -2], [-17, 7]]) B.crate(x, z, 1.6, 1.2, 1.2, 1);
       B.pad(0, 10, 0);
+      B.balls(-4.2, 6.2, 0, 1.1, 46);
       for (const [x, z] of [[-14, -14], [14, 14], [-14, 14], [14, -14]]) B.lamp([x, 9.5, z], [x * 0.4, 0, z * 0.4], 6, 0.6, [1, 0.82, 0.6], true);
       B.lamp([0, 13, 0], [0, 0, 0], 1.8, 0.4, [1, 0.8, 0.6], true); B.lamp([18, 7.5, -18], null, 2.5, 0, [1, 0.8, 0.6]);
       B.start = { p: [0, 0, 18], yaw: 0 };
@@ -917,6 +925,7 @@ export function initLevels(K) {
       for (const [x0, z0, x1, z1, y] of [[12, -2, 17, 4, 2], [-10, -26, -5, -22, 6]]) pl(x0, z0, x1, z1, y);
       for (const [x, z, h] of [[0, -60, 70], [-40, -10, 60], [36, -30, 50], [30, 30, 40], [-34, 26, 45]]) B.deco(x - 4, -60, z - 4, x + 4, h, z + 4, 4);
       B.pad(8, 8, -34);
+      { const lw = new THREE.Mesh(new THREE.PlaneGeometry(8, 7), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.55, 0.58, 0.62), transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); lw.position.set(8, 11.5, -38.05); B.prop(lw); }
       for (const [x, y, z] of [[0, 4, 26], [0, 4, 5], [7, 8, -13], [-20, 8, -14], [-20, 12, -33], [8, 12, -33], [-7, 7, -13]]) B.lamp([x, y, z], [x, y - 6, z], 4.5, 0.5, [0.8, 0.9, 1.0], true);
       B.lamp([14.5, 5, 1], null, 2, 0, [1, 0.5, 0.3]); B.lamp([-7.5, 9, -24], null, 2, 0, [1, 0.5, 0.3]);
       B.start = { p: [0, 0, 27], yaw: 0 };
@@ -946,6 +955,7 @@ export function initLevels(K) {
       for (const [x, z, w, d, h] of crates) B.crate(x, z, w, d, h);
       const wreck = (x0, z0, x1, z1) => { B.box(x0, 0, z0, x1, 3.6, z1, 1, { nowalk: true }); B.box(x0 + 1, 3.6, z0 + 1, x1 - 1, 5, z1 - 1, 1, { nowalk: true }); B.deco(x0 - 3, 1.8, (z0 + z1) / 2 - 1, x0, 2.2, (z0 + z1) / 2 + 1, 1); B.deco(x1, 1.8, (z0 + z1) / 2 - 1, x1 + 3, 2.2, (z0 + z1) / 2 + 1, 1); for (let z = Math.min(z0, z1) + 1; z < Math.max(z0, z1) - 1; z += 2) B.deco(x0 - 0.02, 2.2, z, x1 + 0.02, 2.8, z + 1.2, 13); };
       wreck(-8, -44, 1, -30); wreck(2, -84, 10, -70);
+      B.seats(12, 16.4, -1, 0, -1);
       B.door(0, 7, L1, [0, 1]);
       for (let z = L0 - 6; z > L1; z -= 18) for (const x of [-9, 9]) B.lamp([x, HH - 0.8, z], [x * 0.6, 0, z - 2], 6, 0.6, null, true);
       for (let z = -20; z > L1; z -= 22) { B.lamp([-18.5, 9.5, z], null, 2, 0, [1, 0.6, 0.35]); B.lamp([18.5, 9.5, z - 11], null, 2, 0, [1, 0.6, 0.35]); }

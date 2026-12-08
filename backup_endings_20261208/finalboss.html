@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-level="finalboss">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShaderCompilationFailed · The Kernel</title>
+<!-- The final boss, the Kernel: a red and black cube (js/finalboss.js, js/cubeboss.js): a page of its own for now. Nothing leads here yet. -->
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  #c{position:fixed;inset:0;width:100%;height:100%;display:none;outline:none;cursor:pointer;background:#000}
+  #err{position:fixed;left:12px;bottom:12px;max-width:80vw;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#f99;white-space:pre-wrap;display:none;z-index:5}
+  /* G in this level: no book, no menu, one line (a Trajan-like capital serif, as in the soulslikes: Cinzel, SIL Open Font License) */
+  #fbG{position:fixed;left:0;right:0;bottom:max(140px,15vh);display:flex;justify-content:center;padding:14px 0;z-index:50;pointer-events:none;opacity:0;transition:opacity .9s ease;background:linear-gradient(90deg,transparent,rgba(0,0,0,.35) 30%,rgba(0,0,0,.35) 70%,transparent)}
+  #fbG.on{opacity:1;transition:opacity .5s ease}
+  #fbG span{font-family:'Cinzel','Trajan Pro','Optima',Georgia,serif;font-weight:400;font-size:clamp(18px,2.6vw,40px);letter-spacing:.32em;color:#d8d2c4;text-shadow:0 0 18px rgba(0,0,0,.9),0 2px 3px #000;padding-left:.32em}
+</style>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400&display=swap" rel="stylesheet">
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<script src="js/loading.js"></script>
+<canvas id="c" tabindex="0" aria-label="The Kernel"></canvas>
+<div id="err"></div>
+<script>
+  // errors: to the console only, each message once (no red text over the game); add ?debug to the address to see them on screen too
+  window.__showErr = (function () { var seen = {}, dbg = /[?&]debug\b/.test(location.search); return function (m) { m = String(m); if (seen[m]) return; seen[m] = 1; console.error('[finalboss]', m);
+    if (dbg) { var e = document.getElementById('err'); e.style.display = 'block'; e.textContent += m + '\n'; } }; })();
+  window.addEventListener('error', function (e) { window.__showErr(e.message || (e.target && e.target.src) || 'error'); }, true);
+  window.addEventListener('unhandledrejection', function (e) { window.__showErr(e.reason && e.reason.message || e.reason); });
+</script>
+<script src="js/mouse.js"></script>
+<script src="js/save.js"></script>
+<script src="js/achieve.js"></script>
+<script src="js/progress.js"></script>
+<div id="fbG"><span>ENJOY YOUR SWEET DEATH</span></div>
+<script>
+  // G here shows only the line above, low on the screen, and the fight goes on (no pause): it fades in, stays a moment, fades out.
+  // It is caught before js/gmenu.js, which stays loaded for its settings but never opens in this level.
+  (function () {
+    var el = document.getElementById('fbG'), tid = 0; window.SCF_FB_G = false;
+    function show() { el.classList.add('on'); clearTimeout(tid); tid = setTimeout(function () { el.classList.remove('on'); }, 3200); }
+    window.addEventListener('keydown', function (e) {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.code !== 'KeyG') return;
+      e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) show();
+    }, true);
+    window.addEventListener('keyup', function (e) { if (e.code === 'KeyG') e.stopImmediatePropagation(); }, true);
+  })();
+</script>
+<script src="js/gmenu.js"></script>
+<script type="module" src="js/finalboss.js"></script>
+</body>
+</html>

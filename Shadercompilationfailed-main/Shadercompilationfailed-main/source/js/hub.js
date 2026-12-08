@@ -23,7 +23,10 @@ const HUB_VIS=5; // at most this many lines on the screen at once
 function hubRows(){
   const v=(window.SCF_SAVE&&Array.isArray(SCF_SAVE.get('visited')))?SCF_SAVE.get('visited'):[];
   const all=!!(window.SCF_SAVE&&SCF_SAVE.get('allLevels')); // Admin settings: every level unlocked for this save
-  const rows=HUB_BASE.concat(HUB_LATER.filter(r=>all||v.includes(r.need||r.go))).map(r=>Object.assign({},r)),n=rows.length,m=Math.min(n,HUB_VIS),gap=Math.min(0.26,0.84/m);
+  const rows=HUB_BASE.concat(HUB_LATER.filter(r=>all||v.includes(r.need||r.go))).map(r=>Object.assign({},r));
+  // the hub's breach (STAIRS.EXE, js/save.js SCF_BREACH): one more line, grey, that nothing happens on. Never explained.
+  try{if(window.SCF_BREACH&&SCF_BREACH.has('hub'))rows.push({label:'BLACK TOWER',dead:true});}catch(e){}
+  const n=rows.length,m=Math.min(n,HUB_VIS),gap=Math.min(0.26,0.84/m);
   // more lines than fit: HUB_VIS at a time, and the mouse wheel (aimed at the screen) scrolls the rest into view
   const top=hubRows.top=Math.max(0,Math.min(hubRows.top||0,n-m));
   rows.forEach((r,i)=>{r.y=0.5+(i-top-(m-1)/2)*gap;r.off=i<top||i>=top+m;});ROW_H=gap*0.77;HUB_ROWS=rows;hubRows.more=[top>0,top+m<n];if(hubRows.ready)HB.dirty=true;
@@ -169,7 +172,7 @@ function hubPaint(){
   HUB_ROWS.forEach((r,i)=>{if(r.off)return;
     const on=HB.pick>=0?(HB.pick===i&&HB.blink===0):HB.hover===i,y=r.y*H;
     if(on){g.fillStyle='#000';g.fillRect(ROW_U0*W,y-ROW_H*H/2,(ROW_U1-ROW_U0)*W,ROW_H*H);}
-    g.fillStyle=on?'#fff':'#000';g.fillText(r.label,W/2,y+H*0.008);});
+    g.fillStyle=r.dead?'#b4b4b4':on?'#fff':'#000';g.fillText(r.label,W/2,y+H*0.008);});
   // little arrows: more lines above / below (wheel to see them)
   const mo=hubRows.more||[];g.fillStyle='#000';
   for(const k of [0,1])if(mo[k]){const y=k?H*0.955:H*0.045,s=H*0.025*(k?1:-1);g.beginPath();g.moveTo(W/2-s*1.6,y-s/2);g.lineTo(W/2+s*1.6,y-s/2);g.lineTo(W/2,y+s/2);g.closePath();g.fill();}
@@ -189,7 +192,7 @@ function hubRow(pt){
   const q=hubRay(pt),o=q.o,d=q.d;if(o[2]<=ST||d[2]>-1e-4)return -1;
   const t=(ST-o[2])/d[2],x=o[0]+d[0]*t,y=o[1]+d[1]*t,u=(x+SW)/(2*SW),v=1-y/SH;
   if(t>120||u<ROW_U0||u>ROW_U1)return -1;
-  for(let i=0;i<HUB_ROWS.length;i++)if(!HUB_ROWS[i].off&&Math.abs(v-HUB_ROWS[i].y)<=ROW_H/2)return i;
+  for(let i=0;i<HUB_ROWS.length;i++)if(!HUB_ROWS[i].off&&!HUB_ROWS[i].dead&&Math.abs(v-HUB_ROWS[i].y)<=ROW_H/2)return i;
   return -1;
 }
 // is that ray on the screen at all (for the wheel)

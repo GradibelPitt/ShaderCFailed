@@ -1,0 +1,809 @@
+// Relay 0417 (the satellite over the Moon Station). The pod docks on top of it (moonstation.html, then this page).
+// Inside, it is one long maintenance shaft, nine metres across and 860 metres deep, with the broadcast room at the bottom.
+// You open the hatch in the docking collar and drop. All the way down, things cross the shaft: beams, plates with holes (some turning),
+// rotors, pistons out of the walls, and grids of red broadcast light that switch on and off. The grapple launcher (js/equip.js 'grapple')
+// works differently here: the line does not reel you in to the spot, it holds you on a rope. Hook a wall to hang and wait, to swing across,
+// or to stop short of something; right click or Space lets go and you keep your swing. Landing hard on something hurts (the shared
+// health bar, js/hpbar.js; Admin's Unlimited health is honoured); at zero you start again from the last ring of lights you fell past.
+// At the bottom a field slows you down. In the broadcast room a wall of screens lists patients, every one of them BROADCASTING, yours too:
+//   S-0417  STAMP 71%  BROADCASTING
+// Four fuses (E). With each one the Moon in the window turns redder; with the last your line reads SIGNAL LOST and the room goes red.
+// The last fuse stays in your hand (item 'fuse', Relay fuse). The door opens: a short platform, the red Moon, and nothing. Walk off it,
+// fall into white, and you are back in the grey stair void (level2.html#level-2).
+// Kept in the save: the breach, through js/save.js SCF_BREACH.set('sat') (save key breachSat; the Moon is red from then on),
+// relayFuse (true once you have the fuse). Always first person.
+// Debug: ?test (no pause without the mouse lock), window.__sat: go(depth), bottom(), pullAll(), S (the state).
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { createHPBar } from './hpbar.js';
+
+const V3 = THREE.Vector3;
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const lerp = (a, b, k) => a + (b - a) * k;
+const TEST = /[?&]test\b/.test(location.search);
+const SAVE = window.SCF_SAVE || { get: () => undefined, set() {} };
+const BREACH = () => window.SCF_BREACH;
+const breached = () => { try { const B = BREACH(); return B ? !!B.has('sat') : !!SAVE.get('breachSat'); } catch (e) { return false; } };
+
+/* ---------------- measures (metres) ---------------- */
+const R = 9;               // the shaft's radius
+const FLOOR = 860;         // the broadcast room's floor is at y = -FLOOR (the collar's floor is y = 0)
+const CR = 4, CH = 3.2;    // the docking collar: radius, height
+const HATCH = 1.7;         // the hatch in its floor
+const BR = 0.42, HH = 0.85, EYE = 1.62;   // you: radius, half height (centre = feet + HH), eyes over the feet
+const GRAV = 15, TERM = 32, AIR_ACC = 20, AIR_MAX = 8, WALK = 4.4, RUN = 6.8, JUMP = 4.6;
+const REACH = 45, SHOOT = 90, REEL = 9, ROPE_MIN = 2.4;
+const AD = 0, ADW = 0.13;          // the door: angle (from +z towards +x, as three's cylinders count), half width (radians)
+const AW = 0.78, AWW = 0.32;       // the window
+const AF = 1.42;                   // the fuse panel
+const AC = -0.78;                  // the screens
+const BRAKE = 58;                  // the slowing field: this far over the floor
+const at = (a, r, y) => new V3(r * Math.sin(a), y, r * Math.cos(a));
+
+/* ---------------- renderer, scene ---------------- */
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight, false);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x020306);
+const FOG = new THREE.Color(0x05070c);
+scene.fog = new THREE.FogExp2(FOG, 0.0105);
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 1600);
+camera.rotation.order = 'YXZ';
+scene.add(camera);
+
+/* ---------------- textures drawn in code ---------------- */
+function cv(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; }
+function rnd(seed) { let a = seed | 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function panelTex() {
+  const [c, g] = cv(512, 512), r = rnd(7);
+  g.fillStyle = '#40464e'; g.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 900; i++) { const v = 52 + r() * 22 | 0; g.fillStyle = `rgba(${v},${v + 4},${v + 10},.18)`; g.fillRect(r() * 512, r() * 512, 2 + r() * 30, 1 + r() * 3); }
+  // panels: two tall, one wide, seams and rivets
+  const P = [[0, 0, 256, 320], [256, 0, 256, 192], [256, 192, 256, 128], [0, 320, 512, 192]];
+  for (const [x, y, w, h] of P) {
+    const sh = 60 + r() * 14 | 0; g.fillStyle = `rgb(${sh},${sh + 5},${sh + 12})`; g.fillRect(x + 4, y + 4, w - 8, h - 8);
+    g.strokeStyle = '#1b1e22'; g.lineWidth = 4; g.strokeRect(x + 2, y + 2, w - 4, h - 4);
+    g.strokeStyle = 'rgba(255,255,255,.08)'; g.lineWidth = 1; g.strokeRect(x + 7, y + 7, w - 14, h - 14);
+    g.fillStyle = '#23272c'; for (let k = 14; k < w - 8; k += 32) { g.fillRect(x + k, y + 9, 3, 3); g.fillRect(x + k, y + h - 12, 3, 3); }
+  }
+  g.fillStyle = 'rgba(210,170,40,.75)'; for (let k = 0; k < 512; k += 28) { g.beginPath(); g.moveTo(k, 300); g.lineTo(k + 14, 300); g.lineTo(k + 4, 318); g.lineTo(k - 10, 318); g.fill(); }
+  g.fillStyle = 'rgba(230,230,230,.5)'; g.font = 'bold 18px monospace'; g.fillText('RELAY 0417', 280, 40); g.fillText('MAINT-A', 24, 360); g.font = '12px monospace'; g.fillText('NO STEP', 300, 240);
+  g.fillStyle = 'rgba(0,0,0,.25)'; for (let i = 0; i < 40; i++) g.fillRect(r() * 512, 0, 1 + r() * 2, 512);   // drips
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+function hazardTex() {
+  const [c, g] = cv(128, 32); g.fillStyle = '#1a1a1a'; g.fillRect(0, 0, 128, 32); g.fillStyle = '#d8a417';
+  for (let k = -32; k < 160; k += 32) { g.beginPath(); g.moveTo(k, 32); g.lineTo(k + 16, 32); g.lineTo(k + 32, 0); g.lineTo(k + 16, 0); g.fill(); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function moonTex() {
+  const [c, g] = cv(1024, 512), r = rnd(31);
+  g.fillStyle = '#a3a29d'; g.fillRect(0, 0, 1024, 512);
+  for (let i = 0; i < 3000; i++) { const v = 130 + r() * 60 | 0; g.fillStyle = `rgba(${v},${v},${v - 4},.12)`; g.fillRect(r() * 1024, r() * 512, 1 + r() * 6, 1 + r() * 6); }
+  for (let i = 0; i < 18; i++) { g.fillStyle = `rgba(58,58,62,${0.18 + r() * 0.22})`; g.beginPath(); g.ellipse(r() * 1024, 90 + r() * 330, 50 + r() * 150, 30 + r() * 90, r() * 3, 0, 7); g.fill(); }
+  for (let i = 0; i < 260; i++) {
+    const x = r() * 1024, y = 20 + r() * 472, s = 1.5 + Math.pow(r(), 4) * 34;
+    const gr = g.createRadialGradient(x + s * 0.2, y + s * 0.2, s * 0.1, x, y, s); gr.addColorStop(0, 'rgba(40,40,42,.35)'); gr.addColorStop(0.8, 'rgba(70,70,72,.18)'); gr.addColorStop(1, 'rgba(230,230,225,.22)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, s, 0, 7); g.fill();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function labelTex(text, w = 512, h = 128, col = '#d9dde2') {
+  const [c, g] = cv(w, h); g.clearRect(0, 0, w, h); g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, 0, w, h);
+  g.fillStyle = col; g.font = `bold ${h * 0.55 | 0}px monospace`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, w / 2, h / 2);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+
+/* ---------------- materials ---------------- */
+const TX = { panel: panelTex(), hazard: hazardTex() };
+const wallMat = new THREE.MeshStandardMaterial({ map: TX.panel, color: 0xb9c0c8, roughness: 0.62, metalness: 0.55, side: THREE.BackSide });
+TX.panel.repeat.set(-10, FLOOR / 7);   // (negative: seen from inside, the painted words read the right way round)
+const hullTex = TX.panel.clone(); hullTex.repeat.set(10, 12); hullTex.needsUpdate = true;
+const hullMat = new THREE.MeshStandardMaterial({ map: hullTex, color: 0xd6d9dc, roughness: 0.5, metalness: 0.6 });
+const bandTex = TX.panel.clone(); bandTex.repeat.set(10, 0.6); bandTex.needsUpdate = true;
+const bandTexIn = TX.panel.clone(); bandTexIn.repeat.set(-10, 0.6); bandTexIn.needsUpdate = true;
+const bandMatIn = new THREE.MeshStandardMaterial({ map: bandTexIn, color: 0xb9c0c8, roughness: 0.62, metalness: 0.55, side: THREE.BackSide });
+const bandMatOut = new THREE.MeshStandardMaterial({ map: bandTex, color: 0xd6d9dc, roughness: 0.5, metalness: 0.6 });
+const metal = new THREE.MeshStandardMaterial({ color: 0x5d646d, roughness: 0.45, metalness: 0.8 });
+const darkMetal = new THREE.MeshStandardMaterial({ color: 0x2b2f35, roughness: 0.55, metalness: 0.7 });
+const hazMat = new THREE.MeshStandardMaterial({ map: TX.hazard, roughness: 0.5, metalness: 0.4 });
+const lampRed = new THREE.MeshStandardMaterial({ color: 0x220000, emissive: 0xff2a1a, emissiveIntensity: 3 });
+const lampGreen = new THREE.MeshStandardMaterial({ color: 0x002200, emissive: 0x39ff8a, emissiveIntensity: 1.5 });
+const stripMat = new THREE.MeshStandardMaterial({ color: 0x111418, emissive: 0x9fc4ff, emissiveIntensity: 0.8 });
+const ringMat = new THREE.MeshStandardMaterial({ color: 0x111418, emissive: 0xcfe2ff, emissiveIntensity: 1.4 });
+const cpMat = new THREE.MeshStandardMaterial({ color: 0x111418, emissive: 0xffc46a, emissiveIntensity: 2.6 });
+
+/* ---------------- the shaft ---------------- */
+const hookables = [];       // meshes the hook bites into
+function add(mesh, hook = true, parent = scene) { parent.add(mesh); if (hook) hookables.push(mesh); return mesh; }
+// a band of wall with gaps in it (the door, the window): [angle, half width] each
+function band(r, y0, y1, gaps, mat) {
+  const g = gaps.slice().sort((a, b) => (a[0] - a[1]) - (b[0] - b[1])), parts = [];
+  let a = -Math.PI;
+  const norm = (x) => { while (x < -Math.PI) x += Math.PI * 2; while (x >= Math.PI) x -= Math.PI * 2; return x; };
+  for (const [c, w] of g) { const s = norm(c - w); if (s > a) parts.push([a, s - a]); a = norm(c + w); }
+  if (Math.PI > a) parts.push([a, Math.PI - a]);
+  for (const [s, l] of parts) {
+    const geo = new THREE.CylinderGeometry(r, r, y1 - y0, Math.max(3, Math.ceil(64 * l / (Math.PI * 2))), 1, true, s, l);
+    const m = new THREE.Mesh(geo, mat); m.position.y = (y0 + y1) / 2; add(m);
+  }
+}
+{
+  const top = -FLOOR + 5;
+  const main = new THREE.Mesh(new THREE.CylinderGeometry(R, R, -top, 64, 1, true), wallMat); main.position.y = top / 2; add(main);
+  // the bottom four metres, with the door and the window cut out of them (inside and outside)
+  const F = -FLOOR, door = [AD, ADW], win = [AW, AWW];
+  for (const [r, m] of [[R, bandMatIn], [R + 0.35, bandMatOut]]) {
+    band(r, F, F + 1.4, [door], m); band(r, F + 1.4, F + 2.8, [door, win], m); band(r, F + 2.8, F + 3.6, [win], m); band(r, F + 3.6, F + 5, [], m);
+  }
+  const hull = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.35, R + 0.35, 120, 64, 1, true), hullMat); hull.position.y = F + 5 + 60; add(hull);
+  const cap = new THREE.Mesh(new THREE.CircleGeometry(R + 0.35, 64), hullMat); cap.rotation.x = Math.PI / 2; cap.position.y = F - 0.35; add(cap);
+  // the cabin's floor: grating, a landing ring
+  const fl = new THREE.Mesh(new THREE.CircleGeometry(R, 64), new THREE.MeshStandardMaterial({ map: (() => { const t = TX.panel.clone(); t.repeat.set(3, 3); t.needsUpdate = true; return t; })(), color: 0x8a9096, roughness: 0.7, metalness: 0.6 }));
+  fl.rotation.x = -Math.PI / 2; fl.position.y = F; add(fl);
+  const pad = new THREE.Mesh(new THREE.RingGeometry(2.2, 2.45, 64), cpMat); pad.rotation.x = -Math.PI / 2; pad.position.y = F + 0.01; add(pad, false);
+  // the window's glass, and the door
+  const glass = new THREE.Mesh(new THREE.CylinderGeometry(R - 0.05, R - 0.05, 1.4, 16, 1, true, AW - AWW, AWW * 2), new THREE.MeshStandardMaterial({ color: 0x9fc0ff, transparent: true, opacity: 0.12, roughness: 0.05, metalness: 0.2, side: THREE.DoubleSide, depthWrite: false }));
+  glass.position.y = F + 2.1; add(glass, false);
+  // ribs on the wall every 8 m, light rings every 24 m, four light strips all the way down, cables
+  const RIBS = Math.floor((FLOOR - 8) / 8), PER = 12;
+  const ribs = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.35, 0.9), darkMetal, RIBS * PER); const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S1 = new V3(1, 1, 1);
+  let k = 0; for (let i = 0; i < RIBS; i++) for (let j = 0; j < PER; j++) { const a = (j + (i % 2) * 0.5) / PER * Math.PI * 2, p = at(a, R - 0.25, -6 - i * 8); Q.setFromAxisAngle(new V3(0, 1, 0), a); M.compose(p, Q, S1); ribs.setMatrixAt(k++, M); }
+  add(ribs);
+  const NR = Math.floor(FLOOR / 24);
+  const rings = new THREE.InstancedMesh(new THREE.TorusGeometry(R - 0.08, 0.07, 6, 72), ringMat, NR);
+  for (let i = 0; i < NR; i++) { M.compose(new V3(0, -12 - i * 24, 0), new THREE.Quaternion().setFromAxisAngle(new V3(1, 0, 0), Math.PI / 2), S1); rings.setMatrixAt(i, M); }
+  add(rings, false);
+  for (let j = 0; j < 4; j++) { const a = j * Math.PI / 2 + Math.PI / 4, s = new THREE.Mesh(new THREE.BoxGeometry(0.14, FLOOR - 10, 0.06), stripMat); s.position.copy(at(a, R - 0.04, -(FLOOR - 10) / 2 - 2)); s.rotation.y = a; add(s, false); }
+  for (let j = 0; j < 3; j++) { const a = j * 2.1 + 0.4, c = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, FLOOR - 6, 6), darkMetal); c.position.copy(at(a, R - 0.55, -(FLOOR - 6) / 2)); add(c); }
+  // depth marks
+  for (let d = 100; d < FLOOR - 40; d += 100) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.8), new THREE.MeshBasicMaterial({ map: labelTex('-' + d + ' M'), transparent: true, fog: true }));
+    const a = (d / 100) * 1.3; m.position.copy(at(a, R - 0.09, -d + 1.5)); m.rotation.y = a + Math.PI; add(m, false);
+  }
+}
+
+/* ---------------- the docking collar (where the pod lets you in) ---------------- */
+const collar = {};
+{
+  const w = new THREE.Mesh(new THREE.CylinderGeometry(CR, CR, CH, 40, 1, true), wallMat.clone()); w.material.map = TX.panel.clone(); w.material.map.repeat.set(-4, 0.5); w.material.map.needsUpdate = true; w.position.y = CH / 2; add(w);
+  const ceil = new THREE.Mesh(new THREE.CircleGeometry(CR, 40), darkMetal); ceil.rotation.x = Math.PI / 2; ceil.position.y = CH; add(ceil);
+  const clampRing = new THREE.Mesh(new THREE.TorusGeometry(1.4, 0.08, 8, 40), ringMat); clampRing.rotation.x = Math.PI / 2; clampRing.position.y = CH - 0.05; add(clampRing, false);
+  // the floor of the collar is the roof of the shaft: a plate with the hatch hole (a ring), under the hole two doors that slide apart
+  const roofShape = new THREE.Shape(); roofShape.absarc(0, 0, R + 0.2, 0, Math.PI * 2, false); const hole = new THREE.Path(); hole.absarc(0, 0, HATCH, 0, Math.PI * 2, true); roofShape.holes.push(hole);
+  const roof = new THREE.Mesh(new THREE.ExtrudeGeometry(roofShape, { depth: 0.3, bevelEnabled: false, curveSegments: 48 }), metal); roof.rotation.x = -Math.PI / 2; roof.position.y = -0.3; add(roof);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(HATCH + 0.06, 0.05, 6, 48), hazMat); rim.rotation.x = Math.PI / 2; rim.position.y = 0.01; add(rim, false);
+  collar.doors = [];
+  for (const s of [-1, 1]) {
+    const d = new THREE.Mesh(new THREE.CylinderGeometry(HATCH + 0.1, HATCH + 0.1, 0.18, 32, 1, false, s > 0 ? 0 : Math.PI, Math.PI), hazMat); d.position.y = -0.42; add(d); collar.doors.push(d); d.userData.s = s;
+  }
+  // the console: a screen that says where you are
+  const [c, g] = cv(512, 320); collar.screen = { c, g, t: new THREE.CanvasTexture(c) }; collar.screen.t.colorSpace = THREE.SRGBColorSpace;
+  const desk = new THREE.Group(); desk.position.copy(at(Math.PI, CR - 0.45, 0)); desk.rotation.y = 0; scene.add(desk);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.1, 0.6), darkMetal); body.position.y = 0.55; desk.add(body); hookables.push(body);
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.8), new THREE.MeshBasicMaterial({ map: collar.screen.t })); scr.position.set(0, 1.55, 0.1); scr.rotation.x = -0.18; desk.add(scr);
+  const bez = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.92, 0.08), metal); bez.position.set(0, 1.55, 0.04); bez.rotation.x = -0.18; desk.add(bez);
+  const lever = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.35, 0.12), lampRed); lever.position.set(0.45, 1.2, 0.18); desk.add(lever); collar.lever = lever;
+  collar.desk = desk;
+  const lamp = new THREE.PointLight(0xffe2c0, 5, 9, 1.4); lamp.position.set(0, CH - 0.4, 0); scene.add(lamp); collar.lamp = lamp;
+}
+function drawCollarScreen(open) {
+  const { g, t } = collar.screen; g.fillStyle = '#04130a'; g.fillRect(0, 0, 512, 320);
+  g.font = 'bold 30px monospace'; g.fillStyle = '#5dff9a'; g.fillText('RELAY 0417', 24, 50);
+  g.font = '22px monospace'; g.fillStyle = '#3fcf78';
+  g.fillText('STATUS  BROADCASTING', 24, 100); g.fillText('UPLINK  S-0417  71%', 24, 136); g.fillText('MAINT SHAFT  860 M', 24, 172);
+  g.fillStyle = open ? '#ffb347' : '#5dff9a'; g.fillText(open ? 'HATCH   OPEN' : 'HATCH   SEALED', 24, 220);
+  g.fillStyle = 'rgba(0,0,0,.25)'; for (let y = 0; y < 320; y += 3) g.fillRect(0, y, 512, 1);
+  t.needsUpdate = true;
+}
+drawCollarScreen(false);
+
+/* ---------------- what crosses the shaft ---------------- */
+// Each obstacle: obj (a Group, no scale: its collision shape is in its own frame), col: { box: [hx, hy, hz] } or { plate: th, holes: [[x, z, r]...] },
+// y (for culling), tick(t) (moves it), hurt (damage just for touching it: things that move), laser: { on() }.
+const OBS = [];
+const LASERS = [];
+function lamp(parent, x, y, z, mat = lampRed, s = 0.12) { const m = new THREE.Mesh(new THREE.SphereGeometry(s, 8, 6), mat); m.position.set(x, y, z); parent.add(m); return m; }
+function beam(y, ang, o = {}) {
+  const w = o.w || 1.3, th = o.th || 0.8, half = R + 0.3, obj = new THREE.Group(); obj.position.y = y; obj.rotation.y = ang; scene.add(obj);
+  const m = new THREE.Mesh(new THREE.BoxGeometry(half * 2, th, w), o.spin ? hazMat : metal); add(m, true, obj);
+  if (!o.spin) { const h = new THREE.Mesh(new THREE.BoxGeometry(half * 2, 0.1, w + 0.02), hazMat); h.position.y = th / 2; add(h, false, obj); }
+  for (let x = -6; x <= 6; x += 3) lamp(obj, x, -th / 2 - 0.05, 0);
+  const ob = { obj, y, col: { box: [half, th / 2, w / 2] }, hurt: o.spin ? 16 : 0, a0: ang, spin: o.spin || 0 };
+  if (o.spin) ob.tick = (t) => { obj.rotation.y = ob.a0 + ob.spin * t; };
+  OBS.push(ob); return ob;
+}
+function rotor(y, arms, spin, a0 = 0) {   // arms from a hub in the middle to the wall, turning
+  const obj = new THREE.Group(); obj.position.y = y; scene.add(obj);
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 1.2, 16), darkMetal); add(hub, true, obj);
+  const list = [];
+  for (let i = 0; i < arms; i++) {
+    const g = new THREE.Group(); g.rotation.y = i / arms * Math.PI * 2; obj.add(g);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(R - 0.6, 0.7, 1.1), hazMat); m.position.x = (R - 0.6) / 2 + 0.3; add(m, true, g);
+    lamp(g, R - 1, -0.4, 0);
+    const ob = { obj: g, y, col: { box: [(R - 0.6) / 2, 0.35, 0.55], off: (R - 0.6) / 2 + 0.3 }, hurt: 18 }; OBS.push(ob); list.push(ob);
+  }
+  OBS.push({ obj, y, col: { box: [0.9, 0.6, 0.9] }, hurt: 0, tick: (t) => { obj.rotation.y = a0 + spin * t; } });
+  return list;
+}
+function plate(y, holes, o = {}) {
+  const th = o.th || 0.6, sh = new THREE.Shape(); sh.absarc(0, 0, R + 0.2, 0, Math.PI * 2, false);
+  for (const [x, z, r] of holes) { const p = new THREE.Path(); p.absarc(x, -z, r, 0, Math.PI * 2, true); sh.holes.push(p); }
+  const geo = new THREE.ExtrudeGeometry(sh, { depth: th, bevelEnabled: false, curveSegments: 40 }); geo.rotateX(-Math.PI / 2); geo.translate(0, -th / 2, 0);
+  const obj = new THREE.Group(); obj.position.y = y; scene.add(obj);
+  const m = new THREE.Mesh(geo, o.spin ? darkMetal : metal); add(m, true, obj);
+  for (const [x, z, r] of holes) {   // a green ring of light round every hole: the way through
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.07, 6, 40), lampGreen); ring.rotation.x = Math.PI / 2; ring.position.set(x, th / 2 + 0.02, z); obj.add(ring);
+    const ring2 = ring.clone(); ring2.position.y = -th / 2 - 0.02; obj.add(ring2);
+  }
+  for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; lamp(obj, Math.sin(a) * (R - 0.6), -th / 2 - 0.08, Math.cos(a) * (R - 0.6)); }
+  const ob = { obj, y, col: { plate: th, holes }, hurt: 0, spin: o.spin || 0, a0: o.a0 || 0 };
+  if (o.spin) ob.tick = (t) => { obj.rotation.y = ob.a0 + ob.spin * t; };
+  OBS.push(ob); return ob;
+}
+function laser(y, ang, period, onFor, phase = 0) {   // a grid of red lines all the way across: on, off, and a flicker just before it comes on
+  const obj = new THREE.Group(); obj.position.y = y; obj.rotation.y = ang; scene.add(obj);
+  const mat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xff1a10, emissiveIntensity: 4, transparent: true, opacity: 1, depthWrite: false });
+  const n = 23, geo = new THREE.CylinderGeometry(0.035, 0.035, 1, 5); geo.rotateZ(Math.PI / 2);
+  const inst = new THREE.InstancedMesh(geo, mat, n); const M = new THREE.Matrix4();
+  for (let i = 0; i < n; i++) { const z = -R + (i + 0.5) * (2 * R / n), half = Math.sqrt(Math.max(0.01, R * R - z * z)); M.makeScale(half * 2, 1, 1); M.setPosition(0, 0, z); inst.setMatrixAt(i, M); }
+  obj.add(inst);
+  for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 2 * R), darkMetal); e.position.x = s * (R - 0.1); obj.add(e); }
+  // emitter boxes along the wall where the lines start
+  const L = { obj, y, period, onFor, phase, mat, inst, state: 0, on: false };
+  L.tick = (t) => {
+    const u = ((t + phase) % period + period) % period;
+    L.on = u < onFor; const warn = !L.on && u > period - 0.45;
+    mat.opacity = L.on ? 1 : warn ? (Math.sin(t * 60) > 0 ? 0.5 : 0.05) : 0.04; mat.emissiveIntensity = L.on ? 4 : 1.2;
+  };
+  LASERS.push(L); return L;
+}
+function piston(y, ang, period, phase, reach = 6.6) {   // a block that slams out of the wall and back
+  const obj = new THREE.Group(); scene.add(obj); obj.rotation.y = ang - Math.PI / 2;
+  const m = new THREE.Mesh(new THREE.BoxGeometry(1, 3, 3), hazMat); add(m, true, obj);
+  const face = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.6, 2.6), darkMetal); obj.add(face);
+  const housing = new THREE.Mesh(new THREE.BoxGeometry(0.6, 3.6, 3.6), darkMetal); housing.position.copy(at(ang, R - 0.2, y)); housing.rotation.y = ang - Math.PI / 2; add(housing);
+  lamp(housing, -0.35, 1.9, 0, lampRed, 0.16);
+  const ob = { obj, y, col: { box: [0.5, 1.5, 1.5] }, hurt: 22 };
+  ob.tick = (t) => {
+    const u = ((t + phase) % period + period) % period / period;
+    const out = u < 0.12 ? u / 0.12 : u < 0.5 ? 1 : u < 0.8 ? 1 - (u - 0.5) / 0.3 : 0;   // fast out, hold, slow back, rest
+    const L = 0.3 + (reach - 0.3) * out;
+    obj.position.copy(at(ang, R - L / 2, y)); ob.col.box[0] = L / 2; m.scale.x = L; face.position.x = -L / 2;
+  };
+  OBS.push(ob); return ob;
+}
+const CHECKS = [];   // rings of amber light: start again here
+function deck(y) {
+  const r = new THREE.Mesh(new THREE.TorusGeometry(R - 0.12, 0.12, 8, 72), cpMat.clone()); r.rotation.x = Math.PI / 2; r.position.y = y; add(r, false);
+  CHECKS.push({ y, ring: r });
+}
+// the course, top to bottom
+beam(-45, 0);
+beam(-78, 0.6); beam(-78.01, 0.6 + Math.PI / 2, { th: 0.78 });
+plate(-112, [[4.5, 0, 2.6], [-2.25, 3.9, 2.6], [-2.25, -3.9, 2.6]]);
+plate(-152, [[-4.6, 1.5, 2.5]]);
+laser(-192, 0.3, 3.4, 1.7, 0);
+beam(-228, 0, { spin: 0.55 });
+deck(-266);
+plate(-296, [[5, 0, 2.4], [-5, 0, 2.4]], { spin: 0.45 });
+plate(-318, [[0, 5, 2.4], [0, -5, 2.4]], { spin: -0.45 });
+beam(-344, 0.0); beam(-358, 1.05); beam(-372, 2.1); beam(-386, 0.52);
+laser(-414, 0.8, 2.8, 1.3, 0.6);
+plate(-428, [[0, 0, 2.3]]);
+beam(-458, 0, { spin: 0.95 }); beam(-466, Math.PI / 2, { spin: -0.95 });
+plate(-500, [[3.2, 3.2, 1.9]]);
+deck(-532);
+piston(-562, 0, 2.6, 0); piston(-562, Math.PI, 2.6, 0);
+piston(-586, Math.PI / 2, 2.6, 1.3); piston(-586, -Math.PI / 2, 2.6, 1.3);
+laser(-606, 1.2, 2.4, 1.1, 0.2);
+plate(-616, [[5.2, 0, 2.4]], { spin: 0.9 });
+for (let i = 0; i < 4; i++) piston(-650, i * Math.PI / 2 + 0.4, 3.0, i * 0.75, 6.2);
+rotor(-690, 3, 1.1);
+laser(-724, 0, 2.2, 1.0, 0); laser(-730, Math.PI / 2, 2.2, 1.0, 1.1);
+plate(-764, [[-4, -4, 2.3], [4, 4, 2.3]], { spin: -0.6 });
+deck(-784);
+
+// the slowing field at the bottom: rings of blue light that pulse
+const brakeRings = [];
+for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(new THREE.TorusGeometry(R - 0.3, 0.1, 6, 64), new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0x4aa8ff, emissiveIntensity: 2 })); m.rotation.x = Math.PI / 2; m.position.y = -FLOOR + 6 + i * 9; scene.add(m); brakeRings.push(m); }
+
+/* ---------------- the broadcast room ---------------- */
+const room = {};
+{
+  const F = -FLOOR;
+  // the screens: every patient, broadcasting
+  const [c, g] = cv(1024, 512); room.scr = { c, g, t: new THREE.CanvasTexture(c), off: 0 }; room.scr.t.colorSpace = THREE.SRGBColorSpace;
+  const bank = new THREE.Group(); bank.position.copy(at(AC, R - 0.5, F)); bank.rotation.y = AC + Math.PI; scene.add(bank);
+  const base = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.9, 0.8), darkMetal); base.position.y = 0.45; add(base, true, bank);
+  const fr = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.9, 0.3), metal); fr.position.set(0, 1.95, -0.15); add(fr, true, bank);
+  const sc = new THREE.Mesh(new THREE.PlaneGeometry(3.9, 1.7), new THREE.MeshBasicMaterial({ map: room.scr.t })); sc.position.set(0, 1.95, 0.02); bank.add(sc);
+  room.bank = bank;
+  // the fuse panel: four fuses in a row, each with its lamp
+  const panel = new THREE.Group(); panel.position.copy(at(AF, R - 0.3, F)); panel.rotation.y = AF + Math.PI; scene.add(panel);
+  const box = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.5, 0.4), darkMetal); box.position.set(0, 1.55, 0); add(box, true, panel);
+  const lab = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 0.22), new THREE.MeshBasicMaterial({ map: labelTex('BROADCAST  S-0417', 512, 64, '#ffcf6a'), transparent: true })); lab.position.set(0, 2.15, 0.21); panel.add(lab);
+  room.fuses = [];
+  for (let i = 0; i < 4; i++) {
+    const x = -0.75 + i * 0.5, f = new THREE.Group(); f.position.set(x, 1.45, 0.2); panel.add(f);
+    const sock = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.08, 16), metal); sock.rotation.x = Math.PI / 2; f.add(sock);
+    const fuse = new THREE.Group(); f.add(fuse);
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.32, 14), new THREE.MeshStandardMaterial({ color: 0xd8d0b8, roughness: 0.35, metalness: 0.2, emissive: 0xff6a20, emissiveIntensity: 0.25 })); tube.rotation.x = Math.PI / 2; tube.position.z = 0.18; fuse.add(tube);
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.06, 0.06), new THREE.MeshStandardMaterial({ color: 0x8a1a12, roughness: 0.5 })); grip.position.z = 0.36; fuse.add(grip);
+    const led = lamp(f, 0, 0.32, 0.02, lampRed.clone(), 0.03); led.material.emissiveIntensity = 1.6;
+    room.fuses.push({ g: f, fuse, tube, grip, led, out: false, t: 0, world: new V3() });
+  }
+  room.panel = panel;
+  // the door: slides up into the wall
+  const door = new THREE.Group(); door.position.copy(at(AD, R - 0.1, F)); door.rotation.y = AD + Math.PI; scene.add(door);
+  const dm = new THREE.Mesh(new THREE.BoxGeometry(2.3, 2.8, 0.25), hazMat); dm.position.y = 1.4; add(dm, true, door);
+  const dw = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.4, 0.05), new THREE.MeshStandardMaterial({ color: 0x0a0a0a, emissive: 0xff2a1a, emissiveIntensity: 0.4 })); dw.position.set(0, 2.2, 0.14); door.add(dw);
+  room.door = door; room.doorMesh = dm; room.doorT = 0;
+  // the platform outside, and its edge lights
+  const plat = new THREE.Group(); plat.position.copy(at(AD, R, F)); plat.rotation.y = AD; scene.add(plat);
+  const pm = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.3, 5), metal); pm.position.set(0, -0.15, 2.5); add(pm, true, plat);
+  for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 5), cpMat); e.position.set(s * 1.27, 0.02, 2.5); plat.add(e); }
+  // the light in the room
+  room.light = new THREE.PointLight(0xcfe0ff, 12, 22, 1.2); room.light.position.set(0, F + 4.2, 0); scene.add(room.light);
+}
+let scrolled = 0;
+function drawScreens(dt, lost) {
+  const { g, t } = room.scr; scrolled += dt * 26;
+  g.fillStyle = '#020a05'; g.fillRect(0, 0, 1024, 512); g.font = '22px monospace';
+  const lineH = 26, first = Math.floor(scrolled / lineH);
+  for (let i = -1; i < 22; i++) {
+    const n = first + i, y = i * lineH - (scrolled % lineH) + 30;
+    if (y < 8 || y > 500) continue;
+    if (i === 9) continue;   // your line is held still in the middle (drawn below)
+    const id = 'S-' + String((n * 7919 + 13) % 9973).padStart(4, '0'), st = 40 + (n * 37) % 59;
+    g.fillStyle = '#2fae63'; g.fillText(id + '   STAMP ' + st + '%   BROADCASTING', 24, y);
+    g.fillStyle = '#1d6e40'; g.fillText('POD ' + String(n % 4096).padStart(4, '0') + '  TOWER ' + (n % 211), 660, y);
+  }
+  const y = 9 * lineH + 30;
+  g.fillStyle = lost ? 'rgba(120,0,0,.6)' : 'rgba(40,255,140,.12)'; g.fillRect(0, y - 22, 1024, 30);
+  g.fillStyle = lost ? '#ff4a3a' : '#7dffb0'; g.font = 'bold 24px monospace';
+  g.fillText(lost ? 'S-0417   SIGNAL LOST' : 'S-0417   STAMP 71%   BROADCASTING', 24, y);
+  g.fillStyle = 'rgba(0,0,0,.28)'; for (let yy = 0; yy < 512; yy += 3) g.fillRect(0, yy, 1024, 1);
+  t.needsUpdate = true;
+}
+
+/* ---------------- outside: the stars and the Moon ---------------- */
+const sky = {};
+{
+  const n = 2400, pos = new Float32Array(n * 3), r = rnd(5);
+  for (let i = 0; i < n; i++) { const u = r() * 2 - 1, a = r() * Math.PI * 2, s = Math.sqrt(1 - u * u); pos.set([Math.cos(a) * s * 900, u * 900 - FLOOR, Math.sin(a) * s * 900], i * 3); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  sky.stars = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false })); scene.add(sky.stars);
+  const dir = at(AD + 0.35, 1, 0).setY(0.22).normalize();
+  sky.moon = new THREE.Mesh(new THREE.SphereGeometry(150, 48, 32), new THREE.MeshBasicMaterial({ map: moonTex(), fog: false, color: 0xffffff }));
+  sky.moon.position.copy(dir.clone().multiplyScalar(620)).add(new V3(0, -FLOOR, 0)); sky.moon.rotation.y = 1.2; scene.add(sky.moon);
+  sky.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: (() => { const [c, gg] = cv(128, 128); const gr = gg.createRadialGradient(64, 64, 20, 64, 64, 64); gr.addColorStop(0, 'rgba(255,255,255,.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); gg.fillStyle = gr; gg.fillRect(0, 0, 128, 128); const t = new THREE.CanvasTexture(c); return t; })(), color: 0xffffff, fog: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  sky.glow.scale.set(520, 520, 1); sky.glow.position.copy(sky.moon.position).add(dir.clone().multiplyScalar(40)); scene.add(sky.glow);
+  sky.red = 0;
+}
+function setRed(k) {   // 0 white Moon ... 1 blood moon
+  sky.red = k; sky.moon.material.color.setRGB(1, lerp(1, 0.22, k), lerp(1, 0.16, k)); sky.glow.material.color.setRGB(lerp(0.4, 1, k), lerp(0.4, 0.15, k), lerp(0.45, 0.1, k));
+}
+
+/* ---------------- light ---------------- */
+scene.add(new THREE.HemisphereLight(0x8fa6c8, 0x1a1410, 0.35));
+const carry = new THREE.PointLight(0xdbe6ff, 60, 34, 1.3); scene.add(carry);   // the light that goes down with you (your suit lamp)
+const below = new THREE.PointLight(0x9fc4ff, 40, 60, 1.2); scene.add(below);    // and one well under you, so what is coming is lit
+
+/* ---------------- post: bloom, then the screen effects (glitch, red, black, white) ---------------- */
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.4, 0.9); composer.addPass(bloom);
+composer.addPass(new OutputPass());
+const fx = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, uT: { value: 0 }, uG: { value: 0 }, uHurt: { value: 0 }, uBlack: { value: 1 }, uWhite: { value: 0 }, uSpeed: { value: 0 }, uRedAmb: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uT, uG, uHurt, uBlack, uWhite, uSpeed, uRedAmb; varying vec2 vUv;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main(){
+      vec2 uv = vUv; float row = floor(uv.y * 48.0);
+      uv.x += (h(vec2(row, floor(uT * 30.0))) - 0.5) * 0.05 * uG * step(0.6, h(vec2(row, floor(uT * 12.0))));
+      vec2 cc = uv - 0.5; uv -= cc * uSpeed * 0.012;   // a little zoom pull at speed
+      vec4 c = texture2D(tDiffuse, uv);
+      float g = dot(c.rgb, vec3(0.3, 0.59, 0.11)); c.rgb = mix(c.rgb, vec3(g * 0.8 + 0.08), uG * 0.85);
+      vec2 cell = floor(vUv * vec2(16.0, 9.0)); float blk = step(1.0 - 0.16 * uG, h(cell + floor(uT * 9.0)));
+      vec2 ch = floor(vUv * vec2(160.0, 90.0)); float chk = mod(ch.x + ch.y, 2.0);
+      c.rgb = mix(c.rgb, mix(vec3(1.0, 0.0, 1.0), vec3(0.0), chk), blk * uG);
+      float v = length(cc); c.rgb *= 1.0 - smoothstep(0.35, 0.85, v) * (0.35 + uSpeed * 0.35);
+      c.rgb = mix(c.rgb, vec3(0.6, 0.0, 0.0), smoothstep(0.25, 0.8, v) * uHurt);
+      c.rgb = mix(c.rgb, c.rgb * vec3(1.25, 0.45, 0.4), uRedAmb);
+      c.rgb = mix(c.rgb, vec3(0.0), uBlack); c.rgb = mix(c.rgb, vec3(1.0), uWhite);
+      gl_FragColor = vec4(c.rgb, 1.0);
+    }`,
+});
+composer.addPass(fx);
+function resize() { renderer.setSize(innerWidth, innerHeight, false); composer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize);
+
+/* ---------------- the HUD: health, depth, pause ---------------- */
+const HP = createHPBar();
+const hud = document.createElement('div');
+hud.style.cssText = "position:fixed;left:50%;top:22px;transform:translateX(-50%);z-index:7;pointer-events:none;user-select:none;font:400 12px/1 'Segoe UI',system-ui,sans-serif;letter-spacing:.32em;color:#e8dcd8;text-shadow:0 0 6px rgba(0,0,0,.9);opacity:0;transition:opacity .4s;text-align:center";
+document.body.appendChild(hud);
+const pause = document.createElement('div');
+pause.style.cssText = "position:fixed;inset:0;z-index:9;display:none;align-items:center;justify-content:center;pointer-events:none;font:400 15px/1 'Times New Roman',Georgia,serif;letter-spacing:.3em;color:#e8dcd8;text-shadow:0 0 6px #000;background:rgba(0,0,0,.35)";
+pause.textContent = 'CLICK TO CONTINUE'; document.body.appendChild(pause);
+const obj = (t, s) => { try { if (window.SCF_OBJ) window.SCF_OBJ(t, s); } catch (e) {} };
+const say = (t, s) => { try { if (window.Equip) window.Equip.say(t, s); } catch (e) {} };
+
+/* ---------------- the fuse you keep ---------------- */
+const FUSE_ICON = '<rect x="13" y="9" width="14" height="22" rx="3"/><path d="M15 9V5h10v4M15 31v4h10v-4"/><path d="M21 13l-3 7h5l-3 7"/>';
+if (window.Equip) window.Equip.define('fuse', { name: 'Relay fuse', icon: FUSE_ICON });
+// the grapple launcher is how you get down here: if somehow you came without it (Admin's level select), it is waiting in the collar
+function grappleReady() {
+  const E = window.Equip; if (!E) return;
+  if (!E.has('grapple')) E.add('grapple');
+  for (let i = 0; i < 8 && E.sel() !== 'grapple'; i++) E.cycle(1);
+}
+
+/* ---------------- sound ---------------- */
+let ac = null, wind = null, master = null;
+function vol() { try { return window.SCF_SETTINGS ? +window.SCF_SETTINGS.get('vol') : 1; } catch (e) { return 1; } }
+function audio() {
+  if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
+  try {
+    const C = window.AudioContext || window.webkitAudioContext; if (!C) return; ac = new C();
+    master = ac.createGain(); master.gain.value = vol(); master.connect(ac.destination);
+    const len = ac.sampleRate * 2, buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0); let last = 0;
+    for (let i = 0; i < len; i++) { last = last * 0.97 + (Math.random() * 2 - 1) * 0.03; d[i] = last * 6; }
+    const src = ac.createBufferSource(); src.buffer = buf; src.loop = true;
+    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 400; bp.Q.value = 0.6;
+    const gn = ac.createGain(); gn.gain.value = 0; src.connect(bp); bp.connect(gn); gn.connect(master); src.start();
+    wind = { gn, bp };
+    const hum = ac.createOscillator(), hg = ac.createGain(); hum.type = 'sawtooth'; hum.frequency.value = 52; hg.gain.value = 0.012; const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 180; hum.connect(lp); lp.connect(hg); hg.connect(master); hum.start();
+  } catch (e) { ac = null; }
+}
+function snd(kind) {
+  if (!ac) return; try {
+    const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(); o.connect(g); g.connect(master);
+    const env = (a, d) => { g.gain.setValueAtTime(a, t); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.start(t); o.stop(t + d + 0.02); };
+    if (kind === 'fire') { o.type = 'sawtooth'; o.frequency.setValueAtTime(1400, t); o.frequency.exponentialRampToValueAtTime(260, t + 0.18); env(0.05, 0.2); }
+    else if (kind === 'bite') { o.type = 'square'; o.frequency.setValueAtTime(180, t); o.frequency.exponentialRampToValueAtTime(70, t + 0.1); env(0.08, 0.14); }
+    else if (kind === 'let') { o.type = 'triangle'; o.frequency.setValueAtTime(500, t); o.frequency.exponentialRampToValueAtTime(900, t + 0.08); env(0.04, 0.1); }
+    else if (kind === 'thud') { o.type = 'sine'; o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.25); env(0.35, 0.3); }
+    else if (kind === 'zap') { o.type = 'square'; o.frequency.setValueAtTime(900, t); o.frequency.exponentialRampToValueAtTime(120, t + 0.2); env(0.08, 0.22); }
+    else if (kind === 'chime') { o.type = 'sine'; o.frequency.setValueAtTime(660, t); o.frequency.setValueAtTime(990, t + 0.12); env(0.06, 0.6); }
+    else if (kind === 'clunk') { o.type = 'square'; o.frequency.setValueAtTime(90, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.18); env(0.2, 0.25); }
+    else if (kind === 'alarm') { o.type = 'square'; for (let i = 0; i < 6; i++) o.frequency.setValueAtTime(i % 2 ? 440 : 330, t + i * 0.35); g.gain.setValueAtTime(0.05, t); g.gain.setValueAtTime(0.05, t + 2.0); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.1); o.start(t); o.stop(t + 2.15); }
+    else if (kind === 'door') { o.type = 'sawtooth'; o.frequency.setValueAtTime(60, t); o.frequency.linearRampToValueAtTime(90, t + 1.6); env(0.06, 1.7); }
+    else { o.type = 'sine'; o.frequency.value = 300; env(0.03, 0.1); }
+  } catch (e) { /* sound is optional */ }
+}
+
+/* ---------------- state ---------------- */
+const S = {
+  p: new V3(0, 0, 2.6), v: new V3(), yaw: 0, pitch: -0.1, ground: true, hp: 100, inv: 0, hurt: 0,
+  phase: 'collar',          // collar, fall, room, out, gone
+  hatch: 0, hatchOpen: false, check: { y: 0, collar: true }, dead: 0, t: 0, black: 1, white: 0, glitch: 0, redAmb: 0,
+  pulled: 0, done: false, fov: 72, hintRope: false,
+};
+const H = { phase: null, obj: null, local: new V3(), world: new V3(), len: 0, out: 0, dist: 0 };   // the rope
+const keys = new Set();
+const sens = () => { try { return (window.SCF_SETTINGS && +window.SCF_SETTINGS.get('sens')) || 1; } catch (e) { return 1; } };
+const locked = () => document.pointerLockElement === canvas;
+let started = false;
+const inHand = (id) => !!window.Equip && window.Equip.sel() === id;
+
+/* ---------------- input ---------------- */
+canvas.addEventListener('click', () => { audio(); if (!locked()) { try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) {} } });
+addEventListener('mousemove', (e) => {
+  if (!locked() || S.dead > 0) return; const k = 0.0022 * sens();
+  S.yaw -= e.movementX * k; S.pitch = clamp(S.pitch - e.movementY * k, -1.52, 1.52);
+});
+addEventListener('keydown', (e) => {
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  keys.add(e.code);
+  if (e.code === 'Space') { if (H.phase) { letGo(true); } else if (S.ground && S.dead <= 0) { S.v.y = JUMP; S.ground = false; } }
+  if (e.code === 'KeyE') interact();
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+// the hook (taken before js/grapple.js sees the click, see satellite.html)
+window.__SATHOOK = (e) => {
+  if (!locked() || !inHand('grapple') || S.dead > 0 || S.phase === 'gone') return false;
+  if (e.button === 0) { if (!H.phase) fire(); return true; }
+  if (e.button === 2) { if (H.phase) letGo(true); return true; }
+  return false;
+};
+
+/* ---------------- the hook ---------------- */
+const rc = new THREE.Raycaster(); const ropeMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 1, 5, 1, true), new THREE.MeshStandardMaterial({ color: 0x2a2622, roughness: 0.8 }));
+ropeMesh.geometry.translate(0, 0.5, 0); ropeMesh.geometry.rotateX(Math.PI / 2); ropeMesh.visible = false; ropeMesh.frustumCulled = false; scene.add(ropeMesh);
+const hookMesh = new THREE.Group(); { const c = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.2, 6), metal); c.rotation.x = Math.PI / 2; hookMesh.add(c); for (let i = 0; i < 3; i++) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.02, 0.16), metal); p.position.set(Math.cos(i * 2.1) * 0.06, Math.sin(i * 2.1) * 0.06, 0.07); p.rotation.set(Math.sin(i * 2.1) * 0.7, -Math.cos(i * 2.1) * 0.7, 0); hookMesh.add(p); } }
+hookMesh.visible = false; scene.add(hookMesh);
+const eye = () => new V3(S.p.x, S.p.y + EYE, S.p.z);
+const centre = () => new V3(S.p.x, S.p.y + HH, S.p.z);
+function fire() {
+  camera.updateMatrixWorld(); rc.setFromCamera(new THREE.Vector2(0, 0), camera); rc.near = 0.1; rc.far = REACH;
+  const hits = rc.intersectObjects(hookables, false); snd('fire');
+  const h = hits.find((x) => x.object.visible);
+  if (!h) { H.phase = 'miss'; H.out = 0; H.world.copy(rc.ray.direction).multiplyScalar(REACH * 0.6).add(eye()); H.dist = REACH * 0.6; return; }
+  H.phase = 'fly'; H.out = 0; H.dist = h.distance; H.obj = h.object; H.obj.updateMatrixWorld(); H.local.copy(h.point); H.obj.worldToLocal(H.local); H.world.copy(h.point);
+}
+function letGo(keep) {
+  if (H.phase === 'on' && keep) { S.v.multiplyScalar(1.08); S.v.y += 1.5; snd('let'); }
+  H.phase = null; H.obj = null; ropeMesh.visible = false; hookMesh.visible = false;
+}
+function hand() { return camera.localToWorld(new V3(0.22, -0.26, -0.45)); }
+function ropeTick(dt) {
+  if (!H.phase) return;
+  if (!inHand('grapple')) { letGo(false); return; }
+  if (H.obj) { H.obj.updateMatrixWorld(); H.world.copy(H.local); H.obj.localToWorld(H.world); }
+  if (H.phase === 'miss') { H.out += SHOOT * dt; if (H.out >= H.dist) { letGo(false); snd('x'); } }
+  else if (H.phase === 'fly') { H.out += SHOOT * dt; if (H.out >= H.dist) { H.phase = 'on'; H.len = centre().distanceTo(H.world); snd('bite'); if (!S.hintRope && S.phase === 'fall') { S.hintRope = true; say('Hold on to slow down. Let go to drop.', 3); } } }
+  else if (H.phase === 'on') { H.len = Math.max(ROPE_MIN, H.len - REEL * dt); }
+}
+function ropeConstrain() {
+  if (H.phase !== 'on') return;
+  const c = centre(), d = c.clone().sub(H.world), L = d.length();
+  if (L > H.len && L > 1e-4) {
+    d.multiplyScalar(1 / L); const np = H.world.clone().addScaledVector(d, H.len); S.p.set(np.x, np.y - HH, np.z);
+    const vn = S.v.dot(d); if (vn > 0) S.v.addScaledVector(d, -vn);
+  }
+}
+function ropeDraw() {
+  if (!H.phase) return;
+  const a = hand(); let b;
+  if (H.phase === 'on') b = H.world.clone(); else { const k = Math.min(1, H.out / Math.max(0.01, H.dist)); b = a.clone().lerp(H.world, k); }
+  const d = b.clone().sub(a), L = d.length(); if (L < 0.01) return;
+  ropeMesh.visible = true; ropeMesh.position.copy(a); ropeMesh.scale.set(1, 1, L); ropeMesh.lookAt(b);
+  hookMesh.visible = true; hookMesh.position.copy(b); hookMesh.lookAt(b.clone().add(d));
+}
+
+/* ---------------- collisions ---------------- */
+const tmp = new V3(), tq = new THREE.Quaternion();
+function hit(n, pen, ob) {
+  S.p.addScaledVector(n, pen);
+  const vn = S.v.dot(n);
+  if (vn < 0) {
+    const impact = -vn; S.v.addScaledVector(n, -vn);
+    if (n.y > 0.6) S.ground = true;
+    let dmg = impact > 11 ? (impact - 11) * 1.7 : 0;
+    if (ob && ob.hurt) dmg = Math.max(dmg, ob.hurt);
+    if (impact > 6) snd('thud');
+    if (dmg > 0) damage(dmg, n);
+  } else if (ob && ob.hurt) damage(ob.hurt, n);
+}
+function damage(d, n) {
+  if (S.inv > 0 || S.dead > 0) return;
+  S.inv = 0.7; S.hurt = 1;
+  if (n) { S.v.x += n.x * 5; S.v.z += n.z * 5; if (n.y < -0.5) S.v.y = Math.min(S.v.y, -3); }
+  if (window.SCF_INFHP && window.SCF_INFHP()) return;
+  S.hp -= d; if (S.hp <= 0) { S.hp = 0; die(); }
+}
+function collideObs() {
+  const c = centre();
+  for (const ob of OBS) {
+    if (Math.abs(ob.y - c.y) > 14) continue;
+    ob.obj.updateMatrixWorld(); tmp.copy(c); ob.obj.worldToLocal(tmp);
+    if (ob.col.off) tmp.x -= ob.col.off;   // rotor arms: the box is offset from the arm's pivot
+    ob.obj.getWorldQuaternion(tq);
+    if (ob.col.box) {
+      const [hx, hy, hz] = ob.col.box, px = hx + BR - Math.abs(tmp.x), py = hy + HH - Math.abs(tmp.y), pz = hz + BR - Math.abs(tmp.z);
+      if (px <= 0 || py <= 0 || pz <= 0) continue;
+      let n;
+      if (py <= px && py <= pz) n = new V3(0, Math.sign(tmp.y) || 1, 0); else if (px <= pz) n = new V3(Math.sign(tmp.x) || 1, 0, 0).applyQuaternion(tq); else n = new V3(0, 0, Math.sign(tmp.z) || 1).applyQuaternion(tq);
+      hit(n, Math.min(px, py, pz), ob); c.copy(centre());
+    } else if (ob.col.plate !== undefined) {
+      const th = ob.col.plate; if (Math.abs(tmp.y) >= th / 2 + HH) continue;
+      let inHole = null, dd = 0;
+      for (const hl of ob.col.holes) { const d = Math.hypot(tmp.x - hl[0], tmp.z - hl[1]); if (d < hl[2]) { inHole = hl; dd = d; break; } }
+      if (inHole) {
+        const lim = inHole[2] - BR - 0.04; if (dd <= lim) continue;
+        const nl = new V3(inHole[0] - tmp.x, 0, inHole[1] - tmp.z).normalize().applyQuaternion(tq); hit(nl, dd - lim, null); c.copy(centre()); continue;
+      }
+      const pen = th / 2 + HH - Math.abs(tmp.y); hit(new V3(0, Math.sign(tmp.y) || 1, 0), pen, ob); c.copy(centre());
+    }
+  }
+  // the hatch's doors, while shut
+  if (!S.hatchOpen && Math.abs(c.y + 0.3) < HH + 0.15 && Math.hypot(c.x, c.z) < HATCH + 0.2) { hit(new V3(0, Math.sign(c.y + 0.3) || 1, 0), HH + 0.15 - Math.abs(c.y + 0.3), null); }
+  // the collar's roof plate (the shaft's ceiling, with the hatch hole)
+  {
+    const cy = c.y + 0.15, r = Math.hypot(c.x, c.z);
+    if (Math.abs(cy) < 0.15 + HH && r < R + 0.5) {
+      if (r < HATCH) { const lim = HATCH - BR - 0.04; if (r > lim && Math.abs(cy) < 0.15 + HH - 0.25) hit(new V3(-c.x / r, 0, -c.z / r), r - lim, null); }
+      else hit(new V3(0, Math.sign(cy) || 1, 0), 0.15 + HH - Math.abs(cy), null);
+    }
+  }
+}
+function inDoor(x, z) { const a = Math.atan2(x, z); let d = a - AD; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return Math.abs(d) < ADW - 0.035; }
+function walls() {
+  const c = centre(), r = Math.hypot(c.x, c.z);
+  if (c.y > 0.1) {   // in the collar
+    const lim = CR - BR; if (r > lim) { S.p.x *= lim / r; S.p.z *= lim / r; const n = new V3(-c.x / r, 0, -c.z / r), vn = S.v.dot(n); if (vn < 0) S.v.addScaledVector(n, -vn); }
+    if (S.p.y + EYE + 0.15 > CH) { S.p.y = CH - EYE - 0.15; if (S.v.y > 0) S.v.y = 0; }
+    return;
+  }
+  const doorOpen = room.doorT > 0.85, nearFloor = S.p.y < -FLOOR + 2.6;
+  if (doorOpen && nearFloor && (inDoor(c.x, c.z) || r > R + 0.2)) {
+    // through the door and out on the platform: its sides are open (you can fall off them), only the hull behind is solid
+    if (r > R - BR && !inDoor(c.x, c.z) && r < R + 0.6) { const lim = R + 0.6; S.p.x *= lim / r; S.p.z *= lim / r; }
+    return;
+  }
+  const lim = R - BR; if (r > lim) { S.p.x *= lim / r; S.p.z *= lim / r; const n = new V3(-c.x / r, 0, -c.z / r), vn = S.v.dot(n); if (vn < 0) S.v.addScaledVector(n, -vn); }
+}
+function floorCheck() {
+  const F = -FLOOR, r = Math.hypot(S.p.x, S.p.z);
+  if (r <= R + 0.05) { if (S.p.y < F) { const impact = -S.v.y; S.p.y = F; if (S.v.y < 0) S.v.y = 0; S.ground = true; if (impact > 6) snd('thud'); if (impact > 13) damage((impact - 13) * 1.7, null); } return; }
+  // on the platform outside: in the door's line, out to R + 5
+  const lx = S.p.x * Math.cos(AD) - S.p.z * Math.sin(AD), lz = S.p.x * Math.sin(AD) + S.p.z * Math.cos(AD);
+  if (Math.abs(lx) < 1.3 && lz < R + 5 && S.p.y < F && S.p.y > F - 0.6) { S.p.y = F; if (S.v.y < 0) S.v.y = 0; S.ground = true; }
+}
+
+/* ---------------- dying, starting again ---------------- */
+function die() { S.dead = 1.6; letGo(false); snd('thud'); try { window.SCF_OBJ && window.SCF_OBJ.hold(true); } catch (e) {} }
+function respawn() {
+  S.hp = 100; S.inv = 1; S.v.set(0, 0, 0); letGo(false);
+  if (S.check.collar) { S.p.set(0, 0, 2.6); S.yaw = 0; S.pitch = -0.1; }
+  else { S.p.set(0, S.check.y - 3, 0); S.pitch = -0.9; }
+  try { window.SCF_OBJ && window.SCF_OBJ.hold(false); } catch (e) {}
+}
+
+/* ---------------- E: the hatch, the fuses ---------------- */
+function lookingAt(p, rad, reach) {
+  const e = eye(), cp = Math.cos(S.pitch), d = new V3(-Math.sin(S.yaw) * cp, Math.sin(S.pitch), -Math.cos(S.yaw) * cp);
+  const to = p.clone().sub(e), along = to.dot(d); if (along < 0 || along > reach) return false;
+  return to.addScaledVector(d, -along).length() < rad;
+}
+function target() {
+  if (S.phase === 'collar' && !S.hatchOpen) { const p = collar.lever.getWorldPosition(new V3()); if (lookingAt(p, 0.6, 2.6)) return { kind: 'hatch', p }; }
+  if (S.phase === 'room' || S.phase === 'fall') {
+    for (const f of room.fuses) { if (f.out) continue; f.grip.getWorldPosition(f.world); if (lookingAt(f.world, 0.22, 2.4)) return { kind: 'fuse', f, p: f.world.clone() }; }
+  }
+  return null;
+}
+function interact() {
+  if (S.dead > 0 || !started) return; const t = target(); if (!t) return;
+  if (t.kind === 'hatch') openHatch();
+  if (t.kind === 'fuse') pullFuse(t.f);
+}
+function openHatch() {
+  S.hatchOpen = true; snd('clunk'); snd('door'); drawCollarScreen(true); collar.lever.rotation.x = 0.8;
+  obj('Go down the shaft'); S.phase = 'fall';
+}
+function pullFuse(f) {
+  f.out = true; f.t = 0; S.pulled++; snd('clunk'); snd('zap'); S.glitch = 1;
+  f.led.material.emissiveIntensity = 0; f.tube.material.emissiveIntensity = 0;
+  setRed(S.pulled / 4);
+  const left = 4 - S.pulled;
+  if (left > 0) { obj('Pull the fuses', left + ' left'); return; }
+  // the last one: the line goes, the room goes red, the door opens; the fuse stays in your hand
+  S.done = true; snd('alarm');
+  try { const B = BREACH(); if (B) B.set('sat'); else SAVE.set('breachSat', true); } catch (e) { SAVE.set('breachSat', true); }
+  SAVE.set('relayFuse', true);
+  if (window.Equip) { window.Equip.define('fuse', { name: 'Relay fuse', icon: FUSE_ICON }); window.Equip.add('fuse'); }
+  try { window.SCF_OBJ && window.SCF_OBJ.done(); } catch (e) {}
+  setTimeout(() => { snd('door'); room.opening = true; }, 1600);
+  setTimeout(() => obj('Step outside'), 3200);
+}
+function goRed() {
+  room.light.color.setHex(0xff3322); room.light.intensity = 16;
+  ringMat.emissive.setHex(0xff3a2a); stripMat.emissive.setHex(0xff2a1a); for (const b of brakeRings) b.material.emissive.setHex(0xff3a2a);
+  scene.fog.color.setHex(0x1a0605); carry.color.setHex(0xffb0a0); below.color.setHex(0xff6050);
+}
+
+/* ---------------- checkpoints, the slowing field ---------------- */
+function checkpoints() {
+  for (const c of CHECKS) {
+    if (!c.passed && S.p.y < c.y - 1) { c.passed = true; S.check = { y: c.y, collar: false }; snd('chime'); c.ring.material.emissiveIntensity = 6; setTimeout(() => { c.ring.material.emissiveIntensity = 2.6; }, 500); }
+  }
+}
+
+/* ---------------- one frame ---------------- */
+const tmpV = new V3();
+let last = -1, clock = 0, prevPhase = '';
+function step(dt) {
+  clock += dt; S.t += dt;
+  for (const ob of OBS) if (ob.tick) ob.tick(clock);
+  for (const L of LASERS) L.tick(clock);
+  S.inv = Math.max(0, S.inv - dt); S.hurt = Math.max(0, S.hurt - dt * 1.8); S.glitch = Math.max(0, S.glitch - dt * 1.6);
+  if (S.dead > 0) { S.dead -= dt; S.black = Math.min(1, S.black + dt * 2); if (S.dead <= 0) respawn(); return; }
+  if (S.phase !== 'gone') S.black = Math.max(0, S.black - dt * 1.2);
+
+  // moving: walk on what is under you, steer in the air
+  const fw = new V3(-Math.sin(S.yaw), 0, -Math.cos(S.yaw)), rt = new V3(Math.cos(S.yaw), 0, -Math.sin(S.yaw)), wish = new V3();
+  if (keys.has('KeyW')) wish.add(fw); if (keys.has('KeyS')) wish.sub(fw); if (keys.has('KeyD')) wish.add(rt); if (keys.has('KeyA')) wish.sub(rt);
+  if (wish.lengthSq() > 0) wish.normalize();
+  if (S.ground) {
+    const sp = keys.has('ShiftLeft') || keys.has('ShiftRight') ? RUN : WALK, k = Math.min(1, dt * 12);
+    S.v.x = lerp(S.v.x, wish.x * sp, k); S.v.z = lerp(S.v.z, wish.z * sp, k);
+  } else {
+    const hv = new V3(S.v.x, 0, S.v.z), along = hv.dot(wish);
+    if (along < AIR_MAX) S.v.addScaledVector(wish, AIR_ACC * dt);
+    if (!H.phase || H.phase !== 'on') { S.v.x *= 1 - dt * 0.35; S.v.z *= 1 - dt * 0.35; }
+  }
+  S.v.y -= GRAV * dt; if (S.v.y < -TERM) S.v.y = -TERM;
+  // the slowing field at the bottom
+  if (S.p.y < -FLOOR + BRAKE && S.v.y < -4) { S.v.y += (-4 - S.v.y) * Math.min(1, dt * 2.6); }
+  ropeTick(dt);
+  // move in short steps (you can be falling at 30 m/s)
+  const n = Math.max(1, Math.ceil(S.v.length() * dt / 0.3));
+  S.ground = false;
+  for (let i = 0; i < n; i++) { S.p.addScaledVector(S.v, dt / n); collideObs(); walls(); floorCheck(); }
+  ropeConstrain(); walls();
+  // red light: hurts while it is on (it does not stop you)
+  const cy = S.p.y + HH;
+  for (const L of LASERS) if (L.on && Math.abs(L.y - cy) < HH + 0.05) { if (S.inv <= 0) { snd('zap'); } damage(20, null); }
+  checkpoints();
+
+  // where the story is
+  if (S.phase === 'fall' && S.p.y < -FLOOR + 3 && S.ground) { S.phase = 'room'; obj(breached() && S.done ? 'Step outside' : 'Pull the fuses', breached() && S.done ? undefined : (4 - S.pulled) + ' left'); }
+  if (room.opening && room.doorT < 1) { room.doorT = Math.min(1, room.doorT + dt / 1.8); room.door.position.y = -FLOOR + room.doorT * 2.9; }
+  if (S.done && S.redAmb < 1) { S.redAmb = Math.min(1, S.redAmb + dt * 0.6); if (!S.wentRed) { S.wentRed = true; goRed(); } }
+  if (S.phase !== 'gone' && S.p.y < -FLOOR - 2.5) leave();
+  if (S.phase === 'gone') { S.white = Math.min(1, S.white + dt * 0.55); if (S.white >= 1 && !S.went) { S.went = true; SAVE.set('scene', 'level2'); (window.scfGo ? window.scfGo('level2.html#level-2', { bg: '#fff' }) : (location.href = 'level2.html#level-2')); } }
+  // fuses sliding out
+  for (const f of room.fuses) if (f.out && f.t < 1) { f.t = Math.min(1, f.t + dt * 3); f.fuse.position.z = f.t * 0.28; f.fuse.rotation.x = f.t * 0.25; }
+}
+function leave() { S.phase = 'gone'; obj(null); letGo(false); snd('door'); }
+
+function render(dt) {
+  // camera: eyes, a shake when hurt, wider view at speed
+  const sp = Math.max(0, -S.v.y) / TERM;
+  S.fov = lerp(S.fov, 72 + sp * 14, Math.min(1, dt * 3)); camera.fov = S.fov; camera.updateProjectionMatrix();
+  const sh = S.hurt * 0.04 + sp * 0.006;
+  camera.position.set(S.p.x + (Math.random() - 0.5) * sh, S.p.y + EYE + (Math.random() - 0.5) * sh, S.p.z);
+  camera.rotation.set(S.pitch, S.yaw, 0);
+  camera.updateMatrixWorld();
+  carry.position.set(S.p.x * 0.6, S.p.y + (S.p.y > -1 ? 1.2 : 2.2), S.p.z * 0.6); carry.intensity = S.p.y < -FLOOR + 8 ? 12 : 30; below.position.set(S.p.x * 0.5, Math.max(-FLOOR + 3, S.p.y - 26), S.p.z * 0.5);
+  ropeDraw();
+  if (S.p.y < -FLOOR + 60) drawScreens(dt, S.done);
+  fx.uniforms.uT.value = clock; fx.uniforms.uG.value = S.glitch; fx.uniforms.uHurt.value = Math.max(S.hurt, S.hp < 30 && !(window.SCF_INFHP && window.SCF_INFHP()) ? 0.35 + Math.sin(clock * 5) * 0.1 : 0);
+  fx.uniforms.uBlack.value = S.black; fx.uniforms.uWhite.value = S.white; fx.uniforms.uSpeed.value = sp; fx.uniforms.uRedAmb.value = S.redAmb * 0.35;
+  if (wind) { wind.gn.gain.value = lerp(wind.gn.gain.value, 0.02 + sp * sp * 0.5 + (S.phase === 'gone' ? 0.4 : 0), Math.min(1, dt * 4)); wind.bp.frequency.value = 300 + sp * 900; }
+  if (master) master.gain.value = vol();
+  // the HUD
+  HP.update(dt, S.hp, 100); HP.show(S.phase !== 'gone'); HP.dim(S.dead > 0);
+  const depth = Math.max(0, Math.round(-S.p.y));
+  const showDepth = S.phase === 'fall' || (S.phase === 'room' && !S.done);
+  hud.style.opacity = showDepth ? '1' : '0'; if (showDepth) { const t = 'RELAY 0417  ·  ' + depth + ' M'; if (hud.textContent !== t) hud.textContent = t; }
+  const tg = started && S.dead <= 0 ? target() : null;
+  if (window.Equip) { if (tg) { const q = tg.p.clone().project(camera); window.Equip.prompt((q.x * 0.5 + 0.5) * innerWidth, (-q.y * 0.5 + 0.5) * innerHeight); } else window.Equip.prompt(null); }
+  composer.render(dt);
+}
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (last < 0) last = now; const dt = clamp((now - last) / 1000, 0, 1 / 20); last = now;
+  const loading = !!(window.SCF_LOADING && window.SCF_LOADING.active);
+  const menu = !!(window.SCF_G && window.SCF_G.isOpen && window.SCF_G.isOpen());
+  const paused = loading || menu || (!TEST && started && !locked() && S.phase !== 'gone');
+  pause.style.display = !loading && !menu && started && !TEST && !locked() && S.phase !== 'gone' ? 'flex' : 'none';
+  if (!started && !loading) { started = true; grappleReady(); obj(breached() ? 'Go down the shaft' : 'Open the hatch'); if (breached()) { openHatch(); } }
+  if (!paused) step(dt);
+  render(paused ? 0 : dt);
+}
+
+/* ---------------- coming back after the breach: the fuses are out, the Moon is red ---------------- */
+if (breached()) {
+  for (const f of room.fuses) { f.out = true; f.t = 1; f.fuse.position.z = 0.28; f.fuse.rotation.x = 0.25; f.led.material.emissiveIntensity = 0; f.tube.material.emissiveIntensity = 0; }
+  S.pulled = 4; S.done = true; setRed(1); room.opening = true; room.doorT = 1; room.door.position.y = -FLOOR + 2.9; S.redAmb = 1; S.wentRed = true; goRed();
+}
+if (window.SCF_PROG) { try { window.SCF_PROG.where(() => 'moon'); } catch (e) {} }
+
+// debug
+window.__sat = {
+  S, H, OBS, LASERS,
+  go(depth) { S.p.set(0, -depth, 0); S.v.set(0, 0, 0); if (!S.hatchOpen) openHatch(); letGo(false); },
+  bottom() { S.p.set(0, -FLOOR + 0.01, 0); S.v.set(0, 0, 0); if (!S.hatchOpen) openHatch(); },
+  aimAt(v) { const e = eye(), d = v.clone().sub(e); S.yaw = Math.atan2(-d.x, -d.z); S.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z)); },
+  fuse(i) { const f = room.fuses[i]; return f.grip.getWorldPosition(new V3()); },
+  target: () => { const t = target(); return t && t.kind; }, interact, V3,
+  pullAll() { for (const f of room.fuses) if (!f.out) pullFuse(f); },
+  look(yaw, pitch) { S.yaw = yaw; S.pitch = pitch; },
+  fire, letGo, step, keys,
+};
+if (window.SCF_LOADING && window.SCF_LOADING.hold) { /* the opening wait also covers the first frames (shaders being built) */ }
+requestAnimationFrame(frame);

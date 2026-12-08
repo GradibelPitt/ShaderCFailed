@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en" data-level="spire">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShaderCompilationFailed · The Spire</title>
+<!-- The Spire control room (js/spire.js): reached from the tower roof's cable car (towertop.html). Root login (WAKEUP), the link chair,
+     then the broken hub where only THE KERNEL is left on the white screen; choosing it opens finalboss.html.
+     spire.html#hub starts in the broken hub (for testing). -->
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  #c{position:fixed;inset:0;width:100%;height:100%;outline:none;cursor:pointer;background:#000}
+  #err{position:fixed;left:12px;bottom:12px;max-width:80vw;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#f99;white-space:pre-wrap;display:none;z-index:5}
+  #dot{position:fixed;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:rgba(235,240,255,.45);pointer-events:none;z-index:6}
+  #ep{position:fixed;left:50%;top:calc(50% + 34px);transform:translateX(-50%);display:none;pointer-events:none;z-index:7;
+    font:600 15px/1 system-ui,'Segoe UI',sans-serif;color:#e8ecf2;text-shadow:0 1px 3px #000;white-space:nowrap}
+  #ep b{display:inline-block;min-width:22px;padding:4px 6px;margin-right:8px;text-align:center;border-radius:5px;background:rgba(232,236,242,.92);color:#111}
+  #fade{position:fixed;inset:0;background:#000;opacity:1;pointer-events:none;z-index:20}
+  #hint{position:fixed;left:50%;bottom:9vh;transform:translateX(-50%);font:14px/1.4 system-ui,'Segoe UI',sans-serif;color:rgba(230,234,240,.7);pointer-events:none;z-index:7;transition:opacity .8s}
+  #term{position:fixed;left:50%;top:50%;width:min(760px,86vw);height:min(520px,72vh);transform:translate(-50%,-50%);display:none;z-index:12;
+    background:#030806;border:14px solid #15181b;border-radius:18px;box-shadow:0 0 0 2px #2a2f34,0 30px 90px rgba(0,0,0,.8),inset 0 0 80px rgba(60,255,150,.06);
+    padding:22px 26px;box-sizing:border-box;overflow:hidden;font:22px/1.25 'VT323','Courier New',ui-monospace,monospace;color:#7dffb0;text-shadow:0 0 6px rgba(80,255,150,.55)}
+  #term pre{margin:0;font:inherit;white-space:pre-wrap}
+  #term .scan{position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(0,0,0,.22) 0 2px,transparent 2px 4px)}
+  #term .red{color:#ff6a6a;text-shadow:0 0 6px rgba(255,80,80,.6)}
+  #term .dim{color:#3f8f63;text-shadow:none}
+</style>
+<link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<script src="js/loading.js"></script>
+<canvas id="c" tabindex="0" aria-label="The Spire"></canvas>
+<div id="dot"></div>
+<div id="ep"><b>E</b><span></span></div>
+<div id="hint"></div>
+<div id="term"><pre></pre><div class="scan"></div></div>
+<div id="fade"></div>
+<div id="err"></div>
+<script>
+  // errors: to the console only, each once; ?debug shows them on screen too
+  window.__showErr = (function () { var seen = {}, dbg = /[?&]debug\b/.test(location.search); return function (m) { m = String(m); if (seen[m]) return; seen[m] = 1; console.error('[spire]', m);
+    if (dbg) { var e = document.getElementById('err'); e.style.display = 'block'; e.textContent += m + '\n'; } }; })();
+  window.addEventListener('error', function (e) { window.__showErr(e.message || (e.target && e.target.src) || 'error'); }, true);
+  window.addEventListener('unhandledrejection', function (e) { window.__showErr(e.reason && e.reason.message || e.reason); });
+</script>
+<script src="js/mouse.js"></script>
+<script src="js/save.js"></script>
+<script src="js/achieve.js"></script>
+<script src="js/progress.js"></script>
+<script>
+  // While the root terminal is open, every key is typing: G must reach the terminal, not open the book (caught before js/gmenu.js).
+  window.addEventListener('keydown', function (e) { if (window.SCF_SPIRE_TYPING && e.code === 'KeyG') e.stopImmediatePropagation(); }, true);
+  window.addEventListener('keyup', function (e) { if (window.SCF_SPIRE_TYPING && e.code === 'KeyG') e.stopImmediatePropagation(); }, true);
+</script>
+<script src="js/gmenu.js"></script>
+<script src="js/objective.js"></script>
+<script type="module" src="js/spire.js"></script>
+</body>
+</html>

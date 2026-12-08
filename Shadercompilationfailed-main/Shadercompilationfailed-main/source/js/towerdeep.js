@@ -1085,7 +1085,9 @@ export function initDeep(T) {
   /* ================= past the Shepherd, and the soldiers of the deep (js/deeplevels.js) ================= */
   const LV = initLevels({ deepMat, rayMat, DU, Kit, SND, tone, burst, spark, sparks, dust, shake, COMBAT, P, camera, keys, footstep: T.footstep, huskRig, HG, HG_ARMOR, pose, runPose, mix, KNEEL, STAND, huskSpheres, raySphere,
     attachFx(sc) { for (const p of FXPTS) sc.add(p); },
-    finish() { D.fin = true; WHITE.style.opacity = '1'; tone(null, 0.2, 1.6, 'sine', 110, 110, 6, 0, 2); setTimeout(() => { END.style.opacity = '1'; }, 3200); },
+    finish() { D.fin = true; WHITE.style.opacity = '1'; tone(null, 0.2, 1.6, 'sine', 110, 110, 6, 0, 2);   // the gantry is a freight lift: up, to the roof (towertop.html); ?noroof keeps the old end card
+      if (/noroof/.test(location.search)) { setTimeout(() => { END.style.opacity = '1'; }, 3200); return; }
+      setTimeout(() => { if (window.scfGo) window.scfGo('towertop.html', { bg: '#fff' }); else location.href = 'towertop.html'; }, 3400); },
   });
   LV.attach(deep);
   // the hall, as they see it: its walls and the bulkheads (rayWorld), its floor (walk), straight at you

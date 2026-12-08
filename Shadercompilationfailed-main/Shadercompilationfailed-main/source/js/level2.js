@@ -103,7 +103,8 @@ function qShow(force){
   A.className=Qs.pick===0?'pick':Qs.pick===1?'gone':'';B.className=Qs.pick===1?'pick':Qs.pick===0?'gone':'';
 }
 function qNext(){Qs.i++;if(Qs.i>=QS.length){endVoid();return;}Qs.t0=G.clock;Qs.pick=-1;Qs.last='';$('q').hidden=false;canvas.style.cursor='default';qShow(true);}
-function answer(i){if(G.mode!=='void'||Qs.i<0||Qs.pick>=0)return;if(G.clock-Qs.t0<Q_GUARD)return;Qs.pick=i;Qs.pt=G.clock;qShow(true);}
+function answer(i){if(G.mode!=='void'||Qs.i<0||Qs.pick>=0)return;if(G.clock-Qs.t0<Q_GUARD)return;Qs.pick=i;Qs.pt=G.clock;qShow(true);if(Qs.i===1&&window.SCF_SAVE)SCF_SAVE.set('stayAnswer',i===0?'yes':'no');}
+// the answer to "Do you want to stay here?" (QS[1]) is kept: the Dawn ending (js/ending.js) remembers it
 function qUpdate(){if(Qs.i<0)return;Qs.tick=Math.floor(G.clock*11);qShow(false);if(Qs.pick>=0&&G.clock-Qs.pt>Q_PICK)qNext();}
 function endVoid(){$('q').hidden=true;canvas.style.cursor='';Qs.i=-1;G.mode='end';G.endT=0;}
 function enterVoid(){

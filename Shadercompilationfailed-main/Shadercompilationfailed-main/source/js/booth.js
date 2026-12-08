@@ -8,10 +8,13 @@
 // Press the button in time with his throws. Three rounds (steady, faster, long-short-short); two mistakes allowed in each.
 // Lose the beat: the view tears back to static, the hall returns, the console offers a retry (from the round you lost).
 // Keep it: he stops, looks up at you, and the pool hall drops to bare grey boxes (the simulation failing to compile) before the hall
-// comes back. The big screen keeps that grey frame from then on (save key boothSync).
+// comes back (save key boothSync; the cinema's breach, SCF_BREACH 'cinema'). Then, on the big screen's grey still, he climbs out of the
+// pit and walks out under the bottom of the frame; the screen goes black and tears open down the middle, the hall going grey row by row,
+// and grey steps lead up onto the stage: walk into the light to reach the backstage (backstage.html, js/backstage.js). It stays open.
 // How the view works: the pool hall is a small separate scene rendered each frame from a camera that mirrors yours through the window
 // (same rotation; position mapped window-to-window and scaled), so the glass is a real window onto it. Its near side is clipped away.
-// Debug: ?booth starts in the booth (store.html); window.__booth.go() / .skip() (straight to the rhythm) / .win() / .reset().
+// Debug: ?booth starts in the booth (store.html); window.__booth.go() / .skip() (straight to the rhythm) / .win() / .leave() (the walk-out
+// and the tear) / .open() / .enter() (onto the stage by the tear) / .reset().
 import * as THREE from 'three';
 import { buildPoolView } from './poolview.js';
 import { buildBoothRoom } from './boothroom.js';
@@ -75,7 +78,7 @@ export function buildBooth(C) {
   // the man at the far side of the pit, facing you
   const man = new THREE.Group(); man.position.set(0.4, 0, PIT.z1 + PIT.t + 0.32); PV.add(man);
   const cap3 = (r, len, mat) => { const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 4, 10), mat); m.castShadow = true; return m; };
-  for (const s of [-1, 1]) { const leg = cap3(0.075, 0.72, PM.trousers); leg.position.set(s * 0.1, 0.45, 0); man.add(leg); }
+  const legs = []; for (const s of [-1, 1]) { const leg = cap3(0.075, 0.72, PM.trousers); leg.position.set(s * 0.1, 0.45, 0); man.add(leg); legs.push(leg); }
   const hips = new THREE.Group(); hips.position.y = 0.9; man.add(hips);
   const torso = new THREE.Group(); hips.add(torso);
   { const b = cap3(0.17, 0.42, PM.shirt); b.position.y = 0.3; b.scale.set(1, 1, 0.7); torso.add(b); }
@@ -147,13 +150,13 @@ export function buildBooth(C) {
       for (const m of tmp) { PV.remove(m); if (m !== tmp[0]) m.geometry.dispose(); }
     } catch (e) { console.warn('booth prewarm', e); }
   }
-  function makeStill() {
+  function makeStill(again) {   // again: once more, as the frame moves on (he walks out of it): the environment as it was
     if (!stillRT) stillRT = new THREE.WebGLRenderTarget(512, 352, { type: THREE.HalfFloatType });
     const c = new THREE.PerspectiveCamera(46, 512 / 352, 0.05, 60); c.position.set(0.4, 3.1, -4.3); c.lookAt(0.4, 0.6, 3.6);
-    PVB.captureEnv(); PVB.wUni.uCam.value.copy(c.position); renderer.shadowMap.needsUpdate = true;
+    if (!again) PVB.captureEnv(); PVB.wUni.uCam.value.copy(c.position); renderer.shadowMap.needsUpdate = true;
     const prevT = renderer.getRenderTarget(), prevC = renderer.clippingPlanes;
     renderer.clippingPlanes = [clipPlane]; renderer.setRenderTarget(stillRT); renderer.clear(); renderer.render(PV, c); renderer.setRenderTarget(prevT); renderer.clippingPlanes = prevC;
-    if (scr.mesh) { scr.mesh.material.map = stillRT.texture; scr.mesh.material.color.set(0xb0b4b8); scr.mesh.material.needsUpdate = true; }
+    if (scr.mesh) { const m = scr.mesh.material; if (m.map !== stillRT.texture) { m.map = stillRT.texture; m.needsUpdate = true; } m.color.set(0xb0b4b8); }
   }
 
   /* ---------------------------------------------------------------- */
@@ -286,7 +289,7 @@ export function buildBooth(C) {
   let time = 0, perf0 = performance.now();
   const nowT = () => time + Math.min(0.05, (performance.now() - perf0) / 1000);
   const done = !!(save && save.get('boothSync'));
-  if (done) { G.state = 'done'; G.round = 3; }
+  if (done) { G.state = 'open'; G.round = 3; }   // won before: the screen is already torn open
   function setState(s) { G.state = s; G.t0 = time; }
   function startRound() {
     const iv = ROUNDS[G.round]; let t = time + (G.round === 0 ? 2.6 : 2.4); G.throws = [];
@@ -358,10 +361,110 @@ export function buildBooth(C) {
     }
   }
 
-  let capT = 0, knobT = 0, stillPending = done, lastMon = '';
+  let capT = 0, knobT = 0, stillPending = false, lastMon = '';
   const _d = new V3(), _v = new V3();
   const { KNOB_P, BTN_P } = R;
   function aim(P) { if (!inBooth(player.pos)) return false; camera.getWorldDirection(_d); _v.copy(P).sub(camera.position); const d = _v.length(); return d < 1.1 && _v.dot(_d) / d > 0.8; }
+
+  /* ---------------------------------------------------------------- */
+  /* after the win: he leaves the frame, the screen goes dark and tears open down the middle, the hall drops to grey boxes   */
+  /* row by row from the screen back, and the light in the tear is the way through to the backstage (backstage.html)           */
+  /* ---------------------------------------------------------------- */
+  // leave: on the big screen's grey still he climbs out of the ball pit and walks toward you, out under the bottom of the frame.
+  // dark: the screen goes black. tear: a vertical slit of light opens from the bottom up; seats and tiers go grey, nearest first.
+  // open: stays so (also on every later visit). A few grey steps have appeared up onto the stage; walk into the light.
+  const AFTER = new Set(['leave', 'dark', 'tear', 'open']);
+  const hallGrey = std({ color: 0x8e8e8e, roughness: 0.92 });
+  const SZ = scr.mesh ? scr.mesh.position.z + scr.mesh.geometry.parameters.radiusTop : HALL.z1 - 0.325;   // the screen's middle (it curves toward the seats)
+  const SY1 = scr.mesh ? scr.mesh.position.y + scr.mesh.geometry.parameters.height / 2 : 16.45;           // its top
+  const STG = 0.9, LIP = -2.75;                                                                             // the stage under it (js/store.js): its top, its front edge
+  const slitL = new THREE.PointLight(0xfff0dc, 0, 40, 1.4); slitL.position.set(SX, 3.2, SZ - 1.8); stage.add(slitL);   // made now, so no shader changes when it comes on
+  const slitM = new THREE.ShaderMaterial({
+    uniforms: { uOpen: { value: 0 }, uW: { value: 0 }, uT: { value: 0 } },
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    vertexShader: `varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform float uOpen, uW, uT; varying vec2 vU;
+      float h1(float n){ return fract(sin(n * 127.1) * 43758.5453); }
+      void main(){
+        float y = vU.y, x = (vU.x - 0.5) * 2.0;
+        float tip = smoothstep(uOpen + 0.002, uOpen - 0.03, y);
+        float j = (h1(floor(y * 90.0)) - 0.5) * 0.05 + (h1(floor(y * 23.0) + 7.0) - 0.5) * 0.08;
+        float w = 0.012 + uW * 0.22 * (1.15 - 0.6 * y);
+        float d = abs(x - j * (0.4 + uW));
+        float core = smoothstep(w, w * 0.35, d) * tip;
+        float glow = exp(-d / (w * 2.5 + 0.04)) * 0.55 * tip + exp(-abs(y - uOpen) * 40.0) * exp(-d * 12.0) * step(y, uOpen + 0.02) * 0.8 * (1.0 - step(0.999, uOpen));
+        float fl = 0.93 + 0.07 * sin(uT * 37.0 + y * 20.0);
+        gl_FragColor = vec4(vec3(1.0, 0.96, 0.88) * (core * 1.7 + glow) * fl, 1.0);
+      }`,
+  });
+  const slit = new THREE.Mesh(new THREE.PlaneGeometry(4.0, SY1 - STG), slitM); slit.position.set(SX, (STG + SY1) / 2, SZ - 0.03); slit.visible = false; slit.renderOrder = 3; stage.add(slit);
+  const manZ0 = man.position.z, manZ1 = -3.4;
+  let steps = false, greyList = null, opened = false, gone = false, crackT = 0;
+  const _m4 = new THREE.Matrix4(), _zero = new THREE.Matrix4().makeScale(0, 0, 0), _pw = new V3();
+  function blackScreen() { if (!scr.mesh) return; const m = scr.mesh.material; if (m.map) { m.map = null; m.needsUpdate = true; } m.color.set(0x000000); scr.light.intensity = 0; }
+  function addSteps() {   // grey steps up onto the stage in front of the tear (the stage is 0.9 m: too high for you)
+    if (steps) return; steps = true;
+    for (let k = 1; k <= 7; k++) bx(SX - 0.9, SX + 0.9, 0, STG * k / 8, LIP - (8 - k) * 0.24, LIP, hallGrey, true);
+    bx(SX - 0.9, SX + 0.9, 0, STG, LIP, LIP + 0.3, hallGrey, true);
+  }
+  function collectGrey() {   // everything in the hall that turns grey, and how far from the screen it is
+    greyList = [];
+    const inHall = (v) => v.x > HALL.x0 + 0.4 && v.x < HALL.x1 - 0.4 && v.z > HALL.z0 + 0.3 && v.z < HALL.z1 - 0.15 && v.y < 12;
+    const meshes = []; stage.traverse((o) => { if (o.isMesh && o !== slit && o !== scr.mesh && o.material !== hallGrey) meshes.push(o); });
+    for (const o of meshes) {
+      if (o.isInstancedMesh) {
+        if (o.count < 8) continue;
+        o.updateMatrixWorld(); const items = [];
+        for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, _m4); _pw.setFromMatrixPosition(_m4).applyMatrix4(o.matrixWorld); if (inHall(_pw)) items.push({ z: _pw.z, i }); }
+        if (!items.length) continue;
+        const g = new THREE.InstancedMesh(o.geometry, hallGrey, o.count); g.count = 0; g.frustumCulled = false;
+        g.position.copy(o.position); g.quaternion.copy(o.quaternion); g.scale.copy(o.scale); (o.parent || stage).add(g);
+        items.sort((a, b) => b.z - a.z); greyList.push({ inst: o, g, items, n: 0 });
+      } else { o.getWorldPosition(_pw); if (inHall(_pw)) greyList.push({ mesh: o, z: _pw.z }); }
+    }
+  }
+  function greyTo(zt) {   // everything nearer the screen than zt is grey now
+    if (!greyList) collectGrey();
+    for (const q of greyList) {
+      if (q.mesh) { if (!q.done && q.z > zt) { q.done = true; q.mesh.material = hallGrey; } continue; }
+      let ch = false;
+      while (q.n < q.items.length && q.items[q.n].z > zt) { const it = q.items[q.n++]; q.inst.getMatrixAt(it.i, _m4); const k = q.g.count; q.g.setMatrixAt(k, _m4); q.g.count = k + 1; q.inst.setMatrixAt(it.i, _zero); ch = true; }
+      if (ch) { q.inst.instanceMatrix.needsUpdate = true; q.g.instanceMatrix.needsUpdate = true; }
+    }
+  }
+  function goBackstage() {   // into the light: white, then the backstage page
+    gone = true; blip(220, 1.4, 'sine', 0.05); blip(330, 1.4, 'sine', 0.035, 0.25); noiseHit(5000, 0.5, 1.2, 0.2);
+    const w = document.createElement('div'); w.style.cssText = 'position:fixed;inset:0;z-index:50;background:#fff;opacity:0;transition:opacity .9s ease-in;pointer-events:none';
+    document.body.appendChild(w); void w.offsetWidth; w.style.opacity = '1';
+    setTimeout(() => { if (window.scfGo) window.scfGo('backstage.html', { bg: '#fff' }); else location.href = 'backstage.html'; }, 950);
+  }
+  function stepAfter(dt, e, p) {
+    slitM.uniforms.uT.value = time;
+    if (G.state === 'leave') {
+      G.look = 1 - sstep(0.3, 1.2, e);
+      const u = clamp((e - 1.2) / 6.0, 0, 1), z = manZ0 + (manZ1 - manZ0) * u;
+      const up = sstep(PIT.z1 + PIT.t + 0.2, PIT.z1 + PIT.t - 0.15, z) * (1 - sstep(PIT.z0 - PIT.t + 0.15, PIT.z0 - PIT.t - 0.2, z));   // over the rim and across the balls
+      man.position.set(0.4, up * PIT.h, z);
+      const sw = u > 0 && u < 1 ? Math.sin(e * 6.5) * 0.45 : 0; legs[0].rotation.x = sw; legs[1].rotation.x = -sw;
+      animateMan(time); AR.sh.rotation.x += -sw * 0.6; AL.sh.rotation.x += sw * 0.6; man.updateMatrixWorld(true);
+      makeStill(true);
+      if (e > 7.6) { setState('dark'); blackScreen(); man.visible = false; noiseHit(900, 0.6, 0.4, 0.3); }
+      return;
+    }
+    if (G.state === 'dark') { blackScreen(); if (e > 1.6) { setState('tear'); slit.visible = true; addSteps(); collectGrey(); errBeep(); noiseHit(1400, 0.8, 0.6, 0.45); } return; }
+    if (G.state === 'tear') {
+      const o = sstep(0, 2.6, e), w = sstep(2.0, 5.5, e);
+      slitM.uniforms.uOpen.value = o; slitM.uniforms.uW.value = w; slitL.intensity = (2 * o + 10 * w) * (0.9 + Math.random() * 0.1);
+      greyTo(SZ - 1 - sstep(0.8, 6.0, e) * 34);
+      if ((crackT -= dt) < 0) { crackT = 0.08 + Math.random() * 0.25; noiseHit(1500 + Math.random() * 2500, 2.5, 0.07, 0.12 + o * 0.15); }
+      if (e > 6.5) setState('open');
+      return;
+    }
+    // open
+    if (!opened) { opened = true; blackScreen(); man.visible = false; slit.visible = true; addSteps(); greyTo(-1e9); }
+    slitM.uniforms.uOpen.value = 1; slitM.uniforms.uW.value = 1; slitL.intensity = 12 * (0.94 + Math.random() * 0.06);
+    if (!gone && Math.abs(p.x - SX) < 1.1 && p.z > SZ - 0.9 && p.y > STG - 0.25 && p.y < STG + 2.5) goBackstage();
+  }
 
   function update(dt, t) {
     time = t; perf0 = performance.now();
@@ -386,8 +489,9 @@ export function buildBooth(C) {
         G.look = sstep(0.9, 2.2, e);
         if (e > 3.0 && !grey) { goGrey(); errBeep(); }
         if (e > 7.0 && G.stat === 0) { G.stat = 1; noiseHit(3000, 0.4, 0.5, 0.5); }
-        if (e > 8.0) { makeStill(); G.stat = 0; G.portal = 0; clearFlying(); G.ch = 0; if (save) save.set('boothSync', true); setState('done'); }
+        if (e > 8.0) { makeStill(); G.stat = 0; G.portal = 0; clearFlying(); G.ch = 0; if (save) save.set('boothSync', true); if (window.SCF_BREACH) window.SCF_BREACH.set('cinema'); G.freeze = -1; setState('leave'); }
         break;
+      case 'leave': case 'dark': case 'tear': case 'open': stepAfter(dt, e, p); break;
     }
     // what the console says
     let mon;
@@ -397,6 +501,7 @@ export function buildBooth(C) {
     else if (G.state === 'fail') mon = ['SYNC LOST', '', ''];
     else if (G.state === 'retry') mon = ['SIGNAL LOST', 'ROUND ' + (G.round + 1) + '/3', 'TURN TO RETRY'];
     else if (G.state === 'win') mon = ['SYNC 100%', 'COMPILING...', grey ? 'FAILED' : ''];
+    else if (G.state === 'leave' || G.state === 'dark' || G.state === 'tear') mon = ['SESSION 04', 'SUBJECT', 'NOT IN FRAME'];
     else mon = ['SESSION 04', 'COMPLETE', ''];
     const ms = mon.join('|'); if (ms !== lastMon) { lastMon = ms; paintMon(mon, G.state === 'retry' || G.state === 'fail' || (G.state === 'win' && grey) ? '#ff7a5a' : '#9fe8a8'); }
     // the big screen
@@ -428,8 +533,8 @@ export function buildBooth(C) {
     return false;
   }
   function promptPoint() { if (G.state === 'play') return null; if (aim(BTN_P)) return BTN_P; if (aim(KNOB_P)) return KNOB_P; return null; }
-  const ownsScreen = () => (G.state === 'idle' && G.ch > 0) || G.state === 'done';
+  const ownsScreen = () => (G.state === 'idle' && G.ch > 0) || G.state === 'done' || AFTER.has(G.state);
   function go() { player.pos.set(SX + 0.3, YD + 0.01, ZF - 0.9); player.vel.set(0, 0, 0); player.yaw = Math.PI; player.pitch = -0.05; }
-  window.__booth = { G, R, go, skip() { go(); G.ch = 4; G.stat = 0; setState('reveal'); }, win() { go(); G.round = 2; startRound(); G.round = 3; win(); }, reset() { if (save) save.set('boothSync', false); location.reload(); }, roar };
+  window.__booth = { G, R, go, skip() { go(); G.ch = 4; G.stat = 0; setState('reveal'); }, win() { go(); G.round = 2; startRound(); G.round = 3; win(); }, leave() { go(); G.ch = 0; G.freeze = -1; G.look = 1; goGrey(); makeStill(); setState('leave'); }, open() { setState('open'); }, enter() { player.pos.set(SX, 0.95, SZ - 0.6); }, reset() { if (save) save.set('boothSync', false); location.reload(); }, roar };
   return { update, interact, promptPoint, ownsScreen, inside, go, prewarm, debugStart: /[?&]booth\b/.test(location.search) };
 }

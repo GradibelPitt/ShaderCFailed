@@ -146,6 +146,7 @@
     root.classList.toggle('adm', view === 'admin');
     if (view === 'admin') {   // its own, bigger panel (the book has no room for all of it); acts on the save being played, not on every save
       const SV = window.SCF_SAVE, g = (k) => !!(SV && SV.get(k)), P = root.querySelector('#gmAdmin');
+      const BR = (id) => !!(window.SCF_BREACH && SCF_BREACH.has(id));
       const tog = (id, on, t, d) => '<label class="card"><span class="t"><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '> ' + t + '</span><span class="d">' + d + '</span></label>';
       const go = (id, t, d) => '<button class="card go" id="' + id + '"><span class="t">' + t + '</span><span class="d">' + d + '</span></button>';
       P.innerHTML = '<div class="ahead"><button id="gmABack">&larr; Back to settings</button><h1>Admin settings</h1><span class="sp"></span></div>'
@@ -153,6 +154,10 @@
         + '<h2>Unlocks</h2><div class="agrid">'
         + tog('gmAll', g('allLevels'), 'Unlock all levels', 'The level-select hall shows every place, and Level select opens.')
         + tog('gmItems', g('allItems'), 'Unlock all items', 'The size gun, the power strip, the air pump and the inflatable rocket, all in your hands (scroll to switch). Turned off, it takes back only what it gave.')
+        + '</div><h2>Breaches</h2><div class="agrid">'
+        + tog('gmBrC', BR('cinema'), 'Breach: Cinema', 'As if the projection booth was won. The hub computer uploads only with all three breaches open.')
+        + tog('gmBrS', BR('sat'), 'Breach: Satellite', 'As if relay 0417 above the moon station was broken.')
+        + tog('gmBrH', BR('hub'), 'Breach: Hub (STAIRS.EXE)', 'As if the top of STAIRS.EXE on the hub computer was reached.')
         + '</div><h2>Cheats</h2><div class="agrid">'
         + tog('gmHP', g('infHP'), 'Unlimited health', 'Nothing hurts you in a fight and you cannot die.')
         + tog('gmFly', g('noclip'), 'Noclip / Free fly', 'Through walls, no gravity. <kbd>W A S D</kbd> fly where you look, <kbd>Space</kbd> up, <kbd>C</kbd> down, <kbd>Shift</kbd> faster.')
@@ -161,6 +166,7 @@
         + '</div><h2>Jump to</h2><div class="agrid">'
         + go('gmHosp', 'Hospital', 'Straight to the hospital, past its opening.')
         + go('gmBT', 'Black Tower', 'Straight into the Black Tower, past the opening (you are already out of the pod).')
+        + go('gmSP', 'Spire', 'Straight into the Spire control room (root login, the link chair, the broken hub).')
         + go('gmFB', 'Final boss', 'Straight to the final boss fight.')
         + '</div><p class="close"><kbd class="gk">G</kbd> close &middot; <kbd>Esc</kbd> close</p>';
       const used = () => { if (SV) SV.set('adminUsed', true); };   // (adminUsed stays: some achievements do not count after it)
@@ -171,12 +177,14 @@
         hubButton(); if (typeof hubRows === 'function') hubRows();   // standing in the hall: the screen changes now
       };
       P.querySelector('#gmItems').onchange = (e) => allItems(!!e.target.checked);
+      [['#gmBrC', 'cinema'], ['#gmBrS', 'sat'], ['#gmBrH', 'hub']].forEach(([sel, id]) => { P.querySelector(sel).onchange = (e) => { if (window.SCF_BREACH) { SCF_BREACH.set(id, !!e.target.checked); if (e.target.checked) used(); } }; });
       P.querySelector('#gmHP').onchange = (e) => { if (SV) { SV.set('infHP', !!e.target.checked); if (e.target.checked) used(); } };
       P.querySelectorAll('#gmDmg button').forEach((b) => { b.onclick = () => { if (SV) { SV.set('dmgMul', +b.dataset.m); if (+b.dataset.m !== 1) used(); } P.querySelectorAll('#gmDmg button').forEach((x) => x.classList.toggle('on', x === b)); }; });
       P.querySelector('#gmOne').onchange = (e) => { if (SV) { SV.set('oneHit', !!e.target.checked); if (e.target.checked) used(); } };
       P.querySelector('#gmFly').onchange = (e) => { if (SV) { SV.set('noclip', !!e.target.checked); if (e.target.checked) used(); } };
       P.querySelector('#gmHosp').onclick = () => goTo('hospital.html#nointro');
       P.querySelector('#gmBT').onclick = () => goTo('blacktower.html#nointro');   // #nointro: no pod, no lid to push (js/blacktower.js INTRO)
+      P.querySelector('#gmSP').onclick = () => goTo('spire.html');   // the Spire control room (js/spire.js); spire.html#hub = the broken hub
       P.querySelector('#gmFB').onclick = () => goTo('finalboss.html');
       return;
     }

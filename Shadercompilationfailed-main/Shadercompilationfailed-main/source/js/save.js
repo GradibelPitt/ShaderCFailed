@@ -96,6 +96,30 @@
     if (s.get('oneHit')) return Math.max(dmg, hp > 0 ? hp + 1e-6 : 1e6);
     const m = +s.get('dmgMul'); return dmg * (m > 0 ? m : 1);
   };
+  // The three breaches in the stamp (the story's way out): places where the machine hooked the "Alzheimer's" stamp onto his memory.
+  //   cinema  win the projection-booth rhythm level (js/booth.js)      save key breachCinema (old saves: boothSync)
+  //   sat     break relay 0417 on the satellite past the moon station  save key breachSat
+  //   hub     reach the top of STAIRS.EXE on the hub computer          save key breachHub (old saves: stairsTop)
+  // The hub computer's su upload goes through only with all NEED (3) of them open (js/pcos.js; user's call 2026-12-08, was 2).
+  // Stamp integrity (hidden; shown once, when the upload is blocked) drops with each: 100 / 71 / 43 / 14.
+  // Admin settings can set each one. Read through this, never the raw keys: a key that was never written falls back to the old one.
+  // A 'scf-breach' event (detail {id, on}) goes out on window when one changes.
+  (function () {
+    const KEYS = { cinema: 'breachCinema', sat: 'breachSat', hub: 'breachHub' }, OLD = { cinema: 'boothSync', hub: 'stairsTop' };
+    const IDS = ['cinema', 'sat', 'hub'], STAMP = [100, 71, 43, 14];
+    const S = () => window.SCF_SAVE;
+    const B = {
+      IDS, NEED: 3,
+      has(id) { const s = S(); if (!s || !KEYS[id]) return false; const v = s.get(KEYS[id]); if (v === undefined || v === null) return !!(OLD[id] && s.get(OLD[id])); return !!v; },
+      set(id, on) { const s = S(); if (!s || !KEYS[id]) return false; on = on === undefined ? true : !!on; const was = B.has(id); s.set(KEYS[id], on);
+        if (was !== on) { try { window.dispatchEvent(new CustomEvent('scf-breach', { detail: { id, on } })); } catch (e) {} } return true; },
+      list: () => IDS.filter((id) => B.has(id)),
+      count: () => B.list().length,
+      stamp: () => STAMP[Math.min(3, B.count())],
+      canUpload: () => B.count() >= B.NEED,
+    };
+    window.SCF_BREACH = B; window.SCF_STAMP = B;
+  })();
   window.SCF_NOCLIP = () => !!(window.SCF_SAVE && window.SCF_SAVE.get('noclip'));
   const FK = new Set();
   const typing = (e) => { const t = e.target; return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable); };

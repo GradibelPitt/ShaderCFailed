@@ -100,12 +100,21 @@
     NOTE('06', '11/30/2023', ['Patient has stopped describing the tower.', 'He draws it instead. Every page.', '', 'Environment recompiled after every session now.', 'Compile errors are rising.', '', '  ERROR: shader compilation failed', '         subject memory mismatch']),
     NOTE('07', '12/01/2023', ['Diagnosis: no abnormality.', '', '', 'Maintain diagnosis.']),
   ];
+  // the breaches (js/save.js SCF_BREACH): each one the player opens leaves a log of its own after 07. Written by the care software, not by him.
+  const BRK = (id) => { try { if (window.SCF_BREACH) return SCF_BREACH.has(id); const d = window.SCF_SAVE && SCF_SAVE.all(); return !!(d && d[{ cinema: 'breachCinema', sat: 'breachSat', hub: 'breachHub' }[id]]); } catch (e) { return false; } };
+  const STAMP = () => { try { return window.SCF_BREACH ? SCF_BREACH.stamp() : 71; } catch (e) { return 71; } };
+  const LATE_NOTES = () => {
+    const out = [];
+    if (BRK('cinema')) out.push(NOTE('08', '12/02/2023', ['Subject synchronised with the projection.', 'Pool asset failed to recompile.', 'Do not show session footage to subject again.', '', 'Unscheduled access: BACKSTAGE.', 'Subject was seen above the rigging. Not alone.', '', 'Stamp integrity  ' + STAMP() + '%']));
+    if (BRK('sat')) out.push(NOTE('09', '12/03/2023', ['Relay 0417 offline.', 'Lunar asset reverted to placeholder colour.', 'Patch denied.', '', 'Subject fell back into the stairwell sector.', 'He did not ask where he had been.', '', 'Stamp integrity  ' + STAMP() + '%']));
+    return out;
+  };
   const SESS = D('sessions', []);
   ROOT.kids.find((k) => k.name === 'Program Files').kids.push(D('Lucid Care', [F('readme.txt', T(['Lucid Care Patient Monitor 2.1', '', 'This folder is kept up to date remotely.', 'Do not open. Do not move. Do not delete.']), '01/09/2023'), SESS]));
   function syncNotes() {
     let st = 0; try { st = window.SCF_GLITCH ? SCF_GLITCH.stage() : 0; } catch (e) { st = 0; }
     const all = !!(window.SCF_SAVE && SCF_SAVE.get('allLevels')), n = all ? NOTES.length : Math.max(2, Math.min(NOTES.length, st - 1));
-    SESS.kids = NOTES.slice(0, n); SESS.kids.forEach((k) => { k.parent = SESS; });
+    SESS.kids = NOTES.slice(0, n).concat(LATE_NOTES()); SESS.kids.forEach((k) => { k.parent = SESS; });
   }
   ROOT.kids.forEach(function link(n) { if (n.type === 'dir') n.kids.forEach((k) => { k.parent = n; link(k); }); });
   ROOT.kids.forEach((k) => { k.parent = ROOT; });
@@ -327,7 +336,7 @@
         g.py = p.y; g.vy = -620;
         if (p.crumble) p.gone = true;
         if (p.n > g.best) { g.best = p.n; if (LINES[p.n]) { msg = LINES[p.n]; msgT = 2.6; flick = 0.25; } if (p.n === STAIRS_CHECK) check = STAIRS_CHECK; }
-        if (p.n === STAIRS_GOAL) { mode = 'top'; g.vy = 0; try { if (window.SCF_SAVE) SCF_SAVE.set('stairsTop', true); } catch (e) {} return; }
+        if (p.n === STAIRS_GOAL) { mode = 'top'; g.vy = 0; try { if (window.SCF_SAVE) SCF_SAVE.set('stairsTop', true); if (window.SCF_BREACH) SCF_BREACH.set('hub'); } catch (e) {} return; }
       }
       const want = g.py - CH * 0.55; if (want < g.cam) g.cam = want;   // the view only ever goes up
       if (g.py - g.cam > CH + 30) { mode = 'fell'; msgT = 0; }
@@ -426,13 +435,26 @@
       const v = line; line = '';
       if (mode === 'pass') {
         text += 'Password: ' + '*'.repeat(v.length) + '\n'; mode = 'cmd';
-        if (PASS.includes(v.toLowerCase().replace(/[\s\-_.]/g, ''))) { upload(); return; }
+        if (PASS.includes(v.toLowerCase().replace(/[\s\-_.]/g, ''))) { if (window.SCF_BREACH && !SCF_BREACH.canUpload()) blocked(); else upload(); return; }
         tries++; say('su: Authentication failure' + (tries >= 1 ? '\n(The password is at the top of the stairs: STAIRS.EXE, on the desktop.)' : '') + '\n'); return;
       }
       text += prompt() + v + '\n'; if (v.trim()) { hist.push(v); hi = hist.length; } run(v);
     }
+    // The password is right, but the stamp still holds: fewer than SCF_BREACH.NEED breaches open (js/save.js). The one time the game
+    // shows the stamp's number. Each hook names its place only by a word or two; the lines under it hint at the ones still holding.
+    function blocked() {
+      const B = window.SCF_BREACH, pct = B.stamp(), dots = (s, n) => s + ' ' + '.'.repeat(Math.max(2, n - s.length)) + ' ';
+      const HOOKS = [['cinema', 'PROJECTION', 'The film is still playing.'], ['sat', 'RELAY 0417', 'Something above the moon is still broadcasting.'], ['hub', 'STAIRS', 'There is still a top to the stairs.']];
+      say('\nroot@localhost: access granted.\n\n' + dots('Verifying stamp integrity', 31) + pct + '%\n\nUPLOAD BLOCKED - STAMP INTEGRITY ' + pct + '%\n');
+      for (const h of HOOKS) say('  HOOK  ' + dots(h[1], 22) + (B.has(h[0]) ? 'BROKEN' : 'HOLDING'));
+      say('\n' + B.count() + (B.count() === 1 ? ' hook' : ' hooks') + ' broken. The upload needs ' + B.NEED + '.\n');
+      for (const h of HOOKS) if (!B.has(h[0])) say('(' + h[2] + ')');
+      say('');
+      try { if (window.SCF_SAVE) SCF_SAVE.set('uploadBlocked', true); } catch (e) {}
+    }
     // the way out
     function upload() {
+      try { const s = window.SCF_SAVE; if (s && window.SCF_BREACH) { s.set('uploadBreaches', SCF_BREACH.list()); s.set('uploadBlocked', false); } } catch (e) {}
       done = true; const steps = ['', 'root@localhost: access granted.', '', 'Locating memory banks ........ OK', 'Mapping hippocampal index ..... FRAGMENTED', 'Rebuilding index from diary ... OK', 'Verifying diagnosis ........... MISMATCH', '', 'WARNING: shader compilation failed', '         subject memory mismatch', 'Ignoring warning .............. OK', '', 'UPLOADING CONSCIOUSNESS'];
       let i = 0, pct = 0; out.classList.add('up');
       const t1 = setInterval(() => {

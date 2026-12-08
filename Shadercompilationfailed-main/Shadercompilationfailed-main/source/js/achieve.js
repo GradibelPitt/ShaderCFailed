@@ -9,6 +9,7 @@
     { id: 'speed', name: 'Godspeed', desc: 'Reach the moon station without ever entering the level-select room.' },
     { id: 'wake1', name: 'Wake up?', desc: 'Open your eyes in Ward 407.' },   // js/hospital.js: the eyes open in the hospital bed
     { id: 'wake2', name: 'Wake up', desc: 'Open your eyes in the Black Tower.' },   // js/blacktower.js: the eyes open in the pod
+    { id: 'dawn', name: 'Woke up', desc: 'Watch the sun come up over the towers.' },   // js/ending.js: the Dawn ending (THE KERNEL dead, all three breaches open)
   ];
   const S = () => window.SCF_SAVE;
   const got = () => { const a = S() && S().get('ach'); return Array.isArray(a) ? a : []; };

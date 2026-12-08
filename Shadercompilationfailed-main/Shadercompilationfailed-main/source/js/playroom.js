@@ -1972,8 +1972,20 @@ placeCamera(0);
   scene.remove(cubeCam);
 }
 // the mirror pool: the glass at the end of the low pink tube, in the right-hand frame by the back wall
+// the man from the ball pit (the story map): in the mirror he sits on the sun lounger, looking at the water; in the real room the lounger is
+// empty. He is gone when you get close. Never explained.
+const MIR_MAN = (() => {
+  const g = new THREE.Group(), m = std({ color: 0x8a8682, roughness: 0.8 }), L = LOUNGER, y = L.seatY + 0.02, z = L.seatZ + 0.05;
+  const part = (geo, x, yy, zz, rx) => { const p = new THREE.Mesh(geo, m); p.position.set(x, yy, zz); if (rx) p.rotation.x = rx; g.add(p); };
+  part(new THREE.BoxGeometry(0.34, 0.16, 0.42), L.x, y + 0.08, z - 0.05);   // hips and thighs
+  for (const sx of [-0.09, 0.09]) { part(new THREE.BoxGeometry(0.12, 0.14, 0.5), L.x + sx, y + 0.07, z - 0.5); part(new THREE.BoxGeometry(0.11, 0.08, 0.2), L.x + sx, y + 0.05, z - 0.8); }   // legs out along the seat
+  part(new THREE.BoxGeometry(0.38, 0.55, 0.22), L.x, y + 0.42, z + 0.18, -0.35);   // the body, leaning back a little
+  for (const sx of [-0.23, 0.23]) part(new THREE.BoxGeometry(0.09, 0.42, 0.1), L.x + sx, y + 0.32, z + 0.08, -0.6);
+  part(new THREE.SphereGeometry(0.115, 10, 8), L.x, y + 0.82, z + 0.32);   // the head, toward the pool
+  return g;
+})();
 MIR = buildMirror({ renderer, scene, camera, a: 4.195, disc: [4.195, 0.62, -2.0], skip: [causticMat], waters: [waterTop, waterUnder], glass: M.glass, discReflect: 'stare',
-  pool: { x0: -PX, x1: PX, z0: PZ0, z1: PZ1, y0: PBOT, y1: WATER_Y } });
+  pool: { x0: -PX, x1: PX, z0: PZ0, z1: PZ1, y0: PBOT, y1: WATER_Y }, extra: [MIR_MAN], extraAt: [LOUNGER.x, 0, LOUNGER.seatZ] });
 // Get up close to the glass and look into it (re-align it, as in Antichamber), or walk into it: the slime closes in round your view, slowly
 // while you look, fast if you push on into it (W); the glass gives way to the true reflection, and the view pulls in a little; when
 // only a small hole is left you are through, carrying on the way you were looking. In or out, the same way. Your body stays in the real room:
