@@ -1,7 +1,7 @@
 // The Black Tower's fight (js/blacktower.js starts it: initCombat). The opening is as it was; after it:
 //  - On the walkway by your pod lies a pistol (js/towergun.js). E picks it up: from then on it is in your hands, held in both, drawn in a
 //    pass of its own over the picture (so it never goes into a rail or a wall). Left click fires, right click (held) aims down the
-//    sights, R reloads (17 rounds a magazine, spare magazines without end). How it handles follows a modern shooter: the gun hangs on
+//    sights; it is fully automatic (hold to fire) and never reloads (2026-12-07; R does nothing now). How it handles follows a modern shooter: the gun hangs on
 //    springs (it lags and settles as you turn, sways with your steps, kicks and settles when it fires), the view kicks and recovers,
 //    the crosshair opens as you move and fire, hits are marked. Its light is the light where you stand: the pods' red from the wall, the
 //    nearest lamp's cold white, the storm, the muzzle. Each shot lights the tower round you for an instant.
@@ -46,7 +46,11 @@ export function initCombat(T) {
   const deckY = (th) => th / TAU * PITCH;
   const S = { has: false, mag: 17, cool: 0, reload: -1, slide: 0, kick: 0, draw: -1, hp: 100, hurtT: 0, lastHit: 99, dead: -1, lift: null, wave: 0, shake: 0, ads: 0, adsHeld: false, bloom: 0, recP: 0, recY: 0, fovKick: 0, breath: 0, roll: 0, flashT: 0 };
   const MAG = 17;
-  const FIRE_GAP = 0.115, RELOAD_SPD = 1.3, DRAW_T = 0.4;   // (time between shots, s; reload played this much faster; drawing it, s)
+  const FIRE_GAP = 0.1, RELOAD_SPD = 1.3, DRAW_T = 0.4;   // (time between shots, s; reload played this much faster; drawing it, s)
+  // 2026-12-07 (user): full auto (hold left click), no reloading at all (no magazine limit), more damage per round.
+  // GUN_DMG multiplies every hit (drones here; the Deep, its bulkheads and the levels read COMBAT.gunDmg), before Admin's SCF_DMG.
+  // AUTO_KICK scales the view climb per shot (so a held burst stays on target).
+  const GUN_DMG = 2, AUTO_KICK = 0.6;
 
   /* ================= sound ================= */
   const ac = () => { const a = T.ac(); return a && a.state === 'running' ? a : null; };
@@ -187,7 +191,7 @@ export function initCombat(T) {
   const DMGS = DMG.firstChild; let dmgFrom = null, dmgT = 0;
   const HPB = createHPBar();   // your health: the shared bar, lower left, always there (js/hpbar.js)
   const AMMO = document.createElement('div'); AMMO.style.cssText = "position:fixed;right:28px;bottom:24px;pointer-events:none;z-index:5;display:none;font:300 22px/1 'Segoe UI Light','Segoe UI',Arial,sans-serif;color:rgba(240,215,210,.7);letter-spacing:.08em;text-shadow:0 0 8px rgba(0,0,0,.9)"; document.body.appendChild(AMMO);
-  const showAmmo = () => { AMMO.innerHTML = S.reload >= 0 ? '<span style="font-size:14px">RELOADING</span>' : (S.mag > 0 ? S.mag : '<span style="font-size:14px;color:#ff9a8a">R &nbsp;reload</span>') + '<span style="font-size:13px;opacity:.6"> / &infin;</span>'; };
+  const showAmmo = () => { AMMO.innerHTML = '&infin;<span style="font-size:12px;opacity:.6;letter-spacing:.25em"> &nbsp;AUTO</span>'; };   // (no magazine: it never runs dry)
 
   /* ================= the pistol in your hands ================= */
   const VM = { scene: new THREE.Scene(), cam: new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.01, 10), rig: new THREE.Group(), ready: false, P: null, H: null, flash: null, flashL: null, shells: [] };
@@ -517,7 +521,7 @@ export function initCombat(T) {
     if (b.life <= 0) { scene.remove(b.m); b.gone = true; }
   }
   function hurtDrone(d, p) {
-    d.hp -= 1; sparks(p, 14, 4, null); SND.ping(p, false);
+    d.hp -= (window.SCF_DMG ? SCF_DMG(GUN_DMG, d.hp) : GUN_DMG); sparks(p, 14, 4, null); SND.ping(p, false);   // (Admin settings: Damage)
     if (d.hp <= 0) { d.dead = 0; d.eye.visible = false; d.halo.visible = false; d.strobe.visible = false; d.vel.multiplyScalar(0.3).add(new V3(rnd(-2, 2), 2, rnd(-2, 2))); sparks(d.g.position, 50, 6, null); SND.boom(d.g.position, false); if (d.snd) { d.snd.stop(); d.snd = null; } }
   }
 
@@ -579,11 +583,10 @@ export function initCombat(T) {
     if (S.has && S.cool > 0 && S.cool < 0.09 && S.reload < 0 && S.dead < 0) { S.queued = true; return; }   // (a click just before it is ready is kept, not lost)
     if (!S.has || S.reload >= 0 || S.cool > 0 || S.dead >= 0 || S.draw >= 0) return;
     S.queued = false;
-    if (S.mag <= 0) { SND.dry(); S.cool = 0.2; startReload(); return; }
-    S.mag--; S.cool = FIRE_GAP; S.slide = 1; S.shake = Math.max(S.shake, 0.14); S.bloom = Math.min(2.4, S.bloom + 0.75); showAmmo(); SND.shot();
+    S.cool = FIRE_GAP; S.slide = 1; S.shake = Math.max(S.shake, 0.14); S.bloom = Math.min(2.4, S.bloom + 0.75); showAmmo(); SND.shot();
     // the kick: the gun back and up on its springs, a little to one side; the view snaps up and climbs a little, and comes back
     const adsK = 1 - 0.45 * S.ads; KZ.hit(0.85 * adsK); KP.hit(3.6 * adsK); KY.hit(rnd(-0.6, 0.6)); KR.hit(rnd(-1.3, 1.3) * adsK);
-    CP.hit(0.9 * rnd(0.9, 1.1)); CR.hit(rnd(-0.3, 0.3)); S.recP += 2.0 * DEG * 0.3 * rnd(0.85, 1.15); S.recY += rnd(-0.55, 0.55) * DEG * 0.4; S.fovKick = Math.min(2.4, S.fovKick + 0.9);
+    CP.hit(0.9 * rnd(0.9, 1.1)); CR.hit(rnd(-0.3, 0.3)); S.recP += 2.0 * DEG * 0.3 * AUTO_KICK * rnd(0.85, 1.15); S.recY += rnd(-0.55, 0.55) * DEG * 0.4 * AUTO_KICK; S.fovKick = Math.min(2.4, S.fovKick + 0.9);
     VM.flash.visible = true; VM.flash.material.rotation = Math.random() * TAU; VM.flash.scale.setScalar(0.06 + Math.random() * 0.03); S.flashT = 0.04; S.flashF = 2;
     U.uMuz.value.set(camera.position.x, camera.position.y, camera.position.z, 9);
     ejectShell();
@@ -592,15 +595,14 @@ export function initCombat(T) {
     { // spread: where the round goes inside the crosshair's circle (tight down the sights)
       const sp = spread() * DEG, ang = Math.random() * TAU, r = Math.sqrt(Math.random()) * sp, up = camera.up.clone().applyQuaternion(camera.quaternion), rt = new V3().crossVectors(d, up).normalize(); up.crossVectors(rt, d);
       d.addScaledVector(rt, Math.cos(ang) * r).addScaledVector(up, Math.sin(ang) * r).normalize(); }
-    if (HOOK.deep && HOOK.deep.on) { const h = HOOK.deep.shot(o, d); if (h) marker(h); if (S.mag === 0) S.slideLock = true; return; }   // (down there, what you hit is the deep's)
+    if (HOOK.deep && HOOK.deep.on) { const h = HOOK.deep.shot(o, d); if (h) marker(h); return; }   // (down there, what you hit is the deep's)
     let best = Math.min(rayCyl(o, d, 37.6, true), rayCyl(o, d, 4.45, false), phageHit(o, d), 160), hit = null;
     for (const dr of drones) if (dr.dead < 0) { const t = raySphere(o, d, dr.g.position, 0.5 * DSC); if (t >= 0 && t < best) { best = t; hit = { dr }; } }
     const p = o.clone().addScaledVector(d, best);
-    if (hit && hit.dr) { const kill = hit.dr.hp <= 1; hurtDrone(hit.dr, p); marker(kill ? 'kill' : 'hit'); }
+    if (hit && hit.dr) { const kill = hit.dr.hp <= (window.SCF_DMG ? SCF_DMG(GUN_DMG, hit.dr.hp) : GUN_DMG); hurtDrone(hit.dr, p); marker(kill ? 'kill' : 'hit'); }
     else if (best < 159) { sparks(p, 7, 3, null); SND.ricochet(p); }
-    if (S.mag === 0) S.slideLock = true;
   }
-  function startReload() { S.queued = false; if (!S.has || S.reload >= 0 || S.mag === MAG || S.dead >= 0) return; S.reload = 0; S.reloadEmpty = S.mag === 0; showAmmo(); }
+  function startReload() { return; S.queued = false; if (!S.has || S.reload >= 0 || S.mag === MAG || S.dead >= 0) return; S.reload = 0; S.reloadEmpty = S.mag === 0; showAmmo(); }
   function ejectShell() {
     if (!VM.ready) return;
     const m = new THREE.Mesh(shellGeo, shellMat); VM.cam.add(m);
@@ -626,13 +628,13 @@ export function initCombat(T) {
 
   /* ================= input ================= */
   const paused = () => !!(window.SCF_G && window.SCF_G.isOpen());
-  canvas.addEventListener('mousedown', (e) => { if (paused() || INTRO.on || CINE.on || (HOOK.deep && HOOK.deep.locked()) || document.pointerLockElement !== canvas) return; if (e.button === 0) fire(); else if (e.button === 2) S.adsHeld = true; });
-  addEventListener('mouseup', (e) => { if (e.button === 2) S.adsHeld = false; });
+  canvas.addEventListener('mousedown', (e) => { if (paused() || INTRO.on || CINE.on || (HOOK.deep && HOOK.deep.locked()) || document.pointerLockElement !== canvas) return; if (e.button === 0) { S.trig = true; fire(); } else if (e.button === 2) S.adsHeld = true; });
+  addEventListener('mouseup', (e) => { if (e.button === 0) S.trig = false; if (e.button === 2) S.adsHeld = false; });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-  addEventListener('blur', () => { S.adsHeld = false; });
+  addEventListener('blur', () => { S.adsHeld = false; S.trig = false; });
+  document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement !== canvas) S.trig = false; });
   addEventListener('keydown', (e) => {
     if (paused() || INTRO.on || CINE.on || (HOOK.deep && HOOK.deep.locked()) || e.repeat) return;
-    if (e.code === 'KeyR') startReload();
     if (e.code === 'KeyE') { const w = what(); if (w === 'gun') take(); else if (w === 'lift') callLift(P.k); }
   });
   function give() { S.has = true; GROUND.g.visible = false; S.draw = 0; S.mag = MAG; XH.style.display = 'block'; AMMO.style.display = 'block'; showAmmo(); pages(); }
@@ -649,7 +651,7 @@ export function initCombat(T) {
     if (!window.SCF_G) return;
     window.SCF_G.setPages(() => {
       const ps = [T.basePage];
-      if (S.has) ps.push({ t: 'The pistol', html: '<p>Left click to fire; hold right click to aim down the sights. <kbd>R</kbd> to reload: seventeen rounds a magazine, and there is always another.</p><p>The lift is at the middle, on the platform past each bridge. <kbd>E</kbd> at its panel calls it.</p><p>The great black things on the wall pay you no attention.</p>' });
+      if (S.has) ps.push({ t: 'The pistol', html: '<p>Hold left click to fire: it is fully automatic and never needs reloading. Hold right click to aim down the sights.</p><p>The lift is at the middle, on the platform past each bridge. <kbd>E</kbd> at its panel calls it.</p><p>The great black things on the wall pay you no attention.</p>' });
       else ps.push({ t: 'By the pod', html: '<p>Something is lying on the walkway, a few steps from the open pod.</p><p><kbd>E</kbd> to pick things up.</p>' });
       return ps;
     });
@@ -726,6 +728,7 @@ export function initCombat(T) {
     // the pistol in your hands
     S.cool = Math.max(0, S.cool - dt);
     if (S.queued && S.cool <= 0) { S.queued = false; if (live && !CINE.on && !paused()) fire(); }
+    if (S.trig && S.cool <= 0 && live && !CINE.on && !paused() && !(HOOK.deep && HOOK.deep.locked()) && document.pointerLockElement === canvas) fire();   // (held: full auto)
     if (S.flashT > 0 || S.flashF > 0) { S.flashT -= dt; S.flashF--; if (S.flashT <= 0 && S.flashF <= 0) VM.flash.visible = false; }
     vmTick(dt, t);
   }
@@ -802,7 +805,7 @@ export function initCombat(T) {
     tick,
     get frozen() { return S.dead >= 0 || CINE.on; },
     get cine() { return CINE.on; },
-    state: S, phages, drones, fire, take, callLift, respawn, VM, damage, hook: HOOK,
+    state: S, phages, drones, fire, take, callLift, respawn, VM, damage, hook: HOOK, gunDmg: GUN_DMG,
     lamp(on, k) { LAMP.visible = on; if (on) LAMP.position.copy(btnAt(k)); },
   };
 }

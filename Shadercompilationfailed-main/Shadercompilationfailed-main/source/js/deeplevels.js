@@ -460,7 +460,7 @@ export function initLevels(K) {
   function hurt(f, dmg, p) {
     if (!f.alive || f.st === 'spawn') return null;
     const metal = f.type === 'turret' || f.type === 'crawler' || ((f.type === 'gunner' || f.type === 'marksman') && dmg < 3);
-    f.hp -= dmg; f.hurtT = 0.15; if (f.type !== 'turret' && f.type !== 'crawler') f.seen = 4;
+    f.hp -= (window.SCF_DMG ? SCF_DMG(dmg, f.hp) : dmg); f.hurtT = 0.15; if (f.type !== 'turret' && f.type !== 'crawler') f.seen = 4;   // (Admin settings: Damage)
     if (metal) { sparks(p, 10, 5); SND.ping(p); } else { SND.flesh(p); for (let i = 0; i < 14; i++) spark(p, new V3(rnd(-2, 2), rnd(-0.5, 2.5), rnd(-2, 2)), [1.3, 0.08, 0.04], rnd(0.4, 0.9), 9.8, 0.5); }
     if (f.hp <= 0) { kill(f, p); return 'kill'; }
     if (f.type === 'runner' && f.st === 'run') { f.st = 'stag'; f.t = 0; }
@@ -731,7 +731,7 @@ export function initLevels(K) {
     const W = LV.W; let best = W.ray(o, d, 300);
     for (const dr of LV.doors) { const tt = slab(o, d, dr.b); if (tt >= 0 && tt < best) best = tt; }
     const h = pick(o, d, best); const p = o.clone().addScaledVector(d, h ? h.t : best);
-    if (h) return hurt(h.f, h.m, p);
+    if (h) return hurt(h.f, h.m * (COMBAT.gunDmg || 1), p);   // (the pistol's damage per round: towercombat GUN_DMG)
     if (best < 299) { sparks(p, 7, 3, null); SND.ricochet(p); }
     return null;
   }

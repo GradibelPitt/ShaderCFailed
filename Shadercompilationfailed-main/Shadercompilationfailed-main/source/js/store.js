@@ -16,6 +16,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { boothLayout, buildBooth } from './booth.js';   // the projection booth behind the hall's back wall
 
 /* ------------------------------------------------------------------ */
 /* constants                                                           */
@@ -300,7 +301,8 @@ const FOYER = { x0: -18, x1: -2.2, z0: 5.0, z1: 14.6, c: 3.8 };
 const CORR = { x0: -5.0, x1: -2.2, z0: -7.5, z1: 5.0, c: 3.2 };       // from the ticket check back along the side of the hall to its door
 const HALL = { x0: -30, x1: -5.0, z0: -31, z1: -1.0, c: 18 };        // the screen: 25 m by 30, 18 high
 const inR = (r, x, z) => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1;
-const cinemaCeil = (x, z) => (inR(BOX, x, z) ? BOX.c : inR(DWAY, x, z) ? DWAY.c : inR(DCOR, x, z) ? DCOR.c : inR(FOYER, x, z) ? FOYER.c : inR(CORR, x, z) ? CORR.c : inR(HALL, x, z) ? HALL.c : 3);
+let BL = null;   // the projection booth's layout (js/booth.js), set once the hall's measures are known
+const cinemaCeil = (x, z) => (inR(BOX, x, z) ? BOX.c : inR(DWAY, x, z) ? DWAY.c : inR(DCOR, x, z) ? DCOR.c : BL && inR(BL.BOOTH, x, z) ? BL.BOOTH.c : BL && inR(BL.PASS, x, z) ? BL.PASS.c : inR(FOYER, x, z) ? FOYER.c : inR(CORR, x, z) ? CORR.c : inR(HALL, x, z) ? HALL.c : 3);
 const ductMetalTex = canvasTex(256, 256, (g, w) => {
   g.fillStyle = '#9aa1a3'; g.fillRect(0, 0, w, w);
   for (let i = 0; i < 2600; i++) { const v = 140 + Math.random() * 40 | 0; g.fillStyle = `rgba(${v},${v + 4},${v + 6},0.25)`; g.fillRect(Math.random() * w, Math.random() * w, 1 + Math.random() * 3, 1); }   // the spangle of galvanised steel
@@ -640,11 +642,12 @@ const BLOCKS = [[HX0 + 1.2, -23.525], [-22.325, -12.675], [-11.475, HX1 - 1.2]];
 const XD0 = HX0 + 0.5, XD1 = HX0 + 1.9, XDM = (XD0 + XD1) / 2, YD = rh(ROWS - 1), DCL = 9.2, DCW0 = 8;
 const DCOR = { x0: XDM - 0.8, x1: XDM + 0.8, z0: HALL.z0 - 0.075 - DCL, z1: HALL.z0 - 0.075, c: YD + 2.7 };
 const DWAY = { x0: XD0 - 0.1, x1: XD1 + 0.1, z0: HALL.z0 - 0.12, z1: HALL.z0 + 0.12, c: YD + 2.5 };   // the doorway itself, through the thickness of the wall
+BL = boothLayout(HALL, YD, DCOR);   // the booth: behind the back wall, its window over the top rows, its door off the corridor behind the exit door
 const floorAt = (z) => (z > rE(1) ? 0 : rh(Math.min(ROWS - 1, Math.floor((rE(1) - z) / ROWD) + 1)));
 mplane(HALL.x0, HALL.x1, HALL.z0, HALL.z1, 0.003, MX.hallCarpet); mplane(HALL.x0, HALL.x1, HALL.z0, HALL.z1, HALL.c, MX.hallCeil, true);
 wallZ(HALL.z1, HALL.x0, HALL.x1, HALL.c, MX.black, [], 0.15, mbox);                                   // the screen wall
 wallX(HALL.x1, HALL.z0, HALL.z1, HALL.c, MX.acoustic, [[HDOOR[0], HDOOR[1], 0, 2.9]], 0.15, mbox);     // the side the corridor comes in by
-wallX(HALL.x0, HALL.z0, HALL.z1, HALL.c, MX.acoustic, [], 0.15, mbox); wallZ(HALL.z0, HALL.x0, HALL.x1, HALL.c, MX.acoustic, [[XD0, XD1, YD, YD + 2.5]], 0.15, mbox);
+wallX(HALL.x0, HALL.z0, HALL.z1, HALL.c, MX.acoustic, [], 0.15, mbox); wallZ(HALL.z0, HALL.x0, HALL.x1, HALL.c, MX.acoustic, [[XD0, XD1, YD, YD + 2.5], [BL.WIN.x0, BL.WIN.x1, BL.WIN.y0, BL.WIN.y1]], 0.15, mbox);
 // the stage under the screen, its lip picked out by a dim strip
 mbox(HX0, HX1, 0, 0.9, -2.75, HZ1, MX.black, true); mbox(HX0, HX1, 0.86, 0.885, -2.77, -2.75, MX.led);
 // the tiers and the stepped aisles: each row 42 cm above the one in front; in the aisles, three steps between rows and a landing at each
@@ -696,19 +699,20 @@ for (const [x, s] of [[HX0, 1], [HX1, -1]]) {
   for (let x = HX0 + 3.6; x < HX1 - 3; x += 2.4) for (const z of [za - 1.5, zb + 1.5]) { n++; downlight(x, 16.39, z, n % 5 === 2 ? MX.lampDim : MX.lampOff, 0.09); } } }
 // the screen: 22 m by 15.4, curved toward the seats, black all round it, the side curtains drawn back
 const SCR = { w: 22, h: 15.4, y: 8.75, x: (HALL.x0 + HALL.x1) / 2, z: HZ1 - 0.25, R: 60 };
+let scrMesh = null;
 const scrCv = document.createElement('canvas'); scrCv.width = 256; scrCv.height = 160; const scrG = scrCv.getContext('2d');
 const scrTex = new THREE.CanvasTexture(scrCv); scrTex.colorSpace = THREE.SRGBColorSpace;
 function paintScreen() { const id = scrG.createImageData(256, 160), d = id.data; const b = 150 + Math.random() * 40; for (let i = 0; i < d.length; i += 4) { const n = b + (Math.random() - 0.5) * 90; d[i] = n * 0.86; d[i + 1] = n * 0.92; d[i + 2] = n; d[i + 3] = 255; } scrG.putImageData(id, 0, 0); scrTex.needsUpdate = true; }
 paintScreen();
 {
   const ang = SCR.w / SCR.R, m = new THREE.Mesh(new THREE.CylinderGeometry(SCR.R, SCR.R, SCR.h, 64, 1, true, -ang / 2, ang), new THREE.MeshBasicMaterial({ map: scrTex, color: 0xc8d0dc, side: THREE.DoubleSide }));
-  m.position.set(SCR.x, SCR.y, SCR.z - SCR.R); stage.add(m);
+  m.position.set(SCR.x, SCR.y, SCR.z - SCR.R); stage.add(m); scrMesh = m;
   for (const s of [-1, 1]) for (let i = 0; i < 6; i++) { const x = SCR.x + s * (SCR.w / 2 + 0.35 + i * 0.16); mbox(x - 0.09, x + 0.09, 0.9, HALL.c - 0.5, HZ1 - 0.5 - (i % 2) * 0.12, HZ1 - 0.2 - (i % 2) * 0.12, MC.velvet); }   // the curtains, in folds
   mbox(HX0, HX1, HALL.c - 1.2, HALL.c, HZ1 - 0.9, HZ1, MX.black);   // the valance over it
   // the projection ports in the back wall, high over the top row, and the beams still coming out of them though nothing is showing
-  const PY = rh(ROWS - 1) + 3.6, ports = [SCR.x - 1.1, SCR.x + 1.1];
-  for (const px of ports) { mbox(px - 0.45, px + 0.45, PY - 0.4, PY + 0.4, HZ0, HZ0 + 0.06, MX.black); const g = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.6), std({ color: 0x000000, emissive: 0x9fb4d8, emissiveIntensity: 0.7 })); g.position.set(px, PY, HZ0 + 0.065); stage.add(g); }
-  mbox(SCR.x - 3.2, SCR.x + 3.2, PY - 0.7, PY - 0.62, HZ0, HZ0 + 0.3, MX.steel);
+  const PY = rh(ROWS - 1) + 3.6, ports = [SCR.x - 2.4, SCR.x + 2.4];
+  // (the ports are now the projection booth's long window, js/booth.js: the projectors look out through its glass; a steel sill under it)
+  mbox(BL.WIN.x0 - 0.1, BL.WIN.x1 + 0.1, BL.WIN.y0 - 0.08, BL.WIN.y0, HZ0, HZ0 + 0.3, MX.steel);
   const hw = SCR.w / 2, hh = SCR.h / 2, zc = SCR.z - 0.5, C = [[SCR.x - hw, SCR.y - hh, zc], [SCR.x + hw, SCR.y - hh, zc], [SCR.x + hw, SCR.y + hh, zc], [SCR.x - hw, SCR.y + hh, zc]];
   const beamM = new THREE.MeshBasicMaterial({ color: 0x8090a8, transparent: true, opacity: 0.035, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   for (const px of ports) { const A = [px, PY, HZ0 + 0.1], pos = []; for (let i = 0; i < 4; i++) pos.push(...A, ...C[i], ...C[(i + 1) % 4]); const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); stage.add(new THREE.Mesh(bg, beamM)); }
@@ -734,7 +738,7 @@ const cdoor = { open: !!(window.SCF_SAVE && window.SCF_SAVE.get('cinemaDoor')), 
 { // behind it: a bare service corridor, painted block, a caged bulb by the door, a conduit along the ceiling, and then only the dark
   const svc = wmat({ color: 0x585a52, roughness: 0.92 }, 1), lino = wmat({ color: 0x33342f, roughness: 0.55 }, 1), { x0, x1, z0, z1, c } = DCOR;
   mbox(x0 - 0.15, x1 + 0.15, YD - 0.2, YD, z0 - 0.15, z1, lino, true);
-  mbox(x0 - 0.15, x0, YD, c, z0, z1, svc, true); mbox(x1, x1 + 0.15, YD, c, z0, z1, svc, true); mbox(x0, x1, YD, c, z0 - 0.15, z0, svc, true);
+  mbox(x0 - 0.15, x0, YD, c, z0, z1, svc, true); mbox(x1, x1 + 0.15, YD, c, z0, BL.DOOR.z0, svc, true); mbox(x1, x1 + 0.15, YD, c, BL.DOOR.z1, z1, svc, true); mbox(x1, x1 + 0.15, BL.DOOR.y1, c, BL.DOOR.z0, BL.DOOR.z1, svc);   // (the booth's door in it) mbox(x0, x1, YD, c, z0 - 0.15, z0, svc, true);
   mbox(x0 - 0.15, x1 + 0.15, c, c + 0.15, z0 - 0.15, z1, svc);
   mbox(x0, x1, YD, YD + 0.1, z0, z1 - 0.02, MX.beam);   // skirting, both sides (the floor shows between)
   mgeo(MX.steel, new THREE.CylinderGeometry(0.03, 0.03, DCL, 8), x1 - 0.12, c - 0.12, (z0 + z1) / 2, Math.PI / 2);
@@ -1030,8 +1034,10 @@ function stepPlayer(dt) {
   const c = ceilAt(p.x, p.z, p.y); if (p.y + player.h > c && v.y > 0) { v.y = 0; p.y = Math.max(g, c - player.h); }
   if (player.onGround) { const b0 = player.bob; player.bob += Math.hypot(v.x, v.z) * dt; if (Math.floor(b0 * 8 / Math.PI) !== Math.floor(player.bob * 8 / Math.PI)) step(clamp(Math.hypot(v.x, v.z) / 3, 0.25, 1)); }
 }
+const GR_SCENE = { THREE, scene: stage, camera };   // for the grapple launcher (js/grapple.js)
 function updatePlayer(dt) {
   { const kt = small ? 0.42 : 1; if (scaleK !== kt) setScale(Math.abs(kt - scaleK) < dt * 1.6 ? kt : scaleK + Math.sign(kt - scaleK) * dt * 1.6); }
+  if (window.SCF_PULL && SCF_PULL(GR_SCENE, player.pos, dt, player.vel, player.h)) { if (player.mode === 'ladder') { player.mode = 'walk'; player.lad = null; } player.onGround = false; player.ground = 0; return; }   // the grapple launcher's line has you (js/grapple.js)
   if (window.SCF_NOCLIP && SCF_NOCLIP()) { if (player.mode === 'ladder') { player.mode = 'walk'; player.lad = null; } SCF_FLY(player.pos, player.yaw, player.pitch, dt, player.vel, 3.0); player.onGround = false; player.ground = 0; player.h = H_STAND; return; }   // Admin settings: Noclip / Free fly
   tryMountLadder();
   if (player.mode === 'ladder') updateLadder(dt);
@@ -1143,6 +1149,11 @@ function pickSound() {
   for (const [f, at] of [[520, 0], [780, 0.08]]) { const o = AC.createOscillator(); o.type = 'triangle'; o.frequency.value = f; const g = AC.createGain(); g.gain.setValueAtTime(0.0001, t + at); g.gain.exponentialRampToValueAtTime(0.08, t + at + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.25); o.connect(g); g.connect(acOut); o.start(t + at); o.stop(t + at + 0.3); }
 }
 
+// the projection booth (js/booth.js): built here, once the player and the sound exist
+const booth = buildBooth({ stage, renderer, camera, solid, solids, inR, HALL, YD, L: BL, player, save: window.SCF_SAVE,
+  scr: { g: scrG, tex: scrTex, light: scrLight, I: SCR_I, get mesh() { return scrMesh; } },
+  audio: () => (AC && AC.state === 'running' ? { AC, out: acOut, noise: acNoise } : null), shake: (k) => { FALL.shake = Math.max(FALL.shake, k); } });
+
 /* ------------------------------------------------------------------ */
 /* taking things                                                       */
 /* ------------------------------------------------------------------ */
@@ -1175,6 +1186,7 @@ function openCDoor(quiet) {
 }
 const cinemaW = () => { const p = player.pos; return inR(DCOR, p.x, p.z) && p.y > YD - 0.4 && p.y < YD + 2.6 ? HALL.z0 - p.z : -1; };
 function interact() {
+  if (booth.interact()) return;   // the booth's console and button
   if (cdoorAimed() && !aimed()) { openCDoor(); return; }
   const Hv = hatchAimed(); if (Hv && !aimed()) { openHatch(Hv); return; }
   const P = aimed(); if (!P) return;
@@ -1305,13 +1317,15 @@ function frame(now) {
   if (now >= boLamp.next) { const r = Math.random(); boLamp.f = r < 0.25 ? 0.1 + Math.random() * 0.3 : 0.75 + Math.random() * 0.3; boLamp.next = now + (boLamp.f < 0.5 ? 40 + Math.random() * 120 : 300 + Math.random() * 2200); }
   if (cdoor.open && cdoor.t < 1) { cdoor.t = Math.min(1, cdoor.t + dt / 0.8); cdoor.pivot.rotation.y = 1.5 * (1 - Math.pow(1 - cdoor.t, 3)); }
   boLamp.l.intensity = 3.6 * boLamp.f; boLamp.bulb.material.emissiveIntensity = 2 * boLamp.f;
-  if (player.pos.x < -0.3 && (frame.scrT = (frame.scrT || 0) + dt) > 0.08) { frame.scrT = 0; paintScreen(); scrLight.intensity = SCR_I * (0.85 + Math.random() * 0.3); }
-  { const p = player.pos, big = inR(HALL, p.x, p.z) || (inR(CORR, p.x, p.z) && p.z < HALL.z1), fd = big ? 0.016 : p.x < -0.3 && !inDuctY(p.y) ? 0.06 : 0.13;   // the haze: thick in the shop, thinner in the cinema, thin in the big hall
+  if (player.pos.x < -0.3 && !booth.ownsScreen() && (frame.scrT = (frame.scrT || 0) + dt) > 0.08) { frame.scrT = 0; paintScreen(); scrLight.intensity = SCR_I * (0.85 + Math.random() * 0.3); }
+  { const p = player.pos, big = inR(HALL, p.x, p.z) || (inR(CORR, p.x, p.z) && p.z < HALL.z1) || booth.inside(p), fd = big ? 0.016 : p.x < -0.3 && !inDuctY(p.y) ? 0.06 : 0.13;   // the haze: thick in the shop, thinner in the cinema, thin in the big hall
     stage.fog.density += (fd - stage.fog.density) * Math.min(1, dt * 1.5); }
-  const P = aimed(), Hv = P ? null : hatchAimed();   // (and, failing both, the exit door at the top of the hall)
+  booth.update(dt, time);
+  const P = aimed(), Hv = P ? null : hatchAimed(), BP = P || Hv ? null : booth.promptPoint();   // (and, failing both, the exit door at the top of the hall)
   if (window.Equip) {
     if (P) { _p.copy(P.at).project(camera); window.Equip.prompt((_p.x * 0.5 + 0.5) * innerWidth, (-_p.y * 0.5 + 0.5) * innerHeight); }
     else if (Hv) { _p.set(Hv.x, Hv.ceilY - 0.02, Hv.z).project(camera); window.Equip.prompt((_p.x * 0.5 + 0.5) * innerWidth, (-_p.y * 0.5 + 0.5) * innerHeight); }
+    else if (BP) { _p.copy(BP).project(camera); window.Equip.prompt((_p.x * 0.5 + 0.5) * innerWidth, (-_p.y * 0.5 + 0.5) * innerHeight); }
     else if (cdoorAimed()) { _p.set(XDM, YD + 1.1, HALL.z0).project(camera); window.Equip.prompt((_p.x * 0.5 + 0.5) * innerWidth, (-_p.y * 0.5 + 0.5) * innerHeight); }
     else window.Equip.prompt(null);
   }
@@ -1332,7 +1346,9 @@ window.__store = { player, camera, keys, pickups, solids, grade, interact, hatch
   const cubeRT = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType }), cubeCam = new THREE.CubeCamera(0.05, 30, cubeRT);
   cubeCam.position.set(7.4, 0.4, 6.0); stage.add(cubeCam); cubeCam.update(renderer, stage); stage.remove(cubeCam);
   const pm = new THREE.PMREMGenerator(renderer); stage.environment = pm.fromCubemap(cubeRT.texture).texture; pm.dispose(); cubeRT.dispose();
+  booth.prewarm();   // the booth's pool view, its shaders, shadows and grey boxes, built now rather than when the glass first turns
   try { renderer.compile(stage, camera); } catch (e) {}
   ready = true; window.__storeReady = true;
   if (SOLO) window.__storeStart({ d: 1.2 });
+  if (SOLO && booth.debugStart) booth.go();   // store.html?booth
 }

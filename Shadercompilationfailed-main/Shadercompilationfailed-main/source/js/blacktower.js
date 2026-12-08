@@ -1014,6 +1014,7 @@ function introTick(dt) {
   if (I.phase === 'wait') { if (window.SCF_LOADING && SCF_LOADING.active) { grade.uniforms.uLid.value = 1; } else { I.phase = 'film'; initAudio(); } }
   if (I.phase !== 'wait') I.t += dt;
   const t = I.t;
+  if (t > 4.8 && !I.ach) { I.ach = true; if (window.SCF_ACH) window.SCF_ACH.unlock('wake2'); }   // the eyes are open: Wake up (js/achieve.js)
   // where your head is: in the pod, drifting a little in the fluid
   const fl = I.phase === 'out' ? 0 : 1;
   camera.position.copy(G.localToWorld(_hp.copy(EYE_L)));
@@ -1115,6 +1116,7 @@ const DEEP = initDeep({
 canvas.style.display = 'block';
 let last = -1, fadeT = 0, beatPrev = 0, dripT = 2, bubT = 1;
 const WOKE = INTRO.on;   // came in through the pod: no fade in, the eyes do that
+if (!INTRO.on) setTimeout(() => { if (window.SCF_ACH) window.SCF_ACH.unlock('wake2'); }, 3000);   // (#nointro: no pod, the achievement anyway)
 function frame(now) {
   requestAnimationFrame(frame);
   if (last < 0) last = now; const dt = clamp((now - last) / 1000, 0, 1 / 20); last = now; U.uTime.value += dt;

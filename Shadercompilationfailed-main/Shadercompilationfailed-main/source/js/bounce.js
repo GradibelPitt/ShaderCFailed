@@ -703,8 +703,10 @@ window.__bounceSize = {
 };
 if (SOLO && !window.__sizeGunScene) window.__sizeGunScene = window.__bounceSize;
 function canStand() { const p = player.pos; return ceilAt(p.x, p.z) - p.y > player.h + 0.03; }
+const GR_SCENE = { THREE, scene: stage, camera };   // for the grapple launcher (js/grapple.js)
 function updatePlayer(dt) {
   { const kt = small ? 0.42 : 1; if (scaleK !== kt) setScale(Math.abs(kt - scaleK) < dt * 1.6 ? kt : scaleK + Math.sign(kt - scaleK) * dt * 1.6); }   // the size gun: ease to the new size
+  if (window.SCF_PULL && SCF_PULL(GR_SCENE, player.pos, dt, player.vel, player.h)) { player.mantle = null; player.onGround = false; player.ground = 0; return; }   // the grapple launcher's line has you (js/grapple.js)
   if (window.SCF_NOCLIP && SCF_NOCLIP()) player.mantle = null;
   if (window.SCF_FLY && SCF_FLY(player.pos, player.yaw, player.pitch, dt, player.vel, 3.0)) { player.onGround = false; player.ground = 0; }   // Admin settings: Noclip / Free fly
   else if (player.mantle) {

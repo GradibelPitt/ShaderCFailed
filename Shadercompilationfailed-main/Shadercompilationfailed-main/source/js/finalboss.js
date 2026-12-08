@@ -1047,6 +1047,7 @@ function hurtBoss(dmg, p, part) {
   if (B.state === 'dead' || B.state === 'dormant' || B.state === 'intro') return;
   if (B.state === 'transition' || B.state === 'mcharge' || cloneLock()) { SPK.emit(p, 6, 3); SND.ping(p, false); return; }   // (charging the mirror: its health is locked)
   if (part === 'core' && B.stagger > 0) dmg *= BAL.staggerCoreMul;
+  if (window.SCF_DMG) dmg = SCF_DMG(dmg, B.hp);   // Admin settings: Damage (one-hit kill still stops at each plane's mark below)
   // a plane still owed cannot be skipped: its health holds just under that plane's mark until you have been through it
   const floor = B.planes < PLANE_ORDER.length ? BAL.bossHP * (PLANE_AT(B.planes) - 0.03) : 0;
   B.hp = Math.max(floor, B.hp - dmg); hitmark(part === 'core');
@@ -1271,7 +1272,7 @@ function boltTick(b, dt) {
   if (b.life <= 0) { scene.remove(b.m); b.gone = true; }
 }
 function killDrone(d) { d.dead = 0; d.eye.visible = false; d.halo.visible = false; d.vel.multiplyScalar(0.3).add(new V3(rnd(-2, 2), 2, rnd(-2, 2))); SPK.emit(d.g.position, 50, 6); SND.boom(d.g.position, false); if (d.snd) { d.snd.stop(); d.snd = null; } }
-function hurtDrone(d, p) { d.hp -= PHYREX.dmgMul; SPK.emit(p, 14, 4); SND.ping(p, false); hitmark(false); if (d.hp <= 0) killDrone(d); }
+function hurtDrone(d, p) { d.hp -= (window.SCF_DMG ? SCF_DMG(PHYREX.dmgMul, d.hp) : PHYREX.dmgMul); SPK.emit(p, 14, 4); SND.ping(p, false); hitmark(false); if (d.hp <= 0) killDrone(d); }
 
 /* ================= the planes ================= */
 // It drags you through into another place: a wing comes for your face, the picture tears, and you are there. Seven anchors hold
@@ -1331,7 +1332,7 @@ function anchorTick(a, dt) {
   a.g.position.y = a.y0 + Math.sin(WT * 1.3 + a.ph) * 0.3; a.ax.tick(dt, WT, a.hp / BAL.anchorHP);
 }
 function hurtAnchor(a, p) {
-  a.hp -= BAL.dmgBody * PHYREX.dmgMul; a.ax.hit(0.55); SPK.emit(p, 12, 4); SND.ping(p, false); hitmark(true);
+  a.hp -= (window.SCF_DMG ? SCF_DMG(BAL.dmgBody * PHYREX.dmgMul, a.hp) : BAL.dmgBody * PHYREX.dmgMul); a.ax.hit(0.55); SPK.emit(p, 12, 4); SND.ping(p, false); hitmark(true);
   if (a.hp <= 0) { a.dead = true; S.xFreeze = XFREEZE; if (XL.length) SND.tsOn(); SND.boom(a.g.position, true); GORE.emit(a.g.position, 80, 7); SPK.emit(a.g.position, 60, 8); S.shake = 1;
     const left = anchors.filter((x) => !x.dead).length; anchorHud(); if (left === 0) { S.plane.done = true; later(0.8, () => startTrans('out')); } }
 }
@@ -1422,8 +1423,8 @@ function fire(shot) {   // one round from the machine gun: a ray (spread already
   for (const a of anchors) if (!a.dead) { const t = raySphere(o, d, a.g.position, 1.3 * (a.k || 1)); if (t >= 0 && t < best) { best = t; hit = { kind: 'anchor', a }; } }
   const p = o.clone().addScaledVector(d, best);
   PG.tracer(p);
-  if (hit && hit.kind === 'clone') { SPK.emit(p, 12, 5); SND.ping(p, false); hitmark(false); hit.f.kick = 1; hit.f.hitP = p.clone(); if (Math.random() < 0.35) { const h = glow(0xffc080, 3.5); h.position.copy(p); scene.add(h); setTimeout(() => scene.remove(h), 70); } hit.f.hp -= BAL.dmgBody * MUL; if (hit.f.hp <= 0 && hit.f.dieT == null) { hit.f.dieT = 0; SND.roar(p, false); } }   // a false one breaks after a few rounds
-  else if (hit && hit.kind === 'boss') { if (B.clone && B.clone.leg === 'hold') { B.clone.realHP -= BAL.dmgBody * MUL; if (B.clone.realHP <= 0) B.clone.found = true; hitmark(hit.part === 'core'); SPK.emit(p, 10, 4); SND.ping(p, false); } else hurtBoss(hit.dmg * MUL, p, hit.part);   /* (among its clones its own health is not touched: the user's call) */ if (hit.idx != null) BS.flash(hit.idx, 0.35); if (S.ts > 0 && hit.idx != null && hit.part !== 'core') litHit(hit.idx, p); }
+  if (hit && hit.kind === 'clone') { SPK.emit(p, 12, 5); SND.ping(p, false); hitmark(false); hit.f.kick = 1; hit.f.hitP = p.clone(); if (Math.random() < 0.35) { const h = glow(0xffc080, 3.5); h.position.copy(p); scene.add(h); setTimeout(() => scene.remove(h), 70); } hit.f.hp -= (window.SCF_DMG ? SCF_DMG(BAL.dmgBody * MUL, hit.f.hp) : BAL.dmgBody * MUL); if (hit.f.hp <= 0 && hit.f.dieT == null) { hit.f.dieT = 0; SND.roar(p, false); } }   // a false one breaks after a few rounds
+  else if (hit && hit.kind === 'boss') { if (B.clone && B.clone.leg === 'hold') { B.clone.realHP -= (window.SCF_DMG ? SCF_DMG(BAL.dmgBody * MUL, B.clone.realHP) : BAL.dmgBody * MUL); if (B.clone.realHP <= 0) B.clone.found = true; hitmark(hit.part === 'core'); SPK.emit(p, 10, 4); SND.ping(p, false); } else hurtBoss(hit.dmg * MUL, p, hit.part);   /* (among its clones its own health is not touched: the user's call) */ if (hit.idx != null) BS.flash(hit.idx, 0.35); if (S.ts > 0 && hit.idx != null && hit.part !== 'core') litHit(hit.idx, p); }
   else if (hit && hit.kind === 'drone') hurtDrone(hit.dr, p);
   else if (hit && hit.kind === 'anchor') hurtAnchor(hit.a, p);
   else if (best < 299) { SPK.emit(p, 7, 3); SND.ricochet(p); }

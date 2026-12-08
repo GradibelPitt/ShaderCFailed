@@ -1191,6 +1191,7 @@ function portalPlayer() {
   const d = b.yawIn + Math.PI - a.yawIn, c = Math.cos(d), sn = Math.sin(d), v = player.vel, vx = v.x * c + v.z * sn, vz = -v.x * sn + v.z * c;
   v.x = vx; v.z = vz; player.yaw += d; heldSnap = true;
 }
+const GR_SCENE = { THREE, scene: scene, camera };   // for the grapple launcher (js/grapple.js)
 function updatePlayer(dt) {
   if (player.frozen) return;
   { const kt = small ? 0.42 : 1; if (scaleK !== kt) setScale(Math.abs(kt - scaleK) < dt * 1.6 ? kt : scaleK + Math.sign(kt - scaleK) * dt * 1.6); }   // the size gun: ease to the new size
@@ -1201,6 +1202,10 @@ function updatePlayer(dt) {
     else { fade = Math.max(0, 1 - blink.t); if (blink.t >= 1) { blink = null; fade = 0; } }
     if (blink && blink.phase === 0) return;
   }
+  const GRAPPLE_SCENE = GR_SCENE;
+  if (player.mode === 'walk' || player.mode === 'ladder') {
+    if (window.SCF_PULL && SCF_PULL(GRAPPLE_SCENE, player.pos, dt, player.vel, player.h)) { player.mode = 'walk'; player.mantle = null; player.swim = false; player.onGround = false; player.ground = 0; return; }   // the grapple launcher's line has you (js/grapple.js)
+  } else if (window.SCF_GRAPPLE && SCF_GRAPPLE.busy()) SCF_GRAPPLE.drop();
   if (window.SCF_NOCLIP && SCF_NOCLIP() && (player.mode === 'walk' || player.mode === 'ladder')) { player.mode = 'walk'; player.mantle = null; player.swim = false; player.crouch = false; SCF_FLY(player.pos, player.yaw, player.pitch, dt, player.vel, 3.0); player.onGround = false; player.ground = 0; player.h = H_STAND; return; }   // Admin settings: Noclip / Free fly
   if (player.mantle) {
     const m = player.mantle; m.t = Math.min(1, m.t + dt / m.dur); const e = m.t * m.t * (3 - 2 * m.t);
@@ -2033,8 +2038,9 @@ function riverPortal() {
   const p = player.pos, v = player.vel, w = RH.corrW(p); if (w < 0) return;
   loadStore(); if (w <= RH.CORR.W0) return;
   const C = RH.CORR, st = { w, u: RH.corrU(p), y: Math.max(0, p.y - RH.corrFloor), yawRel: player.yaw - C.yawIn, pitch: player.pitch, vin: v.x, vlat: v.z, vy: v.y, h: player.h, crouch: player.crouch, small, scale: scaleK, held: Object.keys(keys).filter((k) => keys[k]) };
+  if (window.__cinemaJump) { st.w = 2 * C.W0 - 1.0; st.yawRel = 0; st.vin = st.vlat = st.vy = 0; }   // the level-select hall's CINEMA line: come out a metre behind the hall's exit door
   if (window.__storeStartCinema && window.__storeReady && !window.__storeFailed && window.__storeStartCinema(st)) {
-    awayStore = true; for (const k in keys) keys[k] = false; epEl.style.display = 'none';
+    awayStore = true; window.__cinemaJump = false; for (const k in keys) keys[k] = false; epEl.style.display = 'none';
     try { if (AC && AC.state === 'running') AC.suspend(); } catch (e) {}
     if (music && music.el) { try { music.el.pause(); } catch (e) {} }
     return;
@@ -2054,9 +2060,11 @@ window.__cinemaReturn = (st) => {   // walked back down the corridor behind the 
 };
 // playroom.html#cinemadoor: arriving from the cinema's corridor on another page (the level pages have the store too)
 if (location.hash === '#cinemadoor') { openRiverDoor(true); player.pos.copy(RH.corrPoint(RH.CORR.W0 - 0.4, 0, 0.005)); player.yaw = RH.CORR.yawIn + Math.PI; player.pitch = 0; player.vel.set(0, 0, 0); placeCamera(0); loadStore(); }
+// playroom.html#cinema (the level-select hall's CINEMA line): just past the far end of the white door's corridor, so the first step hands over to the cinema
+if (location.hash === '#cinema') { openRiverDoor(true); player.pos.copy(RH.corrPoint(RH.CORR.W0 + 0.05, 0, 0.005)); player.yaw = RH.CORR.yawIn; player.pitch = 0; player.vel.set(0, 0, 0); placeCamera(0); loadStore(); window.__cinemaJump = true; }
 // arriving straight in the river hall (or at its door, out of the cinema): the store behind that door is built behind the loading screen too,
 // rather than in the background once you are walking about
-if ((location.hash === '#river' || location.hash === '#cinemadoor') && window.SCF_LOADING) { loadStore(); window.SCF_LOADING.hold(() => window.__storeReady || window.__storeFailed); }
+if ((location.hash === '#river' || location.hash === '#cinemadoor' || location.hash === '#cinema') && window.SCF_LOADING) { loadStore(); window.SCF_LOADING.hold(() => window.__storeReady || window.__storeFailed); }
 function frame(now) {
   if (awayStore) return;   // the cinema has the screen
   requestAnimationFrame(frame);

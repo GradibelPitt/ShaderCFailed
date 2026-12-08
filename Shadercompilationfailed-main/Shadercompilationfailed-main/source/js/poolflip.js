@@ -1027,6 +1027,7 @@ function tryMountLadder() {
   if (Math.abs(p.x - LAD.x) > 0.2 || p.z < LAD.z || p.z > LAD.z + 0.3) return false;
   player.mode = 'ladder'; p.y = Math.max(p.y, LAD.bot); player.crouch = false; return true;
 }
+const GR_SCENE = { THREE, scene: stage, camera };   // for the grapple launcher (js/grapple.js)
 function updatePlayer(dt) {
   if (player.frozen) return;
   { const kt = small ? 0.42 : 1; if (scaleK !== kt) setScale(Math.abs(kt - scaleK) < dt * 1.6 ? kt : scaleK + Math.sign(kt - scaleK) * dt * 1.6); }   // the size gun: ease to the new size
@@ -1037,6 +1038,10 @@ function updatePlayer(dt) {
     else { fade = Math.max(0, 1 - blink.t); if (blink.t >= 1) { blink = null; fade = 0; } }
     if (blink && blink.phase === 0) return;
   }
+  const GRAPPLE_SCENE = GR_SCENE;
+  if (player.mode === 'walk' || player.mode === 'ladder') {
+    if (window.SCF_PULL && SCF_PULL(GRAPPLE_SCENE, player.pos, dt, player.vel, player.h)) { player.mode = 'walk'; player.mantle = null; player.swim = false; player.onGround = false; player.ground = 0; return; }   // the grapple launcher's line has you (js/grapple.js)
+  } else if (window.SCF_GRAPPLE && SCF_GRAPPLE.busy()) SCF_GRAPPLE.drop();
   if (window.SCF_NOCLIP && SCF_NOCLIP() && (player.mode === 'walk' || player.mode === 'ladder')) { player.mode = 'walk'; player.mantle = null; player.swim = false; player.crouch = false; SCF_FLY(player.pos, player.yaw, player.pitch, dt, player.vel, 3.0); player.onGround = false; player.ground = 0; player.h = H_STAND; return; }   // Admin settings: Noclip / Free fly
   if (player.mantle) {
     const m = player.mantle; m.t = Math.min(1, m.t + dt / m.dur); const e = m.t * m.t * (3 - 2 * m.t);

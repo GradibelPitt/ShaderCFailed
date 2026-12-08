@@ -48,6 +48,12 @@
   let three = null;   // js/glitch3.js, once imported: {live()} says a three.js scene drew in the last moment
   function needThree() { if (three === null) { three = false; import(new URL('glitch3.js', BASE).href).then((m) => { three = m; }).catch(() => { three = false; }); } }
   if (ctx() === 'three') needThree();
+  // the opening loading screen (js/loading.js) stays up until js/glitch3.js has built the glitch's shaders for this scene: no stutter later
+  addEventListener('DOMContentLoaded', () => {
+    if (ctx() !== 'three' || !window.SCF_LOADING) return; needThree();
+    const t = performance.now();
+    SCF_LOADING.hold(() => three === false || (three && (!three.ready || three.ready())) || performance.now() - t > 9000);
+  });
 
   // ---------------------------------------------------------------- what goes over the picture
   let ui = null;
@@ -59,6 +65,7 @@
       + '#gfl:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(0,0,0,.35) 0 2px,transparent 2px 4px)}'
       + '#gsub{position:fixed;left:50%;bottom:12vh;z-index:61;transform:translateX(-50%);max-width:80vw;text-align:center;pointer-events:none;opacity:0;transition:opacity .5s;'
       + 'font:italic 21px/1.35 Georgia,"Times New Roman",serif;color:#eef2f3;text-shadow:0 0 4px #000,0 0 12px rgba(0,0,0,.9);letter-spacing:.3px;padding:6px 18px 8px;border-radius:6px;background:rgba(0,0,0,.38)}'
+      + '#gsub i{display:block;margin-top:4px;font:bold 16px/1.3 ui-monospace,Consolas,monospace;font-style:normal;letter-spacing:7px;color:#ff4d4d;opacity:0;transition:opacity .08s}#gsub i.on{opacity:.9}'
       + '#gsub.on{opacity:1}#gsub b{display:block;font:11px/1.6 ui-monospace,Consolas,monospace;font-style:normal;letter-spacing:3px;color:#9fb3ba;opacity:.75}'
       + '#gerr{position:fixed;left:14px;top:12px;z-index:61;pointer-events:none;font:12px/1.45 ui-monospace,Consolas,Menlo,monospace;color:#ff6b6b;text-shadow:0 0 4px #000;white-space:pre;opacity:.85}';
     document.head.appendChild(st);
@@ -110,28 +117,42 @@
     x.putImageData(id, 0, 0);
     for (let i = 0; i < 3; i++) { const y = R(0, h), hh = R(4, 22); x.drawImage(cv, 0, y, w, hh, R(-30, 30), y, w, hh); }
   }
-  let ac = null;
+  // the three flash pictures, drawn ahead in quiet moments (the grain pass alone is a long frame), one redrawn after each use for variety
+  const PRE = [null, null, null];
+  const idle = window.requestIdleCallback || ((f) => setTimeout(f, 60));
+  function prep(i) { idle(() => { const c = document.createElement('canvas'); try { memory(c, i); PRE[i] = c; } catch (e) {} }, { timeout: 4000 }); }
+  function flashInto(cv, i) {
+    const p = PRE[i];
+    if (!p) { memory(cv, i); return; }
+    cv.width = p.width; cv.height = p.height; cv.getContext('2d').drawImage(p, 0, 0); PRE[i] = null; setTimeout(() => prep(i), 6000);
+  }
+  let ac = null, NB = null;
+  function audioUp() { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch (e) {} }
+  addEventListener('pointerdown', audioUp, { once: true, capture: true }); addEventListener('keydown', audioUp, { once: true, capture: true });
   function noise(strong) {   // a thump and a burst of static, made on the spot
     try {
       ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume();
-      const t = ac.currentTime, len = 0.45, b = ac.createBuffer(1, ac.sampleRate * len, ac.sampleRate), d = b.getChannelData(0);
-      for (let i = 0; i < d.length; i++) { const k = i / d.length; d[i] = (Math.random() * 2 - 1) * (k < 0.08 ? 1 : Math.pow(1 - k, 2)) * (Math.random() < 0.02 ? 2.5 : 1); }
+      const t = ac.currentTime, len = 0.45;
+      if (!NB || NB.sampleRate !== ac.sampleRate) { const b = NB = ac.createBuffer(1, ac.sampleRate * len, ac.sampleRate), d = b.getChannelData(0);
+        for (let i = 0; i < d.length; i++) { const k = i / d.length; d[i] = (Math.random() * 2 - 1) * (k < 0.08 ? 1 : Math.pow(1 - k, 2)) * (Math.random() < 0.02 ? 2.5 : 1); } }
+      const b = NB;
       const s = ac.createBufferSource(); s.buffer = b; const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1800; f.Q.value = 0.7;
       const g = ac.createGain(); g.gain.value = strong ? 0.22 : 0.12; s.connect(f); f.connect(g); g.connect(ac.destination); s.start(t);
       const o = ac.createOscillator(), og = ac.createGain(); o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(32, t + 0.5);
       og.gain.setValueAtTime(strong ? 0.35 : 0.2, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.6); o.connect(og); og.connect(ac.destination); o.start(t); o.stop(t + 0.65);
     } catch (e) {}
   }
-  function say(line) {
-    const u = build(); u.sub.innerHTML = '<b>&middot; &middot; &middot;</b>' + line.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  // from the middle of the game on, under the doctor's line another voice flickers through: the root password (js/pcos.js)
+  function under(u) {
+    const el = u.sub.querySelector('i'); if (!el) return; let n = 0;
+    const tick = () => { if (++n > 26 || !el.isConnected) { el.classList.remove('on'); return; } el.classList.toggle('on', Math.random() < 0.8);
+      el.textContent = 'WAKE UP'.split('').map((ch) => (Math.random() < 0.18 ? '#%@&01'[Math.random() * 6 | 0] : ch) + '\u0337').join(''); setTimeout(tick, 70 + Math.random() * 90); };
+    setTimeout(tick, 1100);
+  }
+  function say(line, wake) {
+    const u = build(); u.sub.innerHTML = '<b>&middot; &middot; &middot;</b>' + line.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])) + (wake ? '<i></i>' : '');
+    if (wake) under(u);
     u.sub.classList.add('on'); clearTimeout(say.t); say.t = setTimeout(() => u.sub.classList.remove('on'), 3600);
-    try {   // and the voice: whatever English voice the system has. A machine's voice is no accident.
-      if (window.speechSynthesis && !/[?&]novoice\b/.test(Q)) {
-        const v = speechSynthesis.getVoices().filter((x) => /^en/i.test(x.lang)); const ut = new SpeechSynthesisUtterance(line);
-        if (v.length) ut.voice = v.find((x) => /david|daniel|george|male/i.test(x.name)) || v[0];
-        ut.rate = 0.88; ut.pitch = 0.8; ut.volume = 0.55; speechSynthesis.cancel(); speechSynthesis.speak(ut);
-      }
-    } catch (e) {}
   }
   let lineI = Math.floor(Math.random() * 5);
   const pick = (arr) => arr[(lineI++) % arr.length];
@@ -146,7 +167,7 @@
     const st = stage(), u = build();
     run = { t0: performance.now(), kind, st, rmax: kind === 'engine' && typeof G !== 'undefined' && G.mode === 'hub' ? 45 : 14 + st * 0.8,
       hold: 3.6 + st * 0.2, said: false, errs: 0 };
-    memory(u.im, (memory.n = ((memory.n === undefined ? Math.random() * 3 | 0 : memory.n + 1)) % 3)); GB.seed = Math.floor(Math.random() * 977); noise(true);
+    flashInto(u.im, (memory.n = ((memory.n === undefined ? Math.random() * 3 | 0 : memory.n + 1)) % 3)); GB.seed = Math.floor(Math.random() * 977); noise(true);   // the static and thump stay; no voice (the user's call, 2026-12-07)
     requestAnimationFrame(step); return true;
   }
   function step() {
@@ -155,7 +176,7 @@
     // the flash: two frames of somewhere else
     u.fl.style.display = (t < 0.07 || (t > 0.12 && t < 0.24)) ? 'block' : 'none';
     if (t > 0.12 && t < 0.24) u.im.style.transform = 'translateX(' + (Math.random() * 14 - 7) + 'px) scale(1.03)';
-    if (!R.said && t > 0.6) { R.said = true; say(pick(R.kind === 'void' ? VOIDL : R.st >= 5 ? (Math.random() < 0.6 ? LATE : EARLY) : EARLY)); }
+    if (!R.said && t > 0.6) { R.said = true; say(pick(R.kind === 'void' ? VOIDL : R.st >= 5 ? (Math.random() < 0.6 ? LATE : EARLY) : EARLY), R.st >= 2); }
     if (R.kind === 'void') { if (t > 4.2) return end(); requestAnimationFrame(step); return; }
     // the grey: it spreads out from you, holds, then the world recompiles in a few stutters
     const end1 = 0.25 + 1.05 + R.hold, k = t < 0.25 ? 0 : t < 1.3 ? ease((t - 0.25) / 1.05) : 1;
@@ -184,6 +205,8 @@
     blink();
   }
   plan(true);
+  // build the overlay and the flash pictures once the page is up, behind the loading screen, not on the first glitch
+  addEventListener('load', () => { if (ctx() === 'menu') return; try { build(); } catch (e) {} for (let i = 0; i < 3; i++) prep(i); });
   setInterval(() => {
     const now = performance.now(); if (run || now < next) return;
     const c = ctx(); if (c === 'three') needThree();

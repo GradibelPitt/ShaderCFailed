@@ -89,6 +89,13 @@
   // Admin settings > Noclip / Free fly (穿模自由飞行): true while this save flies through everything. Every scene's walking code asks it first,
   // through SCF_FLY (three.js scenes: camera rotation order YXZ, yaw 0 looks down -Z) or SCF_FLYIN (the raymarched scenes, own axes).
   // Keys, read here so every page reads them the same way: WASD where you look, Space up, C down, Shift three times as fast.
+  // Admin settings > Damage (伤害倍率 / 一击必杀): what your shots do. Every place you hurt something asks SCF_DMG(damage, its health now):
+  // One-hit kill on: as much as it has left (at least 1e6 when its health is not given); else damage times dmgMul (1, 2, 5, 10, 100).
+  window.SCF_DMG = (dmg, hp) => {
+    const s = window.SCF_SAVE; if (!s) return dmg;
+    if (s.get('oneHit')) return Math.max(dmg, hp > 0 ? hp + 1e-6 : 1e6);
+    const m = +s.get('dmgMul'); return dmg * (m > 0 ? m : 1);
+  };
   window.SCF_NOCLIP = () => !!(window.SCF_SAVE && window.SCF_SAVE.get('noclip'));
   const FK = new Set();
   const typing = (e) => { const t = e.target; return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable); };

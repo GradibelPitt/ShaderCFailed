@@ -90,6 +90,7 @@
 #gmAdmin .card .d{display:block;margin:4px 0 0;font-size:15.5px;line-height:1.3;color:#7a8a8f}
 #gmAdmin .card.go .t::after{content:'\\203A';margin-left:auto;color:#e0692a;font-size:26px;line-height:1}
 #gmAdmin .card.go{background:#fff3df}
+#gmAdmin .seg{display:flex;gap:6px;margin:8px 0 0}#gmAdmin .seg button{font:inherit;font-size:18px;padding:2px 10px 3px;border:0;border-radius:8px;cursor:pointer;background:#f3e6bf;color:#5a4318;box-shadow:0 2px 0 #d8c48a}#gmAdmin .seg button.on{background:#e0692a;color:#fff;box-shadow:0 2px 0 #9b3a12}
 #gmAdmin .close{margin:16px 0 0;text-align:right;font-size:17px;color:#7a8a8f}`;
   let root = null;
   function build() {
@@ -131,7 +132,7 @@
     if (on) {
       const gave = [];
       if (!SV.get('gun')) { SV.set('gun', true); gave.push('gun'); }   // the size gun is carried once the save says it has been found
-      for (const id of ['socket', 'pump', 'rocket']) if (E.add(id)) gave.push(id);
+      for (const id of ['socket', 'pump', 'rocket', 'grapple']) if (E.add(id)) gave.push(id);
       E.list(); SV.set('adminItems', gave); SV.set('allItems', true);
     } else {
       const gave = Array.isArray(SV.get('adminItems')) ? SV.get('adminItems') : [];
@@ -155,7 +156,10 @@
         + '</div><h2>Cheats</h2><div class="agrid">'
         + tog('gmHP', g('infHP'), 'Unlimited health', 'Nothing hurts you in a fight and you cannot die.')
         + tog('gmFly', g('noclip'), 'Noclip / Free fly', 'Through walls, no gravity. <kbd>W A S D</kbd> fly where you look, <kbd>Space</kbd> up, <kbd>C</kbd> down, <kbd>Shift</kbd> faster.')
+        + '<div class="card"><span class="t">Damage</span><span class="seg" id="gmDmg">' + [1, 2, 5, 10, 100].map((m) => '<button data-m="' + m + '"' + ((+(SV && SV.get('dmgMul')) || 1) === m ? ' class="on"' : '') + '>&times;' + m + '</button>').join('') + '</span><span class="d">How hard your shots hit, in every fight.</span></div>'
+        + tog('gmOne', g('oneHit'), 'One-hit kill', 'Anything you hit goes down at once. The final boss still takes you through each of its planes.')
         + '</div><h2>Jump to</h2><div class="agrid">'
+        + go('gmHosp', 'Hospital', 'Straight to the hospital, past its opening.')
         + go('gmBT', 'Black Tower', 'Straight into the Black Tower, past the opening (you are already out of the pod).')
         + go('gmFB', 'Final boss', 'Straight to the final boss fight.')
         + '</div><p class="close"><kbd class="gk">G</kbd> close &middot; <kbd>Esc</kbd> close</p>';
@@ -168,7 +172,10 @@
       };
       P.querySelector('#gmItems').onchange = (e) => allItems(!!e.target.checked);
       P.querySelector('#gmHP').onchange = (e) => { if (SV) { SV.set('infHP', !!e.target.checked); if (e.target.checked) used(); } };
+      P.querySelectorAll('#gmDmg button').forEach((b) => { b.onclick = () => { if (SV) { SV.set('dmgMul', +b.dataset.m); if (+b.dataset.m !== 1) used(); } P.querySelectorAll('#gmDmg button').forEach((x) => x.classList.toggle('on', x === b)); }; });
+      P.querySelector('#gmOne').onchange = (e) => { if (SV) { SV.set('oneHit', !!e.target.checked); if (e.target.checked) used(); } };
       P.querySelector('#gmFly').onchange = (e) => { if (SV) { SV.set('noclip', !!e.target.checked); if (e.target.checked) used(); } };
+      P.querySelector('#gmHosp').onclick = () => goTo('hospital.html#nointro');
       P.querySelector('#gmBT').onclick = () => goTo('blacktower.html#nointro');   // #nointro: no pod, no lid to push (js/blacktower.js INTRO)
       P.querySelector('#gmFB').onclick = () => goTo('finalboss.html');
       return;

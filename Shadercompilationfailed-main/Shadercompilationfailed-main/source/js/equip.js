@@ -1,6 +1,7 @@
 // Things you carry (装备). A plain script every game page loads after js/save.js, like js/sizegun.js.
 // What you have is kept in the save slot (window.SCF_SAVE):
-//   items        the ids you are carrying, in the order they were picked up: 'gun' (the size gun), 'socket' (power strip), 'pump' (air pump), 'rocket'
+//   items        the ids you are carrying, in the order they were picked up: 'gun' (the size gun), 'socket' (power strip), 'pump' (air pump), 'rocket',
+//                'grapple' (the grapple launcher: js/grapple.js, loaded from here; no way to find it yet, Admin settings > Unlock all items gives it)
 //   itemSel      which of them is in your hand (an index into items)
 //   pcPower      true once the power strip is plugged into the computer behind the level-select screen (js/hubpc.js)
 //   castleFixed  (no longer used: the air pump does not stop the bounce house coming down any more; it only takes the rocket)
@@ -12,6 +13,7 @@
 (function () {
   const S = () => window.SCF_SAVE;
   const ITEMS = {
+    grapple: { name: 'Grapple launcher', svg: '<rect x="5" y="17" width="20" height="10" rx="3" fill="#5d6a73" stroke="#2b3238" stroke-width="1.4"/><path d="M9 27 L7 36 L14 36 L15 27 Z" fill="#3b4349" stroke="#22282c" stroke-width="1.2"/><rect x="25" y="19.5" width="5" height="5" rx="1" fill="#2b3238"/><path d="M30 22 L36 22" stroke="#2b3238" stroke-width="2.4"/><path d="M36 22 C39 22 40 18 38 15 M36 22 C39 22 40 26 38 29 M36 22 L41 22" fill="none" stroke="#c9c2b2" stroke-width="2.2" stroke-linecap="round"/><path d="M8 20 C12 12 20 10 26 14" fill="none" stroke="#e0692a" stroke-width="1.6" stroke-dasharray="2 2"/>' },
     gun: { name: 'Size gun', svg: '<path d="M10 22 L7 35 L15 35 L18 24 Z" fill="#e0692a" stroke="#8a3a12" stroke-width="1.4"/><rect x="3" y="11" width="27" height="12" rx="5" fill="#4fc3b0" stroke="#1f6e63" stroke-width="1.4"/><rect x="8" y="14" width="11" height="3.5" rx="1.7" fill="#fff8dc" opacity=".8"/><path d="M30 12 L38 8 L38 26 L30 22 Z" fill="#d993c2" stroke="#7d3f68" stroke-width="1.4"/><circle cx="39" cy="17" r="2.4" fill="#7fffd4"/>' },
     socket: { name: 'Power strip', svg: '<rect x="4" y="15" width="34" height="11" rx="3" fill="#f2efe6" stroke="#8b877b" stroke-width="1.4"/><rect x="9" y="18.5" width="4" height="4" rx="1" fill="#55524b"/><rect x="17" y="18.5" width="4" height="4" rx="1" fill="#55524b"/><rect x="25" y="18.5" width="4" height="4" rx="1" fill="#55524b"/><rect x="32" y="18" width="4" height="5" rx="1" fill="#e2552c"/><path d="M4 20 C-2 20 0 32 8 32 S20 36 26 34" fill="none" stroke="#e08a2e" stroke-width="2"/>' },
     pump: { name: 'Air pump', svg: '<rect x="18" y="8" width="7" height="24" rx="2" fill="#cf3b2c" stroke="#7a2017" stroke-width="1.3"/><rect x="11" y="4" width="21" height="4" rx="2" fill="#2d2b33"/><rect x="20.5" y="6" width="2" height="4" fill="#8b8b8b"/><rect x="10" y="32" width="23" height="4" rx="1.5" fill="#2d2b33"/><path d="M25 28 C34 28 36 20 33 14" fill="none" stroke="#2d2b33" stroke-width="2"/><circle cx="21.5" cy="18" r="2.4" fill="#f4f1e8" stroke="#7a2017" stroke-width="0.8"/>' },
@@ -66,5 +68,7 @@
   let wheelAt = 0;   // a trackpad sends a stream of small wheel events: one step per flick
   addEventListener('wheel', (e) => { if (e.ctrlKey || list().length < 2 || Math.abs(e.deltaY) < 4) return; const t = performance.now(); if (t - wheelAt < 220) { wheelAt = t; return; } wheelAt = t; cycle(e.deltaY > 0 ? 1 : -1); }, { passive: true });
   window.Equip = { ITEMS, list, has, add, remove, sel, cycle, say, prompt: showPrompt, refresh };
+  // the grapple launcher's own script, beside this one (every page that carries things loads this file)
+  if (!document.querySelector('script[src$="js/grapple.js"]')) { const g = document.createElement('script'); g.src = (document.currentScript && document.currentScript.src ? document.currentScript.src.replace(/equip\.js(\?.*)?$/, 'grapple.js') : 'js/grapple.js'); document.head.appendChild(g); }
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', refresh); else refresh();
 })();

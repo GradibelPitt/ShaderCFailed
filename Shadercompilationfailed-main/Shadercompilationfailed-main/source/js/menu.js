@@ -57,24 +57,24 @@ const MENU={
   <div class="win" role="dialog" aria-label="Main menu">
     <div class="bar"><span class="ico"></span><span class="t" id="mwt">C:\\SCF\\start.exe</span><span class="x">×</span></div>
     <div class="body" id="mmain">
-      <button class="xp" id="mNew">New Game <small>新游戏</small></button>
-      <button class="xp" id="mCont">Continue <small>继续游戏</small></button>
-      <button class="xp" id="mLoad">Load Game <small>读取存档</small></button>
-      <button class="xp" id="mAch">Achievements <small>成就</small></button>
+      <button class="xp" id="mNew">New Game</button>
+      <button class="xp" id="mCont">Continue</button>
+      <button class="xp" id="mLoad">Load Game</button>
+      <button class="xp" id="mAch">Achievements</button>
       <div class="info" id="minfo"></div>
     </div>
     <div class="body" id="machv" hidden>
       <div class="achsel"><button class="xp" id="maPrev">&lt;</button><span class="who" id="maWho"></span><button class="xp" id="maNext">&gt;</button></div>
       <div class="list" id="malist"></div>
-      <div class="row2"><button class="xp" id="maBack">Back <small>返回</small></button></div>
+      <div class="row2"><button class="xp" id="maBack">Back</button></div>
     </div>
     <div class="body" id="mlist" hidden>
-      <div class="list"><table><thead><tr><th>Save</th><th>Where</th><th>Moons</th><th>Last played</th></tr></thead><tbody id="mrows"></tbody></table><div class="empty" id="mempty" hidden>No saves yet. 还没有存档。</div></div>
-      <div class="row2" id="mrow"><button class="xp" id="mBack">Back <small>返回</small></button><button class="xp del" id="mDel" disabled>Delete <small>删除</small></button><button class="xp" id="mGo" disabled>Load <small>读取</small></button></div>
-      <div class="row2" id="mrowio"><button class="xp" id="mImp">Import <small>导入</small></button><button class="xp" id="mExp" disabled>Export <small>导出</small></button><button class="xp" id="mExpAll" disabled>Export all <small>全部导出</small></button></div>
+      <div class="list"><table><thead><tr><th>Save</th><th>Where</th><th>Moons</th><th>Last played</th></tr></thead><tbody id="mrows"></tbody></table><div class="empty" id="mempty" hidden>No saves yet.</div></div>
+      <div class="row2" id="mrow"><button class="xp" id="mBack">Back</button><button class="xp del" id="mDel" disabled>Delete</button><button class="xp" id="mGo" disabled>Load</button></div>
+      <div class="row2" id="mrowio"><button class="xp" id="mImp">Import</button><button class="xp" id="mExp" disabled>Export</button><button class="xp" id="mExpAll" disabled>Export all</button></div>
       <div class="info" id="mlinfo"></div><input type="file" id="mfile" accept=".json,application/json" hidden>
       <div class="conf" id="mconf" hidden></div>
-      <div class="row2" id="mrowc" hidden><button class="xp" id="mNo">Cancel <small>取消</small></button><button class="xp del hot" id="mYes">Delete <small>确认删除</small></button></div>
+      <div class="row2" id="mrowc" hidden><button class="xp" id="mNo">Cancel</button><button class="xp del hot" id="mYes">Delete</button></div>
     </div>
   </div>
   <p class="hint">↑ ↓ to choose · Enter to confirm · Esc to go back</p>
@@ -87,7 +87,7 @@ const MENU={
     const go=(slot)=>{if(leaving)return;leaving=true;S.select(slot.id);blip(220,0.25);$m('menu').classList.add('out');
       document.body.style.transition='opacity .7s';document.body.style.opacity='0';setTimeout(()=>{(window.scfGo?scfGo(S.pageFor(slot)):(location.href=S.pageFor(slot)));},720);};
     const refreshMain=()=>{const last=S.latest();$m('mCont').disabled=!last;   // Load Game stays open with no saves: it is where one is imported
-      $m('minfo').textContent=last?'Last played: Save '+last.id+' — '+WHERE(last.data)+', '+when(last.updated):'No saves yet. 还没有存档。';};
+      $m('minfo').textContent=last?'Last played: Save '+last.id+' — '+WHERE(last.data)+', '+when(last.updated):'No saves yet.';};
     const buttons=()=>[...document.querySelectorAll('#menu .body:not([hidden]) button.xp')].filter((b)=>!b.disabled);
     const focusAt=(i)=>{const b=buttons();if(b.length)b[(i+b.length)%b.length].focus();};
     const showList=(on)=>{$m('mmain').hidden=on;$m('mlist').hidden=!on;$m('mwt').textContent=on?'C:\\SCF\\saves\\':'C:\\SCF\\start.exe';
@@ -107,9 +107,9 @@ const MENU={
       if(!on){refreshMain();focusAt(3);return;}achI=0;paintAch();$m('maBack').focus();};
     const paintAch=()=>{const list=S.slots(),A=window.SCF_ACH,L=A?A.LIST:[];const s=list.length?list[(achI%list.length+list.length)%list.length]:null,have=s&&A?A.of(s.data):[];
       const shown=L.filter((a)=>have.includes(a.id));   // only the ones earned: the rest are not shown, nor how many there are
-      $m('maWho').textContent=s?'Save '+s.id+' — '+shown.length+' achievement'+(shown.length===1?'':'s'):'No saves yet. 还没有存档。';
+      $m('maWho').textContent=s?'Save '+s.id+' — '+shown.length+' achievement'+(shown.length===1?'':'s'):'No saves yet.';
       $m('maPrev').disabled=$m('maNext').disabled=list.length<2;
-      $m('malist').innerHTML=s&&!shown.length?'<div class="empty">No achievements yet. 还没有成就。</div>':'';for(const a of shown){const d=document.createElement('div');d.className='ach';d.innerHTML='<i></i><div><b></b><span></span></div>';d.querySelector('b').textContent=a.name;d.querySelector('span').textContent=a.desc;$m('malist').appendChild(d);}};
+      $m('malist').innerHTML=s&&!shown.length?'<div class="empty">No achievements yet.</div>':'';for(const a of shown){const d=document.createElement('div');d.className='ach';d.innerHTML='<i></i><div><b></b><span></span></div>';d.querySelector('b').textContent=a.name;d.querySelector('span').textContent=a.desc;$m('malist').appendChild(d);}};
     $m('mAch').onclick=()=>showAch(true);
     $m('maBack').onclick=()=>showAch(false);
     $m('maPrev').onclick=()=>{achI--;paintAch();blip(660,0.04);};
@@ -118,26 +118,26 @@ const MENU={
     $m('mGo').onclick=()=>{if(pick)go(pick);};
     // Delete: ask again, in the window itself, before anything is gone
     function ask(on){asking=on&&!!pick;$m('mrow').hidden=asking;$m('mrowio').hidden=asking;$m('mlinfo').hidden=asking;$m('mconf').hidden=!asking;$m('mrowc').hidden=!asking;
-      if(asking){$m('mconf').innerHTML='Delete <b>Save '+pick.id+'</b> &mdash; '+WHERE(pick.data)+', '+when(pick.updated)+'?<br>This cannot be undone. 删除后无法恢复。';$m('mNo').focus();blip(330,0.12);}}
+      if(asking){$m('mconf').innerHTML='Delete <b>Save '+pick.id+'</b> &mdash; '+WHERE(pick.data)+', '+when(pick.updated)+'?<br>This cannot be undone.';$m('mNo').focus();blip(330,0.12);}}
     $m('mDel').onclick=()=>{if(pick)ask(true);};
     $m('mNo').onclick=()=>{ask(false);$m('mDel').focus();};
-    $m('mYes').onclick=()=>{if(!pick)return;const id=pick.id;S.remove(id);blip(140,0.3);showList(true);note('Save '+id+' deleted. 已删除。');};
+    $m('mYes').onclick=()=>{if(!pick)return;const id=pick.id;S.remove(id);blip(140,0.3);showList(true);note('Save '+id+' deleted.');};
     // Export: the chosen save, or all of them, written out as a .json file (a download). Import: a file like that read back in;
     // every save in it is added as a new one, and nothing already here is touched.
     const note=(t)=>{$m('mlinfo').textContent=t;};
     const stamp=()=>{const d=new Date(),p=(n)=>String(n).padStart(2,'0');return d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'-'+p(d.getHours())+p(d.getMinutes());};
     const saveOut=(id)=>{const o=S.exportSlots(id);if(!o.slots.length)return;const name='scf-'+(id==null?'saves':'save-'+id)+'-'+stamp()+'.json';
       const url=URL.createObjectURL(new Blob([JSON.stringify(o,null,1)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);
-      blip(520,0.1);note((id==null?o.slots.length+' save'+(o.slots.length>1?'s':''):'Save '+id)+' exported to '+name+'. 已导出。');};
+      blip(520,0.1);note((id==null?o.slots.length+' save'+(o.slots.length>1?'s':''):'Save '+id)+' exported to '+name+'.');};
     $m('mExp').onclick=()=>{if(pick)saveOut(pick.id);};
     $m('mExpAll').onclick=()=>saveOut(null);
     $m('mImp').onclick=()=>{$m('mfile').value='';$m('mfile').click();};
     $m('mfile').onchange=()=>{const f=$m('mfile').files[0];if(!f)return;
-      if(f.size>2e6){blip(140,0.3);note('That file is too big to be a save. 文件过大，不是存档。');return;}
-      const rd=new FileReader();rd.onerror=()=>{blip(140,0.3);note('Could not read that file. 无法读取该文件。');};
+      if(f.size>2e6){blip(140,0.3);note('That file is too big to be a save.');return;}
+      const rd=new FileReader();rd.onerror=()=>{blip(140,0.3);note('Could not read that file.');};
       rd.onload=()=>{let made=null;try{made=S.importSlots(JSON.parse(String(rd.result)));}catch(e){made=null;}
-        if(!made||!made.length){blip(140,0.3);note('Not a save file. 这不是存档文件，没有导入任何内容。');return;}
-        showList(true);blip(520,0.1);note(made.length+' save'+(made.length>1?'s':'')+' imported as Save '+made.map((s)=>s.id).join(', ')+'. 已导入为新存档。');};
+        if(!made||!made.length){blip(140,0.3);note('Not a save file.');return;}
+        showList(true);blip(520,0.1);note(made.length+' save'+(made.length>1?'s':'')+' imported as Save '+made.map((s)=>s.id).join(', ')+'.');};
       rd.readAsText(f);};
     document.addEventListener('focusin',(e)=>{for(const b of document.querySelectorAll('#menu button.xp'))b.classList.toggle('sel',b===e.target);});
     window.addEventListener('keydown',(e)=>{

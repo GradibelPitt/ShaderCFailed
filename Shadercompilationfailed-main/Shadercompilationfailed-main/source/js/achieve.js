@@ -5,8 +5,10 @@
 'use strict';
 (function () {
   const LIST = [
-    { id: 'chair', name: 'You can sit on this chair!', desc: '在游乐室泳池边的白色沙滩椅上坐下' },
-    { id: 'speed', name: '终极神速', desc: '未到达选关房的情况下到达月球基地' },
+    { id: 'chair', name: 'You can sit on this chair!', desc: 'Sit down in the white beach chair by the pool in the playroom.' },
+    { id: 'speed', name: 'Godspeed', desc: 'Reach the moon station without ever entering the level-select room.' },
+    { id: 'wake1', name: 'Wake up?', desc: 'Open your eyes in Ward 407.' },   // js/hospital.js: the eyes open in the hospital bed
+    { id: 'wake2', name: 'Wake up', desc: 'Open your eyes in the Black Tower.' },   // js/blacktower.js: the eyes open in the pod
   ];
   const S = () => window.SCF_SAVE;
   const got = () => { const a = S() && S().get('ach'); return Array.isArray(a) ? a : []; };
@@ -26,7 +28,7 @@
         + "#achpop .c{padding:10px 14px 12px}#achpop .n{font-weight:bold;font-size:15px;margin-bottom:3px}#achpop .d{color:#3b4a5a}";
       document.head.appendChild(st); box = document.createElement('div'); box.id = 'achpop'; document.body.appendChild(box);
     }
-    box.innerHTML = '<div class="b"><i></i>Achievement unlocked · 成就解锁</div><div class="c"><div class="n"></div><div class="d"></div></div>';
+    box.innerHTML = '<div class="b"><i></i>Achievement unlocked</div><div class="c"><div class="n"></div><div class="d"></div></div>';
     box.querySelector('.n').textContent = a.name; box.querySelector('.d').textContent = a.desc;
     requestAnimationFrame(() => box.classList.add('on')); clearTimeout(timer); timer = setTimeout(() => box.classList.remove('on'), 4800); chime();
   }

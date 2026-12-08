@@ -15,7 +15,7 @@ const LADDER_MID=0;         // "the very middle of the ladder", in metres above 
 // The ones after join the screen once this save has been to that place (each place adds itself to SCF_SAVE visited when you get there).
 // A new place: add a line to HUB_LATER, mark it visited when it starts, and give hubGo a way there.
 const HUB_BASE=[{label:'POOL',go:'pool'},{label:'CHECKERED ROOM',go:'room'},{label:'LADDER',go:'ladder'}];
-const HUB_LATER=[{label:'BOUNCE HOUSE',go:'bounce'},{label:'STORE',go:'store'},{label:'RIVER',go:'river'},{label:'MOON STATION',go:'moon'},{label:'MIRROR POOL',go:'mirror'}];
+const HUB_LATER=[{label:'BOUNCE HOUSE',go:'bounce'},{label:'STORE',go:'store'},{label:'CINEMA',go:'cinema',need:'store'},{label:'RIVER',go:'river'},{label:'MOON STATION',go:'moon'},{label:'MIRROR POOL',go:'mirror'}];
 const ROW_U0=0.07,ROW_U1=0.93;
 let HUB_ROWS=[],ROW_H=0.20;
 const HUB_VIS=5; // at most this many lines on the screen at once
@@ -23,7 +23,7 @@ const HUB_VIS=5; // at most this many lines on the screen at once
 function hubRows(){
   const v=(window.SCF_SAVE&&Array.isArray(SCF_SAVE.get('visited')))?SCF_SAVE.get('visited'):[];
   const all=!!(window.SCF_SAVE&&SCF_SAVE.get('allLevels')); // Admin settings: every level unlocked for this save
-  const rows=HUB_BASE.concat(HUB_LATER.filter(r=>all||v.includes(r.go))).map(r=>Object.assign({},r)),n=rows.length,m=Math.min(n,HUB_VIS),gap=Math.min(0.26,0.84/m);
+  const rows=HUB_BASE.concat(HUB_LATER.filter(r=>all||v.includes(r.need||r.go))).map(r=>Object.assign({},r)),n=rows.length,m=Math.min(n,HUB_VIS),gap=Math.min(0.26,0.84/m);
   // more lines than fit: HUB_VIS at a time, and the mouse wheel (aimed at the screen) scrolls the rest into view
   const top=hubRows.top=Math.max(0,Math.min(hubRows.top||0,n-m));
   rows.forEach((r,i)=>{r.y=0.5+(i-top-(m-1)/2)*gap;r.off=i<top||i>=top+m;});ROW_H=gap*0.77;HUB_ROWS=rows;hubRows.more=[top>0,top+m<n];if(hubRows.ready)HB.dirty=true;
@@ -374,6 +374,7 @@ function hubGo(i){
   const go=HUB_ROWS[i].go;
   if(go==='pool'){(window.scfGo?scfGo('playroom.html'):(location.href='playroom.html'));return;} // the playroom and its pool are a page of their own
   if(go==='moon'){(window.scfGo?scfGo('moonstation.html'):(location.href='moonstation.html'));return;} // the Moon's station, a page of its own
+  if(go==='cinema'){(window.scfGo?scfGo('playroom.html#cinema'):(location.href='playroom.html#cinema'));return;} // the cinema's hall, just inside its top exit door (by the projection booth's door): through the river hall's white door on the playroom's page
   if(go==='river'){(window.scfGo?scfGo('playroom.html#river'):(location.href='playroom.html#river'));return;} // the river hall up the shaft over the size gun is built into the playroom's page
   if(go==='mirror'){(window.scfGo?scfGo('playroom.html#mirror'):(location.href='playroom.html#mirror'));return;} // the PS2 reflection behind the glass at the end of the playroom's low pink tube, built into the playroom's page
   // both of the others are in the first chamber, on this same page

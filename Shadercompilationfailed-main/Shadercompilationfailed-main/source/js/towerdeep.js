@@ -657,7 +657,7 @@ export function initDeep(T) {
         for (const o of husks) if (o !== h && o.st !== 'dead' && !o.gone) { const d = new V3(h.pos.x - o.pos.x, 0, h.pos.z - o.pos.z), l = d.length(); if (l < 1.1 && l > 1e-3) want.addScaledVector(d.divideScalar(l), (1.1 - l) * 2.5); }
         const wy = Math.atan2(want.x, want.z); h.yaw += clamp(wrapPi(wy - h.yaw), -dt * 7, dt * 7);
         const sp = dist > 2 ? h.speed : h.speed * 0.4, fw = new V3(Math.sin(h.yaw), 0, Math.cos(h.yaw));
-        const np = walk(h.pos.x + fw.x * sp * dt, h.pos.z + fw.z * sp * dt, 0.35); h.pos.x = np[0]; h.pos.z = np[1];
+        const np = walk(h.pos.x + fw.x * sp * dt, h.pos.z + fw.z * sp * dt, 0.35, 0, true); h.pos.x = np[0]; h.pos.z = np[1];
         const p0 = h.ph; h.ph += dt * sp * 2.3; if (Math.floor(p0 / Math.PI) !== Math.floor(h.ph / Math.PI)) SND.thud(h.root.position, 0.8);
         pose(h, runPose(h, sp));
         if (dist < 1.75 && h.cool <= 0) { h.st = 'atk'; h.t = 0; h.hit = false; SND.shriek(h.root.position); }
@@ -668,7 +668,7 @@ export function initDeep(T) {
         const a = h.t; h.yaw += clamp(wrapPi(Math.atan2(toMe.x, toMe.z) - h.yaw), -dt * 4, dt * 4);
         const up = a < 0.32 ? ease(a / 0.32) : 1 - ease((a - 0.32) / 0.2);
         const Q = mix(STAND, { y: 1.02, rx: -0.15, sp: -0.25, ch: -0.15, nk: -0.1, hx: -0.3, uaL: -2.9, uaR: -2.9, faL: -0.6, faR: -0.6, uazL: 0.6, uazR: 0.6, thL: -0.3, thR: 0.2, shL: 0.4, shR: 0.3 }, up);
-        if (a > 0.32 && a < 0.55) { const s = (a - 0.32) / 0.23; Q.uaL = lerp(-2.9, 0.6, s); Q.uaR = lerp(-2.9, 0.6, s); Q.sp = lerp(-0.25, 0.8, s); Q.rx = lerp(-0.15, 0.35, s); const fw = new V3(Math.sin(h.yaw), 0, Math.cos(h.yaw)); const np = walk(h.pos.x + fw.x * 3.5 * dt, h.pos.z + fw.z * 3.5 * dt, 0.35); h.pos.x = np[0]; h.pos.z = np[1]; }
+        if (a > 0.32 && a < 0.55) { const s = (a - 0.32) / 0.23; Q.uaL = lerp(-2.9, 0.6, s); Q.uaR = lerp(-2.9, 0.6, s); Q.sp = lerp(-0.25, 0.8, s); Q.rx = lerp(-0.15, 0.35, s); const fw = new V3(Math.sin(h.yaw), 0, Math.cos(h.yaw)); const np = walk(h.pos.x + fw.x * 3.5 * dt, h.pos.z + fw.z * 3.5 * dt, 0.35, 0, true); h.pos.x = np[0]; h.pos.z = np[1]; }
         pose(h, Q);
         if (a > 0.32 && !h.sw) { h.sw = true; SND.swish(h.root.position); }
         if (a > 0.42 && !h.hit) { h.hit = true; if (dist < 2.0 && P.pos.y < 1.2) { SND.slash(h.root.position); COMBAT.damage(13, h.root.position.clone().setY(1.2)); P.vel.addScaledVector(toMe.clone().normalize(), 3.0); } }
@@ -689,8 +689,9 @@ export function initDeep(T) {
     const dx = h.pos.x - P.pos.x, dz = h.pos.z - P.pos.z, l = Math.hypot(dx, dz), m = 0.95;
     if (l < m && h.st !== 'dead' && h.st !== 'pod' && h.st !== 'fall') { const k = m / Math.max(l, 1e-3); h.pos.x = P.pos.x + dx * k; h.pos.z = P.pos.z + dz * k; h.root.position.x = h.pos.x; h.root.position.z = h.pos.z; }
   }
+  const GD = () => COMBAT.gunDmg || 1;   // (the pistol's damage per round: towercombat GUN_DMG)
   function hurtHusk(h, dmg, p) {
-    h.hp -= dmg; SND.flesh(p);
+    h.hp -= (window.SCF_DMG ? SCF_DMG(dmg, h.hp) : dmg); SND.flesh(p);   // (Admin settings: Damage)
     for (let i = 0; i < 14; i++) spark(p, new V3(rnd(-2, 2), rnd(-0.5, 2.5), rnd(-2, 2)), [1.3, 0.08, 0.04], rnd(0.4, 0.9), 9.8, 0.5);
     if (h.hp <= 0) { h.deadFrom = h.st === 'run' ? runPose(h, h.speed) : STAND; h.st = 'dead'; h.t = 0; SND.gurgle(p); for (let i = 0; i < 40; i++) spark(p, new V3(rnd(-3, 3), rnd(0, 3.5), rnd(-3, 3)), [1.4, 0.1, 0.05], rnd(0.5, 1.4), 9.8, 0.8); return 'kill'; }
     if (h.st === 'run') { h.st = 'stag'; h.t = 0; }
@@ -791,7 +792,8 @@ export function initDeep(T) {
     if (d.y < -1e-4) best = Math.min(best, -o.y / d.y);
     if (d.y > 1e-4) best = Math.min(best, ((o.z > GATE_Z - 6 ? HALL_H : 70) - o.y) / d.y);
     if (o.z > GATE_Z - 0.2) { for (const s of [-1, 1]) { const dx = d.x * s; if (dx > 1e-4) best = Math.min(best, (HALL_W - 0.7 - o.x * s) / dx); } if (d.z < -1e-4 && GATE.open < 0.9) best = Math.min(best, (GATE_Z - 0.2 - o.z) / d.z); if (d.z > 1e-4) best = Math.min(best, (5.9 - o.z) / d.z);
-      for (const b of BULKS) { if (b.st === 'open') continue; let t = -1; if (d.z < -1e-4 && o.z > b.z + SLAB_T) t = (b.z + SLAB_T - o.z) / d.z; else if (d.z > 1e-4 && o.z < b.z - SLAB_T) t = (b.z - SLAB_T - o.z) / d.z; if (t > 0 && t < best) { const y = o.y + d.y * t; if (y < b.y + SLAB_H && y > b.y - 0.1) best = t; } } }
+      for (const b of BULKS) { if (b.st === 'open') continue; let t = -1; if (d.z < -1e-4 && o.z > b.z + SLAB_T) t = (b.z + SLAB_T - o.z) / d.z; else if (d.z > 1e-4 && o.z < b.z - SLAB_T) t = (b.z - SLAB_T - o.z) / d.z; if (t > 0 && t < best) { const y = o.y + d.y * t; if (y < b.y + SLAB_H && y > b.y - 0.1) best = t; } }
+      best = rayCover(o, d, best); }   // (the cover before the bulkheads)
     else { const ox = o.x - ARENA.x, oz = o.z - ARENA.z, a = d.x * d.x + d.z * d.z, b = 2 * (ox * d.x + oz * d.z), c = ox * ox + oz * oz - (ARENA_R - 0.8) ** 2, h = b * b - 4 * a * c; if (h >= 0 && a > 1e-9) { const t = (-b + Math.sqrt(h)) / (2 * a); if (t > 0) best = Math.min(best, t); } best = rayPillars(o, d, best); }
     return best;
   }
@@ -925,12 +927,12 @@ export function initDeep(T) {
   }
   function hurtBoss(part, p) {
     const B = BOSS;
-    if (part.leg) { const lg = part.leg; if (lg.dead) return null; lg.hp--; lg.hurtT = 0.12; sparks(p, 16, 6); SND.ping(p);
+    if (part.leg) { const lg = part.leg; if (lg.dead) return null; lg.hp -= (window.SCF_DMG ? SCF_DMG(GD(), lg.hp) : GD()); lg.hurtT = 0.12; sparks(p, 16, 6); SND.ping(p);
       if (lg.hp <= 0) { lg.dead = true; lg.coreMat.color.copy(KNEE_OFF); SND.boom(lg.knee, false); sparks(lg.knee, 120, 12); B.flash = 1.5; shake(0.8); SND.scream(bossBody());
         if (B.legs.every((l) => l.dead)) { B.st = 'collapse'; B.t = 0; B.hFrom = B.h; B.act = null; BEAM.g.visible = false; AIM.visible = false; MARK.visible = false; if (B.beamSnd) { B.beamSnd.stop(); B.beamSnd = null; } }
         return 'kill'; }
       return 'hit'; }
-    if (part.eye) { if (!B.down || B.dead) { sparks(p, 10, 5); SND.ping(p); return null; } B.hp--; B.flash = Math.max(B.flash, 0.6); sparks(p, 20, 7); SND.ping(p);
+    if (part.eye) { if (!B.down || B.dead) { sparks(p, 10, 5); SND.ping(p); return null; } B.hp -= (window.SCF_DMG ? SCF_DMG(GD(), B.hp) : GD()); B.flash = Math.max(B.flash, 0.6); sparks(p, 20, 7); SND.ping(p);
       if (B.hp <= 0) { B.dead = true; B.st = 'dying'; B.t = 0; B.act = null; BEAM.g.visible = false; AIM.visible = false; SHOCK.visible = false; B.ringR = -1; if (B.beamSnd) { B.beamSnd.stop(); B.beamSnd = null; } SND.whine(bossBody()); for (const h of alive()) { h.hp = 0; hurtHusk(h, 1, h.root.position.clone().setY(1)); } return 'kill'; }
       return 'hit'; }
     sparks(p, 8, 4); SND.ping(p); return null;   // armour
@@ -962,7 +964,7 @@ export function initDeep(T) {
 
   /* ================= where you can go, down there ================= */
   // the hall (between its pods), the passage through the gate when it is open, the chamber (round, about its pillars); the car while you are in it
-  function walk(x, z, rad) {
+  function walk(x, z, rad, y, ai) {   // (y, ai: only for the cover in the hall; see coverPush)
     rad = rad || 0.3;
     if (D.phase === 'arrive' || (D.phase === 'hall' && z > 1.15 && Math.abs(x) < 0.75)) { if (D.phase === 'arrive') return [clamp(x, -0.55, 0.55), clamp(z, CAR_Z - 0.5, CAR_Z + 0.5)]; }
     const inArena = z < GATE_Z - 4.5 || new V3(x - ARENA.x, 0, z - ARENA.z).length() < ARENA_R - 1.5;
@@ -972,6 +974,7 @@ export function initDeep(T) {
       if (GATE.open < 0.75) z = Math.max(z, GATE_Z + 0.4 + rad);
       for (let i = 0; i < N_ARCH; i++) { const az = archZ(i); if (Math.abs(z - az) < 1.45 + rad) x = clamp(x, -(9.9 - rad), 9.9 - rad); }
       for (const b of BULKS) if (b.st !== 'open') { const lo = b.z - SLAB_T - rad - 0.15, hi = b.z + SLAB_T + rad + 0.15; if (z < hi && z > lo) z = z > b.z ? hi : lo; }   // (a bulkhead still up)
+      { const r = coverPush(x, z, rad, y, ai); x = clamp(r[0], -(HALL_W - 1.3 - rad), HALL_W - 1.3 - rad); z = r[1]; }   // (and the cover before them)
       return [x, z];
     }
     if (!inArena) {   // the passage
@@ -998,7 +1001,7 @@ export function initDeep(T) {
       P.vel.x += (wx - P.vel.x) * k; P.vel.z += (wz - P.vel.z) * k;
       if (keys.Space && P.ground) { P.vel.y = JUMP; P.ground = false; }
     }
-    const np = walk(P.pos.x + P.vel.x * dt, P.pos.z + P.vel.z * dt, 0.3);
+    const np = walk(P.pos.x + P.vel.x * dt, P.pos.z + P.vel.z * dt, 0.3, P.pos.y);
     if (Math.abs(np[0] - (P.pos.x + P.vel.x * dt)) > 1e-4) P.vel.x *= 0.5; if (Math.abs(np[1] - (P.pos.z + P.vel.z * dt)) > 1e-4) P.vel.z *= 0.5;
     P.pos.x = np[0]; P.pos.z = np[1];
     if (P.ground) { P.pos.y = 0; P.vel.y = 0; } else { P.vel.y -= GRAV * dt; P.pos.y += P.vel.y * dt; if (P.pos.y <= 0) { if (P.vel.y < -2.5) T.footstep(1.4); P.pos.y = 0; P.vel.y = 0; P.ground = true; } }
@@ -1088,7 +1091,7 @@ export function initDeep(T) {
   // the hall, as they see it: its walls and the bulkheads (rayWorld), its floor (walk), straight at you
   const HALLW = {
     ray: (o, d, max) => Math.min(rayWorld(o, d), max === undefined ? 400 : max),
-    move(f, nx, nz, rad) { const r = walk(nx, nz, rad); f.pos.x = r[0]; f.pos.z = r[1]; f.pos.y = 0; return true; },
+    move(f, nx, nz, rad) { const r = walk(nx, nz, rad, f.pos.y, true); f.pos.x = r[0]; f.pos.z = r[1]; f.pos.y = 0; return true; },
     steer(f) { const v = new V3(P.pos.x - f.pos.x, 0, P.pos.z - f.pos.z), l = v.length(); return l > 1e-3 ? v.divideScalar(l) : v; },
     groundAt() { return 0; },
   };
@@ -1139,6 +1142,67 @@ export function initDeep(T) {
     return { B, bi, z: B.z, g, slab, cores, sh, shOpen: 0, cyc: 0, turrets, st: 'idle', t: 0, y: 0, nb: 0, hatchT: 2, hatchI: 0, snd: null };
   });
   const BULK_Z = BULKS.map((b) => b.z);
+
+  /* ================= cover on the way to each bulkhead (2026-12-07, user: no fighting out in the open) ================= */
+  // Seven pieces before each bulkhead, staggered left and right so you can work forward from one to the next and lean out to shoot
+  // (at the shutters of #2 too). Tall enough to hide you from the turrets up on the slab's face. They stop you, the sleepers and the
+  // soldiers (walk), and they stop rounds both ways (rayWorld: your shots, their bolts, their line of sight).
+  // [type, x0, x1, dz0, dz1, height]: dz is measured from the bulkhead's z toward you (+z).
+  const COVER_PLAN = [
+    ['wall', -8.2, -4.4, 33.6, 34.4, 2.7], ['crates', 4.4, 6.8, 33.0, 35.0, 2.6],
+    ['block', -1.3, 1.3, 24.4, 25.6, 3.4],
+    ['wall', 3.6, 7.6, 16.6, 17.4, 2.9], ['crates', -7.4, -5.0, 16.0, 18.0, 2.6],
+    ['pillar', -5.8, -4.4, 8.3, 9.7, 4.2], ['pillar', 4.4, 5.8, 8.3, 9.7, 4.2],
+  ];
+  const COVER = [];
+  { const ck = new Kit();
+    for (const bz of BULK_DEF.map((B) => B.z)) for (const [type, x0, x1, d0, d1, h] of COVER_PLAN) {
+      const z0 = bz + d0, z1 = bz + d1; COVER.push({ x0, x1, z0, z1, h });
+      const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+      if (type === 'wall') {   // a concrete barrier: a footing, the panel, a steel cap, stripes at its foot, ribs down both faces
+        ck.abox(x0 - 0.12, 0, z0 - 0.12, x1 + 0.12, 0.35, z1 + 0.12, 4); ck.abox(x0, 0.35, z0, x1, h - 0.12, z1, 4); ck.abox(x0 - 0.05, h - 0.12, z0 - 0.05, x1 + 0.05, h, z1 + 0.05, 1);
+        for (const zz of [z0, z1]) { const s = zz === z0 ? -1 : 1; ck.abox(x0, 0.35, zz, x1, 0.75, zz + s * 0.03, 12); for (let x = x0 + 0.5; x < x1 - 0.2; x += 1.1) ck.abox(x - 0.07, 0.75, zz, x + 0.07, h - 0.12, zz + s * 0.05, 3); }
+      } else if (type === 'crates') {   // two crates side by side, a third on top, steel at their edges
+        const hh = h / 2, w = (x1 - x0) / 2;
+        const crate = (ax0, ay0, az0, ax1, ay1, az1) => { ck.abox(ax0 + 0.04, ay0, az0 + 0.04, ax1 - 0.04, ay1 - 0.04, az1 - 0.04, 15);
+          for (const [ex, ez] of [[ax0, az0], [ax1, az0], [ax0, az1], [ax1, az1]]) ck.abox(ex - 0.05, ay0, ez - 0.05, ex + 0.05, ay1, ez + 0.05, 1);
+          ck.abox(ax0, ay1 - 0.06, az0, ax1, ay1, az1, 1); ck.abox(ax0, ay0, az0, ax1, ay0 + 0.06, az1, 1); };
+        crate(x0, 0, z0, x0 + w - 0.02, hh, z1); crate(x0 + w + 0.02, 0, z0 + 0.1, x1, hh, z1 - 0.1); crate(x0 + 0.15, hh, z0 + 0.12, x1 - 0.2, h, z1 - 0.15);
+      } else if (type === 'block') {   // a squat concrete block, chamfered by its cap, a stripe round it
+        ck.abox(x0, 0, z0, x1, h, z1, 4); ck.abox(x0 - 0.04, 1.0, z0 - 0.04, x1 + 0.04, 1.35, z1 + 0.04, 12); ck.abox(x0 + 0.15, h, z0 + 0.15, x1 - 0.15, h + 0.12, z1 - 0.15, 1);
+      } else {   // a steel pillar: stripes at its foot, a red lamp at its head
+        ck.abox(x0 - 0.1, 0, z0 - 0.1, x1 + 0.1, 0.3, z1 + 0.1, 3); ck.abox(x0, 0.3, z0, x1, h, z1, 1); ck.abox(x0 - 0.02, 0.3, z0 - 0.02, x1 + 0.02, 1.1, z1 + 0.02, 12);
+        for (let y = 1.6; y < h - 0.3; y += 0.9) ck.abox(x0 - 0.04, y, z0 - 0.04, x1 + 0.04, y + 0.1, z1 + 0.04, 3);
+        ck.abox(cx - 0.12, h, cz - 0.12, cx + 0.12, h + 0.14, cz + 0.12, 6);
+      }
+    }
+    const m = new THREE.Mesh(ck.take(), deepMat); m.frustumCulled = false; deep.add(m); }
+  function coverPush(x, z, rad, y, ai) {   // (out of any cover you would be inside; the soldiers and sleepers also slide toward its nearer end)
+    if ((y || 0) > 2.5) return [x, z];   // (up on the catwalks: above it all)
+    for (const c of COVER) {
+      if ((y || 0) > c.h) continue;
+      const qx = clamp(x, c.x0, c.x1), qz = clamp(z, c.z0, c.z1), dx = x - qx, dz = z - qz, l2 = dx * dx + dz * dz;
+      if (l2 >= rad * rad) continue;
+      if (l2 > 1e-8) { const k = rad / Math.sqrt(l2); x = qx + dx * k; z = qz + dz * k; }
+      else { const L = [x - c.x0, c.x1 - x, z - c.z0, c.z1 - z], mn = Math.min(L[0], L[1], L[2], L[3]);
+        if (mn === L[0]) x = c.x0 - rad; else if (mn === L[1]) x = c.x1 + rad; else if (mn === L[2]) z = c.z0 - rad; else z = c.z1 + rad; }
+      if (ai && Math.abs(dz) >= Math.abs(dx)) x += (x < (c.x0 + c.x1) / 2 ? -1 : 1) * 0.05;
+    }
+    return [x, z];
+  }
+  function rayCover(o, d, best) {   // (the nearest cover a ray strikes, if nearer than best)
+    for (const c of COVER) {
+      let t0 = 0, t1 = best, miss = false;
+      for (let a = 0; a < 3; a++) {
+        const oo = a === 0 ? o.x : a === 1 ? o.y : o.z, dd = a === 0 ? d.x : a === 1 ? d.y : d.z, lo = a === 0 ? c.x0 : a === 1 ? 0 : c.z0, hi = a === 0 ? c.x1 : a === 1 ? c.h : c.z1;
+        if (Math.abs(dd) < 1e-9) { if (oo < lo || oo > hi) { miss = true; break; } continue; }
+        let ta = (lo - oo) / dd, tb = (hi - oo) / dd; if (ta > tb) { const q = ta; ta = tb; tb = q; }
+        if (ta > t0) t0 = ta; if (tb < t1) t1 = tb; if (t0 > t1) { miss = true; break; }
+      }
+      if (!miss && t0 > 1e-4 && t0 < best) best = t0;
+    }
+    return best;
+  }
   function bulkTick(dt, t) {
     for (const b of BULKS) {
       b.t += dt;
@@ -1176,7 +1240,7 @@ export function initDeep(T) {
   }
   function hurtCore(b, c, p) {
     if (b.st !== 'on' || (b.sh && b.shOpen < 0.6)) { sparks(p, 10, 5); SND.ping(p); return null; }   // (asleep, or behind its shutters)
-    c.hp--; c.flash = 1; sparks(p, 16, 6); SND.ping(p); burst(p, 0.4, 0.5, 0.1, 'bandpass', 600, 1.5);
+    c.hp -= (window.SCF_DMG ? SCF_DMG(GD(), c.hp) : GD()); c.flash = 1; sparks(p, 16, 6); SND.ping(p); burst(p, 0.4, 0.5, 0.1, 'bandpass', 600, 1.5);   // (Admin settings: Damage)
     if (c.hp <= 0) { c.dead = true; LV.boom(p.clone().setZ(p.z + 0.6), 0.01, 0, HALLW, true, 0.3); return 'kill'; }
     return 'hit';
   }
@@ -1223,13 +1287,16 @@ export function initDeep(T) {
     }
     bulkTick(dt, t); bulkHud();
     // when they are all down: the gate
-    if (D.waves.every((w) => w.st === 'done') && BULKS.every((b) => b.st === 'open') && GATE.target === 0) { GATE.target = 1; GATE.t = 0; SND.horn(new V3(0, 10, GATE_Z)); SND.groan(new V3(0, 8, GATE_Z)); }
+    if (BULKS.every((b) => b.st === 'open') && GATE.target === 0) {   // (2026-12-08, user: the gate opens once the three bulkheads are down; the hall need not be cleared) GATE.target = 1; GATE.t = 0; SND.horn(new V3(0, 10, GATE_Z)); SND.groan(new V3(0, 8, GATE_Z)); }
     if (GATE.target === 1 && GATE.open < 1) { GATE.t += dt; const k = clamp((GATE.t - 1.5) / 8, 0, 1); gateSet(ease(k)); if (k > 0 && k < 1) { shake(0.12); if (Math.random() < dt * 6) dust(new V3(rnd(-1, 1) * 5 * k, 0, GATE_Z), 4, 1); if (!GATE.snd && ac()) GATE.snd = loop('rumble'); if (GATE.snd) GATE.snd.set(0.5, 0.5, new V3(0, 6, GATE_Z)); } if (k >= 1 && GATE.snd) { GATE.snd.stop(); GATE.snd = null; SND.clunk(new V3(0, 3, GATE_Z)); } D.litAt[N_ARCH + 1] = D.litAt[N_ARCH + 1] < 0 && k > 0.2 ? t : D.litAt[N_ARCH + 1]; }
     // into the chamber
     if (P.pos.z < ARENA.z + 22 && GATE.open > 0.9) startArena();
   }
   function startArena() {
     D.phase = 'boss'; D.t = 0; D.checkpoint = 'arena';
+    // whatever of the hall is still about stays behind the gate as it shuts: gone, and its waves counted done
+    for (const h of husks) if (!h.gone && h.st !== 'dead') { h.gone = true; deep.remove(h.root); }
+    LV.foes.clear((f) => f.alive && f.tag && (f.tag[0] === 'W' || f.tag[0] === 'H')); for (const w of D.waves) w.st = 'done';
     GATE.target = 0; GATE.closing = 0; SND.groan(new V3(0, 8, GATE_Z));
     for (let i = 0; i < 4; i++) setTimeout(() => SND.chunk(new V3(ARENA.x + Math.cos(i * 1.6) * 30, 14, ARENA.z + Math.sin(i * 1.6) * 30), 0), 900 + i * 380);
     setTimeout(() => { D.litAt[N_ARCH] = U.uTime.value; }, 900);
@@ -1333,8 +1400,8 @@ export function initDeep(T) {
         for (const lg of BOSS.legs) for (const seg of [[lg.thigh.position, lg.knee], [lg.knee, lg.foot]]) { const a = seg[0], b = seg[1]; for (let s = 0.15; s < 1; s += 0.17) { const c = a.clone().lerp(b, s), tt = raySphere(o, d, c, 0.85); if (tt >= 0 && tt < best) { best = tt; hit = { boss: {} }; } } }
       }
       const p = o.clone().addScaledVector(d, best);
-      if (hit && hit.h) return hurtHusk(hit.h, hit.dmg, p);
-      if (hit && hit.lf) return LV.foes.hurt(hit.lf.f, hit.lf.m, p);
+      if (hit && hit.h) return hurtHusk(hit.h, hit.dmg * GD(), p);
+      if (hit && hit.lf) return LV.foes.hurt(hit.lf.f, hit.lf.m * GD(), p);
       if (hit && hit.core) return hurtCore(hit.b, hit.core, p);
       if (hit && hit.boss) return hurtBoss(hit.boss, p);
       if (best < 399) { sparks(p, 7, 3, null); SND.ricochet(p); }
@@ -1369,7 +1436,7 @@ export function initDeep(T) {
   function pagesDeep() {
     if (!window.SCF_G) return;
     window.SCF_G.setPages(() => [
-      { t: 'The Deep', html: '<p>Under the tower, a hall of pods two hundred metres long. What sleeps in them does not sleep well.</p><p>The sleepers die to one shot in the head, three in the body. They are fast: keep moving, and keep your distance.</p>' },
+      { t: 'The Deep', html: '<p>Under the tower, a hall of pods two hundred metres long. What sleeps in them does not sleep well.</p><p>The sleepers die to one shot in the head, two in the body. They are fast: keep moving, and keep your distance.</p><p>Before each bulkhead there is cover: barriers, crates, pillars. Work forward from one to the next.</p>' },
       { t: 'The Shepherd', html: '<p>Its eye sweeps a beam across the floor: put a pillar between you and it. When it reaches for you with a leg, get out from under it, and jump the ring that runs out over the floor.</p><p>Its knees burn: shoot them out. Then its eye opens.</p>' },
     ]);
   }
