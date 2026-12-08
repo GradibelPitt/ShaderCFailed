@@ -36,14 +36,16 @@
   function build() {
     if (hud || !document.body) return;
     const st = document.createElement('style');
-    st.textContent = "#grapple{position:fixed;right:18px;bottom:18px;z-index:8;display:flex;align-items:center;gap:10px;padding:8px 12px 8px 8px;border-radius:12px;background:rgba(255,248,220,.88);color:#35424a;font:17px/1.2 'Gochi Hand','Comic Sans MS',cursive;pointer-events:none}"
-      + "#grapple[hidden]{display:none}#grapple kbd{font:inherit;padding:0 7px;border-radius:6px;background:#74e3a0;color:#17402b;box-shadow:0 2px 0 #3fae72}#grapple .rows{display:flex;flex-direction:column;gap:4px}"
+    // a quiet line over the carried-things bar (js/equip.js), lower right, in the final boss fight's look (js/hudtheme.js)
+    st.textContent = "#grapple{position:fixed;right:28px;bottom:128px;z-index:8;display:flex;flex-direction:column;align-items:flex-end;gap:6px;pointer-events:none;user-select:none;font:400 12px/1 'Segoe UI',system-ui,sans-serif;letter-spacing:.1em;color:#e8dcd8;text-shadow:0 0 6px rgba(0,0,0,.9);transition:transform .12s}"
+      + "#grapple[hidden]{display:none}#grapple svg{display:none}#grapple .rows{display:flex;flex-direction:column;align-items:flex-end;gap:6px}"
+      + "#grapple kbd{display:inline-block;min-width:12px;margin:0 6px 0 0;padding:3px 5px;text-align:center;border:1px solid rgba(255,230,220,.45);background:rgba(10,8,10,.45);color:#fff;font:600 10px/1 'Segoe UI',system-ui,sans-serif;letter-spacing:0}"
       + "#grapple.no{animation:gr_no .3s}@keyframes gr_no{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}"
       + "#grline{position:fixed;inset:0;width:100vw;height:100vh;z-index:6;pointer-events:none}#grline[hidden]{display:none}";
     document.head.appendChild(st);
     hud = document.createElement('div'); hud.id = 'grapple'; hud.hidden = true;
-    hud.innerHTML = '<svg width="46" height="40" viewBox="0 0 42 40" aria-hidden="true">' + (window.Equip && window.Equip.ITEMS.grapple ? window.Equip.ITEMS.grapple.svg : '') + '</svg>'
-      + '<div class="rows"><span><kbd>L</kbd> click: fire the hook</span><span><kbd>R</kbd> click / <kbd>Space</kbd>: let go</span></div>';
+    hud.innerHTML = '<svg width="46" height="40" viewBox="0 0 42 40" aria-hidden="true">' + '' + '</svg>'
+      + '<div class="rows"><span><kbd>LMB</kbd>Fire the hook</span><span><kbd>RMB</kbd><kbd>Space</kbd>Let go</span></div>';
     document.body.appendChild(hud);
     const NS = 'http://www.w3.org/2000/svg';
     svg = document.createElementNS(NS, 'svg'); svg.id = 'grline'; svg.setAttribute('hidden', '');

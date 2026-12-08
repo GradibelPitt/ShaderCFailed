@@ -604,15 +604,38 @@ sign([['WARD 407', 44, '700'], ['WELLER, Arthur', 40, '600'], ['Admitted 03/14/2
 /* ---------------- Records ---------------- */
 // grey steel cabinets of drawers, and a fourth, apart, marked 413, that will not open; archive shelving on the west wall
 const DRAWERS = {};
+// the top drawer of each cabinet is a real one (user, 2026-12-08: things happened too fast): a front with its handle and label holder, and
+// behind it a steel tray of hanging folders, hidden in the cabinet until it slides out; a dark slot shows behind it while it is open
+const FOLD_M = [0xd9c38f, 0x7d9a6a, 0x8aa1b4, 0xd4b77c].map((c) => std({ color: c, roughness: 0.85 }));
+const SLOT_M = std({ color: 0x0b0c0d, roughness: 1 });
+function drawer(x, y, zf, mine) {
+  plane(0.54, 0.26, SLOT_M, x, y, zf - 0.0125, 0, 0, { uv: false });
+  const g = new THREE.Group(); g.position.set(x, y, zf); world.add(g);
+  const o = (r) => ({ parent: g, cast: false, dyn: true, round: r || 0 });
+  box(0.56, 0.28, 0.035, M.cabinet, 0, 0, 0, o(0.006));
+  box(0.16, 0.022, 0.03, M.steel, 0, 0.07, 0.03, o(0.008));
+  box(0.09, 0.05, 0.004, M.steel, 0, 0.12, 0.019, o());
+  box(0.5, 0.008, 0.5, M.cabinet, 0, -0.118, -0.27, o());
+  for (const s of [-1, 1]) { box(0.008, 0.2, 0.5, M.cabinet, s * 0.246, -0.022, -0.27, o()); box(0.006, 0.01, 0.5, M.steel, s * 0.235, 0.083, -0.27, o()); }
+  box(0.5, 0.2, 0.008, M.cabinet, 0, -0.022, -0.516, o());
+  const r = mulberry32(Math.round(x * 100)); let mineF = null;
+  for (let i = 0; i < 8; i++) {
+    const zz = -0.05 - i * 0.056;
+    if (mine && i === 2) { mineF = fileModel(); mineF.rotation.x = Math.PI / 2; mineF.position.set(0.02, -0.03, zz); g.add(mineF); continue; }
+    box(0.46, 0.19, 0.004, FOLD_M[(r() * 4) | 0], 0, -0.02, zz, o());
+    box(0.07, 0.024, 0.0045, M.white, -0.17 + ((i * 0.13) % 0.34), 0.084, zz, o());
+  }
+  return { g, z0: zf, mine: mineF };
+}
 function cabinet(x, z, label, id, o = {}) {
   box(0.62, 1.32, 0.66, M.cabinet, x, 0.66, z, { col: true, round: 0.01 });
-  for (let k = 0; k < 4; k++) {
-    const dr = box(0.56, 0.28, 0.035, M.cabinet, x, 0.2 + k * 0.32, z + 0.345, { cast: false, dyn: k === 3, round: 0.006 });
-    box(0.16, 0.022, 0.03, M.steel, x, 0.27 + k * 0.32, z + 0.375, { cast: false, dyn: k === 3, round: 0.008 });
+  for (let k = 0; k < 3; k++) {
+    box(0.56, 0.28, 0.035, M.cabinet, x, 0.2 + k * 0.32, z + 0.345, { cast: false, round: 0.006 });
+    box(0.16, 0.022, 0.03, M.steel, x, 0.27 + k * 0.32, z + 0.375, { cast: false, round: 0.008 });
     box(0.09, 0.05, 0.004, M.steel, x, 0.32 + k * 0.32, z + 0.364, { cast: false });
-    if (k === 3) DRAWERS[id] = dr;
   }
-  sign([[label, 58, '700']], 0.2, 0.08, x, 1.25, z + 0.366, 0, { w: 320, h: 128, top: 30, bg: '#f7f3e6' }, o.grey, { w: 320, h: 128, top: 30 });
+  const D = DRAWERS[id] = drawer(x, 1.16, z + 0.345, id === 'b');
+  D.g.attach(sign([[label, 58, '700']], 0.2, 0.08, x, 1.25, z + 0.366, 0, { w: 320, h: 128, top: 30, bg: '#f7f3e6' }, o.grey, { w: 320, h: 128, top: 30 }));   // (the label rides on the drawer)
 }
 cabinet(30.8, -6.0, '401 - 404', 'a'); cabinet(31.5, -6.0, '405 - 408', 'b'); cabinet(32.2, -6.0, '409 - 412', 'c');
 cabinet(34.3, -6.0, '413', 'd', { grey: [['413', 58]] });
@@ -1195,6 +1218,17 @@ css.textContent = `
 #herr .big{font-size:34px;letter-spacing:.04em;margin-bottom:18px;color:#ff3b30}
 #hname{position:fixed;left:6vw;bottom:12vh;color:#fff;font:300 15px/1.6 'Segoe UI',Helvetica,Arial,sans-serif;letter-spacing:.35em;text-transform:uppercase;opacity:0;transition:opacity 2s;z-index:20;pointer-events:none;text-shadow:0 1px 6px rgba(0,0,0,.6)}
 #hname b{display:block;font-weight:600;font-size:26px;letter-spacing:.2em}
+#hpaper{animation:hp_in .3s ease-out}@keyframes hp_in{from{opacity:0;transform:translate(-50%,-46%)}to{opacity:1;transform:translate(-50%,-50%)}}
+#hbar{position:fixed;right:28px;bottom:24px;z-index:17;display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none;user-select:none;opacity:0;transition:opacity .3s;font-family:'Segoe UI',system-ui,sans-serif;color:#e8dcd8;text-shadow:0 0 6px rgba(0,0,0,.9)}
+#hbar .row{display:flex;gap:8px;align-items:flex-end}
+#hbar .it{position:relative;width:52px;height:52px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;border:1px solid rgba(255,230,220,.12);background:rgba(10,8,10,.35);transition:border-color .15s,box-shadow .15s}
+#hbar .it svg{display:block;overflow:visible;opacity:.45;transition:opacity .15s}#hbar .it.on{border-color:rgba(255,230,220,.6)}#hbar .it.on svg{opacity:1}
+#hbar .it .key{position:absolute;left:3px;top:2px;font:600 10px/1 'Segoe UI',system-ui,sans-serif;opacity:.75}
+#hbar .lab{text-align:right;font:400 15px/1 'Times New Roman',Georgia,serif;letter-spacing:.22em;text-transform:uppercase;white-space:nowrap}#hbar .lab small{display:block;margin-top:6px;font:400 11px/1.2 'Segoe UI',system-ui,sans-serif;letter-spacing:.14em;text-transform:none;opacity:.6}
+#hbar.pop .it.on{animation:hb_pop .4s ease-out}@keyframes hb_pop{0%{border-color:#fff;box-shadow:0 0 16px rgba(255,235,230,.55)}100%{box-shadow:0 0 0 rgba(255,235,230,0)}}
+#hinsp{position:fixed;left:50%;bottom:8%;transform:translateX(-50%);z-index:21;width:min(640px,86vw);text-align:center;color:#fff;font:500 16px/1.5 'Segoe UI',Helvetica,Arial,sans-serif;text-shadow:0 1px 3px #000;opacity:0;transition:opacity .25s;pointer-events:none}
+#hinsp b{display:block;font-size:24px;font-weight:600;letter-spacing:.03em}#hinsp p{margin:4px 0 12px;opacity:.85}
+#hinsp div{display:flex;gap:18px;justify-content:center;font-size:13px;font-weight:600;letter-spacing:.04em}#hinsp kbd{display:inline-block;border:1px solid #fff;border-radius:3px;padding:1px 6px;margin-right:7px;font:700 12px/1.3 inherit}#hinsp .m{opacity:.55;font-weight:500}
 `;
 document.head.appendChild(css);
 const el = (id, html, tag) => { const e = document.createElement(tag || 'div'); e.id = id; if (html) e.innerHTML = html; document.body.appendChild(e); return e; };
@@ -1267,11 +1301,16 @@ const TXT = {
 // the bed chart
 act(hitBox(0.5, 0.6, 1.0, BED.x + 1.0, 0.75, BED.z), 'Read the chart', () => (GREYED ? read(...TXT.chartG) : read(...TXT.chart)));
 // the bed itself
-act(hitBox(2.0, 0.5, 1.0, BED.x, 0.65, BED.z), () => (GREYED ? 'The bed' : 'Your bed'), () => say([[null, GREYED ? 'A grey box the size of a bed. It is still warm.' : 'Made, tight and white. Somebody did it while you were out.']]));
+// (one look only, then it steps aside so the key on it is easy to take: user, 2026-12-08)
+act(hitBox(2.0, 0.5, 1.0, BED.x, 0.65, BED.z), () => (GREYED ? 'The bed' : 'Your bed'), () => {
+  if (GREYED) { ST.bedG = true; say([[null, 'A grey box the size of a bed. It is still warm.']]); return; }
+  ST.bed = true; say([[null, 'Made, tight and white. Somebody did it while you were out.' + (ST.hasKey ? '' : ' A small key lies on the blanket.')]]);
+}, () => (GREYED ? !ST.bedG : !ST.bed));
 // the key on the blanket (its box stands a little above the bed's, so you can aim at it)
-act(hitBox(0.3, 0.3, 0.3, BED.x + 0.55, 0.8, BED.z + 0.18), 'Take the key', () => {
-  ST.hasKey = true; KEY.visible = false; noise(0.1, 'highpass', 3200, 0.8, 0.05); say([[null, 'A small brass key on a paper tag: RECORDS.']]); pages(); if (ST.talkedLin) objFile();
+act(hitBox(0.46, 0.4, 0.46, BED.x + 0.55, 0.8, BED.z + 0.18), 'Take the key', () => {
+  ST.hasKey = true; pickup('key', KEY, () => { pages(); if (ST.talkedLin) objFile(); });
 }, () => !ST.hasKey && !GREYED);
+ACTS[ACTS.length - 1].pri = 1;   // anywhere the aim passes through its (generous) box, the key wins over the bed, the chart, the table
 // the window in 407
 act(hitBox(3.0, 1.6, 0.3, 17.4, 1.65, -RZ + 0.2), 'Look outside', () => say([[null, GREYED ? 'Nothing out there. There never was.' : 'Glass towers, green hills, a lake so blue it hurts. Bubbles drift up past the glass. It looks like a desktop wallpaper.']]));
 // the ward doors you cannot open
@@ -1291,30 +1330,34 @@ act(hitBox(1.2, 2.1, 0.3, 39, 1.05, -CZ - 0.1), "Dr. Lin's office", () => {
 // Records: the door takes the key from your bed (user, 2026-12-08: no more date puzzles); the cabinets
 act(hitBox(1.2, 2.1, 0.3, 34, 1.05, -CZ - 0.1), 'Records', () => {
   if (!ST.hasKey) { say([[null, 'Locked. It takes a key.']]); return; }
-  ST.recOpen = true; DOORS.nREC.open = true; noise(0.4, 'lowpass', 600, 0.7, 0.12); say([[null, 'The key turns.']]); pages(); if (ST.talkedLin) objFile();
+  ST.recOpen = true;
+  useItem('key', 'turn', () => { DOORS.nREC.open = true; noise(0.4, 'lowpass', 600, 0.7, 0.12); say([[null, 'The key turns. You leave it in the lock.']]); pages(); if (ST.talkedLin) objFile(); });
 }, () => !ST.recOpen);
 act(hitBox(0.66, 1.4, 0.5, 30.8, 0.7, -5.75), '401 - 404', () => say([[null, GREYED ? 'Empty. The drawers are painted on.' : 'Other people\'s files. Not yours.']]));
 act(hitBox(0.66, 1.4, 0.5, 31.5, 0.7, -5.75), '405 - 408', () => {
   if (GREYED) { say([[null, 'Empty. The drawers are painted on.']]); return; }
   if (ST.hasFile || ST.gaveFile) { say([[null, 'Your file is not in here any more.']]); return; }
-  ST.hasFile = true; DRAWERS.b.position.z += 0.25; read(...TXT.file); pages(); obj('Bring the file to Dr. Lin');
+  ST.hasFile = true;   // the drawer slides out, your folder lifts out of it and up to you; E takes it (R reads it)
+  slideDrawer(DRAWERS.b, true, () => pickup('file', DRAWERS.b.mine, () => { pages(); objFile(); setTimeout(() => slideDrawer(DRAWERS.b, false), 300); }));
 });
 act(hitBox(0.66, 1.4, 0.5, 32.2, 0.7, -5.75), '409 - 412', () => say([[null, GREYED ? 'Empty. The drawers are painted on.' : 'Other people\'s files. Not yours.']]));
 act(hitBox(0.66, 1.4, 0.5, 34.3, 0.7, -5.75), () => (GREYED ? 'Cabinet 413' : '413'), () => {
   if (!GREYED) { say([[null, 'It will not open. The handle is cold, and it flickers when you touch it.']]); return; }
-  if (!ST.read413) { ST.read413 = true; DRAWERS.d.position.z += 0.25; pages(); }
+  if (!ST.read413) { ST.read413 = true; pages(); slideDrawer(DRAWERS.d, true, () => read(...TXT.d413)); return; }
   read(...TXT.d413);
 });
 // Dr. Lin
 act(LIN.hit, () => (LIN.frozen ? 'Dr. Lin' : 'Talk to Dr. Lin'), () => {
   if (LIN.frozen) { say([['Dr. Lin', 'Go on. Look at th—'], ['Dr. Lin', 'Go on. Look at th—'], ['Dr. Lin', 'Go on. Look at th—']]); return; }
   if (ST.phase !== 'play') return;
-  if (ST.hasFile) { fakeEnding(); return; }
+  if (ST.hasFile) { useItem('file', 'give', () => fakeEnding()); return; }   // you hand it over
   if (!ST.talkedLin) {
     ST.talkedLin = true;
-    say([['Dr. Lin', 'Good morning, Arthur. Sit, if you like.'], ['Dr. Lin', 'One last exercise, and I can sign your discharge.'], ['Dr. Lin', 'Your file is in Records, next door. Bring it to me.'],
-      ['Dr. Lin', ST.hasKey ? 'You have the key already. Good.' : 'The key is on your bed. You walked right past it.']], () => { pages(); objFile(); });
-  } else say([['Dr. Lin', ST.hasKey ? 'Records, next door. You have the key.' : 'Records, next door. The key is on your bed.']]);
+    // the whole errand in one go (user, 2026-12-08: no drip-feeding, one step at a time)
+    say([['Dr. Lin', 'Good morning, Arthur. Sit, if you like.'], ['Dr. Lin', 'One last exercise, and I can sign your discharge: bring me your own file.'],
+      ['Dr. Lin', ST.hasKey ? 'It is in Records, next door, in the cabinet marked 405 to 408. You already have the key, I see.' : 'It is in Records, next door, in the cabinet marked 405 to 408. The room is locked. The key is on your bed.'],
+      ['Dr. Lin', 'Take your time.']], () => { pages(); objFile(); });
+  } else say([['Dr. Lin', !ST.hasKey ? 'The key is on your bed. Then Records, next door: cabinet 405 to 408.' : !ST.recOpen ? 'Records, next door. Cabinet 405 to 408.' : 'Cabinet 405 to 408. Your name is on the tab.']]);
 });
 // Dr. Lin's ID card on her desk, a red stripe (red keeps its colour when everything goes grey): after the break you can take it, for 413
 const IDCARD = new THREE.Group(); IDCARD.position.set(38.0, 0.776, -4.42); IDCARD.rotation.y = -0.35; world.add(IDCARD);
@@ -1333,7 +1376,7 @@ const IDCARD = new THREE.Group(); IDCARD.position.set(38.0, 0.776, -4.42); IDCAR
 }
 act(hitBox(0.3, 0.12, 0.25, 38.0, 0.82, -4.42), () => (GREYED ? 'Take the ID card' : 'ID card'), () => {
   if (!GREYED) { say([[null, 'Dr. Lin\'s ID card. Not yours to take.']]); return; }
-  ST.hasCard = true; IDCARD.visible = false; obj('Swipe the card at door 413'); noise(0.12, 'highpass', 2500, 0.6, 0.05); say([[null, 'Dr. M. Lin. Attending. Access: all wards. Under the print, in grey: ACCESS 413.']]); pages();
+  ST.hasCard = true; pickup('card', IDCARD, () => { obj('Swipe the card at door 413'); pages(); });
 }, () => !ST.hasCard);
 act(hitBox(0.4, 0.2, 0.45, 37.3, 0.8, -4.5), 'Your file', () => { ST.readDesk = true; read(...TXT.fileG); pages(); }, () => GREYED);
 // the nurses' station
@@ -1351,7 +1394,8 @@ act(hitBox(0.2, 0.3, 0.25, CX1 - 0.1, 1.3, 0.9), 'Card reader', () => {
   if (D413.open) { say([[null, 'Open.']]); return; }
   if (!GREYED) { say([[null, 'A card reader. It does not even seem to be listening.']]); return; }
   if (!ST.hasCard) { say([[null, 'It wants a card. Dr. Lin had one, on her desk.']]); return; }
-  beep(1320, 0.12, 0.06, 'square'); open413();   // (user, 2026-12-08: Dr. Lin's card, no code)
+  if (ST.swiping) return; ST.swiping = true;
+  useItem('card', 'swipe', () => { beep(1320, 0.12, 0.06, 'square'); open413(); });   // (user, 2026-12-08: Dr. Lin's card, no code)
 });
 act(hitBox(0.3, 2.1, 1.2, CX1 - 0.12, 1.05, 0), 'Ward 413', () => say([[null, GREYED ? 'Ward 413. It does not look grey. It looks heavier than everything else.' : 'Ward 413. No handle on this side. It is not on the directory.']]), () => !D413.open);
 function open413() { D413.open = true; obj(null); /* past 413 the light shows the way: no more hints */ KP_413_LED.material.color.set(0x20ff40); noise(1.4, 'lowpass', 300, 0.8, 0.2); beep(80, 1.2, 0.08, 'sawtooth'); pages(); }
@@ -1363,12 +1407,12 @@ const ray = new THREE.Raycaster(); ray.far = 2.3; const CENTER = new THREE.Vecto
 let AIM = null;
 function aimTick() {
   AIM = null;
-  if (!(ST.phase === 'play' || ST.phase === 'broken') || READING || KEYPAD) { PROMPT.style.opacity = '0'; return; }
+  if (!(ST.phase === 'play' || ST.phase === 'broken') || READING || KEYPAD || (typeof HD !== 'undefined' && HD.mode !== 'idle')) { PROMPT.style.opacity = '0'; return; }
   ray.setFromCamera(CENTER, camera);
   const hits = ray.intersectObjects(RAYABLE, false);
-  for (const h of hits) {
+  for (const h of hits) {   // the nearest thing you can use, unless one that matters more (pri) is also under the aim before a wall
     const A = ACTS.find((a) => a.hit === h.object);
-    if (A) { if (A.on()) { AIM = A; break; } continue; }
+    if (A) { if (A.on() && (!AIM || (A.pri || 0) > (AIM.pri || 0))) AIM = A; continue; }
     if (h.object.material && h.object.material.visible === false) continue;
     break;   // a wall (or a door) in the way
   }
@@ -1409,11 +1453,9 @@ function riseTick(dt) {
 }
 // the objective box on the left (js/objective.js, the objective-hint thread's shared HUD)
 const obj = (t, sub) => { if (window.SCF_OBJ) window.SCF_OBJ(t, sub); };
-function objFile() {   // the errand Dr. Lin sends you on, as far as you have got
-  if (ST.hasFile) obj('Bring the file to Dr. Lin');
-  else if (ST.recOpen) obj('Find your file in Records', 'Cabinet 405 - 408');
-  else if (ST.hasKey) obj('Open the Records room');
-  else obj('Find your file in Records', 'The key is on your bed');
+function objFile() {   // the errand Dr. Lin sends you on: one goal, the way there underneath (what is left of it)
+  if (ST.hasFile) obj('Bring your file to Dr. Lin');
+  else obj('Bring your file to Dr. Lin', !ST.hasKey ? 'Key on your bed · Records, next door · Cabinet 405 - 408' : !ST.recOpen ? 'Records, next door · Cabinet 405 - 408' : 'Cabinet 405 - 408');
 }
 function toPlay() { ST.phase = 'play'; pages(); if (!ST.talkedLin && !ST.hasFile) obj('Go talk with Dr. Lin'); }
 
@@ -1556,7 +1598,7 @@ function pages() {
     const ps = [{ t: 'Memory Care, 4F', html: '<p>A hospital floor: clean, quiet, sunny. Ward 407 is yours.</p><p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to walk, hold <kbd>Shift</kbd> to walk faster. <kbd>E</kbd> to read, use or talk, when you are close enough. Keypads take the number keys and <kbd>Enter</kbd>.</p>' }];
     if (!GREYED) {
       if (ST.hasFile) ps.push({ t: 'Your file', html: '<p>You have your file. Dr. Lin is waiting for it.</p>' });
-      else if (ST.talkedLin) ps.push({ t: 'The exercise', html: '<p>Your file is in Records, next door to Dr. Lin.' + (ST.hasKey ? ' You have the key.' : ' The key is on your bed in 407.') + '</p>' });
+      else if (ST.talkedLin) ps.push({ t: 'The exercise', html: '<p>Bring Dr. Lin your file. It is in Records, next door to her office, in the cabinet marked 405 - 408.' + (ST.hasKey ? ' You have the key.' : ' Records is locked; the key is on your bed in 407.') + '</p>' });
       else ps.push({ t: 'Dr. Lin', html: '<p>Her office is at the end of the hall.</p>' });
     } else {
       ps.push({ t: 'Untextured', html: '<p>Nothing here was finished. Read things again: what is printed on them now is what was always underneath.</p>' + (D413.open ? '<p>413 is open.</p>' : ST.hasCard ? '<p>You have Dr. Lin\'s ID card. The door at the end of the hall, 413, has a card reader.</p>' : '<p>Dr. Lin\'s ID card is on her desk.</p>') });
@@ -1571,6 +1613,7 @@ addEventListener('mouseup', () => { dragging = false; });
 addEventListener('mousemove', (e) => {
   if (!(ST.phase === 'play' || ST.phase === 'broken') || READING || KEYPAD) return;
   if (!locked() && !dragging) return;
+  if (handMouse(e.movementX || 0, e.movementY || 0)) return;   // turning a thing held up close
   const sk = 0.0022 * (window.SCF_SETTINGS ? window.SCF_SETTINGS.get('sens') : 1);
   P.yaw -= (e.movementX || 0) * sk; P.pitch = clamp(P.pitch - (e.movementY || 0) * sk, -1.5, 1.5);
 });
@@ -1584,6 +1627,7 @@ addEventListener('keydown', (e) => {
     e.preventDefault(); return;
   }
   if (READING) { if (e.code === 'KeyE' || e.key === 'Escape') { unread(); if (e.code === 'KeyE') lockIt(); } e.preventDefault(); return; }
+  if (handKey(e)) { e.preventDefault(); return; }   // what you hold: look closer, take, switch
   keys[e.code] = true; if (e.code === 'Space') e.preventDefault();
   if (e.code === 'KeyE' && !e.repeat) {
     if (SAY && (ST.phase === 'talk' || ST.phase === 'intro' || SAY.then)) { nextLine(); return; }   // a talk that leads somewhere (Lin's first talk) is stepped through, never cut off
@@ -1604,6 +1648,204 @@ if (/twist/.test(HASH) || /deep/.test(HASH) || SAVE.get('hospTwist')) {
 else startIntro();
 if (ST.phase !== 'intro') setTimeout(achWake, 3000);   // (#nointro, #twist, a save past the twist: no eyelids, the achievement anyway)
 
+/* ================= what you carry: in your hand, in the bar, and up close ================= */
+// (user, 2026-12-08) things were picked up before you could see them. Now a drawer slides out first; whatever you pick up comes up to your
+// face and turns slowly, with its name and what it is (E takes it, R reads the file), then goes into your hand and into the bar at the
+// bottom left (mouse wheel or 1-3 to switch, I to look at it again). Using a thing is shown: the key turns, the card is swiped, the file is
+// handed over. The hand is its own little scene drawn over the picture, so it never sinks into a wall. (Not js/equip.js: that one is the
+// save's carried things and would follow you out of the hospital.)
+function fileModel() {
+  const T = fileModel.tex || (fileModel.tex = {
+    cover: canvasTex(620, 470, (g, w, h) => {
+      g.fillStyle = '#dcc690'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${90 + Math.random() * 60},${70 + Math.random() * 40},30,${Math.random() * 0.05})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+      g.strokeStyle = 'rgba(80,60,20,.25)'; g.lineWidth = 2; g.strokeRect(14, 14, w - 28, h - 28);
+      g.fillStyle = '#3c3322'; g.textBaseline = 'top'; g.font = "600 22px 'Segoe UI', Arial, sans-serif"; g.fillText('LUCID CARE  ·  MEMORY CARE UNIT, 4F', 40, 40);
+      g.font = "700 46px 'Segoe UI', Arial, sans-serif"; g.fillText('PATIENT FILE', 40, 86);
+      g.fillStyle = '#f6f1e2'; g.fillRect(40, 170, 360, 120); g.strokeStyle = '#8c7a52'; g.strokeRect(40, 170, 360, 120);
+      g.fillStyle = '#26241f'; g.font = "600 30px 'Courier New', monospace"; g.fillText('WELLER, Arthur', 56, 186); g.fillText('WARD 407', 56, 226);
+      g.font = "500 20px 'Courier New', monospace"; g.fillText('S-0417', 300, 232);
+      g.save(); g.translate(470, 350); g.rotate(-0.18); g.strokeStyle = 'rgba(178,34,34,.75)'; g.lineWidth = 5; g.strokeRect(-120, -34, 240, 68); g.fillStyle = 'rgba(178,34,34,.75)'; g.font = "800 34px 'Segoe UI', Arial, sans-serif"; g.textAlign = 'center'; g.fillText('CONFIDENTIAL', 0, -18); g.restore();
+      g.strokeStyle = 'rgba(110,70,30,.18)'; g.lineWidth = 9; g.beginPath(); g.arc(150, 380, 46, 0.4, 5.6); g.stroke();   // a coffee ring
+    }),
+    tab: textTex([['WELLER, A.', 64, '700']], { w: 256, h: 96, top: 14, bg: '#f4ead2' }),
+    edge: canvasTex(256, 64, (g, w, h) => { g.fillStyle = '#f3f1ea'; g.fillRect(0, 0, w, h); for (let y = 2; y < h; y += 3) { g.fillStyle = `rgba(120,120,110,${0.25 + Math.random() * 0.3})`; g.fillRect(0, y, w, 1); } }),
+  });
+  const g = new THREE.Group(), man = std({ color: 0xd8c08a, roughness: 0.9 }), coverM = std({ map: T.cover, roughness: 0.85 }), paperE = std({ map: T.edge, roughness: 0.9 }), paperW = std({ color: 0xf4f2ea, roughness: 0.9 });
+  const W = 0.31, Hh = 0.235;
+  const front = new THREE.Mesh(new THREE.BoxGeometry(W, 0.0016, Hh), [man, man, coverM, man, man, man]); front.position.y = 0.0062; g.add(front);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(W, 0.0016, Hh), man); back.position.y = -0.0062; g.add(back);
+  const pages = new THREE.Mesh(new THREE.BoxGeometry(W - 0.012, 0.0105, Hh - 0.01), [paperE, paperE, paperW, paperW, paperE, paperE]); pages.position.set(0.002, 0, 0.003); g.add(pages);
+  const tab = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.0018, 0.026), [man, man, std({ map: T.tab, roughness: 0.8 }), man, man, man]); tab.position.set(-0.08, 0.0062, -Hh / 2 - 0.012); g.add(tab);
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.userData.dyn = true; } });
+  return g;
+}
+const VM = { scene: new THREE.Scene(), cam: new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.01, 20) };
+const VM_HEMI = new THREE.HemisphereLight(0xfff4e6, 0x505660, 1.8); VM.scene.add(VM_HEMI);
+const VM_SUN = new THREE.DirectionalLight(0xffffff, 3.0); VM_SUN.position.set(-0.7, 1.1, 0.9); VM.scene.add(VM_SUN);
+const VM_BACK = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
+VM_BACK.position.z = -1; VM_BACK.renderOrder = -1; VM_BACK.visible = false; VM.scene.add(VM_BACK);
+addEventListener('resize', () => { VM.cam.aspect = innerWidth / innerHeight; VM.cam.updateProjectionMatrix(); });
+const SVG = {   // line icons in the carried-things bar's look (js/equip.js, the final boss fight's slots): 40 x 40, stroked in currentColor
+  key: '<circle cx="11" cy="20" r="6"/><path d="M17 20h18M29 20v5M33 20v4"/><path d="M7.5 25.5l-3 6.5 5 2 2.5-6" opacity=".55"/>',
+  file: '<path d="M5 11h11l3 3h16v19H5z"/><path d="M10 21h12M10 26h8" opacity=".55"/><path d="M27 27l5-2" opacity=".55"/>',
+  card: '<rect x="5" y="10" width="30" height="21" rx="2"/><path d="M5 15h30"/><rect x="9" y="19" width="7" height="8"/><path d="M20 21h11M20 25h8" opacity=".55"/>',
+};
+const IT = {
+  key: { name: 'Records key', desc: 'A small brass key on a paper tag: RECORDS.', d: 0.27, look: [1.25, 0, 0], hand: { p: [0.17, -0.15, -0.42], e: [1.0, 0.55, -0.35] } },
+  file: { name: 'Your file', desc: 'WELLER, Arthur. Ward 407. Heavier than a file should be.', d: 0.56, look: [1.45, 0, 0], hand: { p: [0.24, -0.29, -0.76], e: [1.1, -0.3, 0.12] }, read: () => read(...TXT.file) },
+  card: { name: "Dr. Lin's ID card", desc: 'Dr. M. Lin. Attending. Access: all wards. Under the print, in grey: ACCESS 413.', d: 0.25, look: [1.3, 0, 0], hand: { p: [0.16, -0.14, -0.4], e: [1.05, 0.4, -0.25] } },
+};
+for (const id in IT) {
+  const it = IT[id], g = new THREE.Group(); g.visible = false; VM.scene.add(g); it.g = g;
+  const m = id === 'key' ? KEY.clone(true) : id === 'card' ? IDCARD.clone(true) : fileModel();
+  m.position.set(0, 0, 0); m.rotation.set(0, 0, 0); m.visible = true; g.add(m);
+  if (id === 'card') m.remove(m.children[1]);   // (no lanyard in your hand: just the card)
+  const c = new THREE.Box3().setFromObject(m).getCenter(new THREE.Vector3()); m.position.copy(c).negate();   // turn about its middle
+  m.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+}
+const HD = { inv: [], cur: null, mode: 'idle', id: null, k: 0, lower: 1, rx: 0, ry: 0, lt: 0, sx: 0, sy: 0, back: 0, hidden: false, take: null, from: null, use: null };
+const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _q2 = new THREE.Quaternion(), _p2 = new THREE.Vector3();
+function handPose(id, outP, outQ) {
+  const h = IT[id].hand, mv = clamp(Math.hypot(P.vel.x, P.vel.z) / 2, 0, 1), b = P.bob * Math.PI * 2 / 1.4;
+  outP.set(h.p[0] + Math.sin(b * 0.5) * 0.008 * mv - HD.sx * 0.015, h.p[1] - Math.abs(Math.cos(b * 0.5)) * 0.007 * mv - HD.lower * 0.32 + HD.sy * 0.012, h.p[2]);
+  outQ.setFromEuler(_e.set(h.e[0], h.e[1], h.e[2]));
+}
+function lookPose(id, outP, outQ) {
+  const it = IT[id]; outP.set(0, 0.005, -it.d);
+  outQ.setFromEuler(_e.set(it.look[0] + HD.rx, it.look[1] + HD.ry + Math.sin(HD.lt * 0.7) * 0.22, it.look[2]));
+}
+const lookish = () => HD.mode === 'fly' || HD.mode === 'look' || HD.mode === 'view' || HD.mode === 'unview' || HD.mode === 'stow';
+// pick something up out of the world: it lifts and flies to your face
+function pickup(id, obj3d, onTaken) {
+  P.vel.set(0, 0, 0); camera.updateMatrixWorld();
+  const box3 = new THREE.Box3().setFromObject(obj3d), c = box3.getCenter(new THREE.Vector3()).applyMatrix4(camera.matrixWorldInverse);
+  const k = Math.tan(THREE.MathUtils.degToRad(VM.cam.fov / 2)) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const q0 = camera.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(obj3d.getWorldQuaternion(new THREE.Quaternion()));
+  HD.from = { p: new THREE.Vector3(c.x * k, c.y * k, c.z), q: q0, s: k };
+  obj3d.visible = false; HD.id = id; HD.take = onTaken || null; HD.mode = 'fly'; HD.rx = HD.ry = 0; HD.lt = 0;
+  noise(0.12, 'highpass', 2600, 0.6, 0.05);
+  tween(0.6, (t) => { HD.k = ease(t); }, () => { HD.mode = 'look'; insp(); });
+}
+function takeIt() {   // E on something just picked up: into your hand and into the bar
+  if (HD.mode !== 'look' && HD.mode !== 'view') return;
+  const id = HD.id, viewing = HD.mode === 'view' || HD.viewing;
+  lookPose(id, _p, _q); HD.from = { p: _p.clone(), q: _q.clone(), s: 1 }; HD.mode = viewing ? 'unview' : 'stow'; insp();
+  if (!viewing) { if (!HD.inv.includes(id)) HD.inv.push(id); HD.cur = id; HD.lower = 0; bar(true); beep(880, 0.06, 0.04); }
+  tween(0.38, (t) => { HD.k = ease(t); }, () => { HD.mode = 'idle'; HD.viewing = false; const f = HD.take; HD.take = null; if (!viewing && f) f(); });
+}
+function viewHeld() {   // I: look at what is in your hand again
+  if (HD.mode !== 'idle' || !HD.cur) { if (!HD.inv.length) say([[null, 'Your pockets are empty.']]); return; }
+  P.vel.set(0, 0, 0); handPose(HD.cur, _p, _q); HD.from = { p: _p.clone(), q: _q.clone(), s: 1 }; HD.id = HD.cur; HD.mode = 'view'; HD.viewing = true; HD.rx = HD.ry = 0; HD.lt = 0;
+  HD.k = 0; tween(0.35, (t) => { HD.k = ease(t); }, () => { if (HD.mode === 'view') insp(); });
+  insp();
+}
+// use a thing in your hand (switching to it first): 'turn' (a key in a lock), 'swipe' (a card), 'give' (the file, to Dr. Lin)
+function useItem(id, how, done) {
+  P.vel.set(0, 0, 0); HD.cur = id; HD.id = id; HD.mode = 'use'; bar(); const raised = HD.lower < 0.5; HD.lower = 0;
+  handPose(id, _p, _q); const p0 = _p.clone(), q0 = _q.clone(); if (!raised) p0.y -= 0.25;
+  const fwd = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI / 2, 0)), qa = new THREE.Quaternion();
+  if (how === 'turn') {
+    const pA = new THREE.Vector3(0.02, -0.05, -0.32), qA = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI / 2, 0));
+    tween(0.5, (t) => { const k = ease(t); HD.use = { p: p0.clone().lerp(pA, k), q: q0.clone().slerp(qA, k) }; }, () => {
+      noise(0.08, 'bandpass', 2200, 4, 0.06);
+      tween(0.4, (t) => { const k = ease(t); qa.setFromAxisAngle(new THREE.Vector3(0, 0, -1), k * Math.PI / 2); HD.use = { p: new THREE.Vector3(0.02, -0.05, -0.34 - k * 0.01), q: qa.clone().multiply(qA) }; }, () => {
+        noise(0.12, 'lowpass', 900, 2, 0.12);
+        tween(0.25, () => {}, () => { HD.inv = HD.inv.filter((x) => x !== id); HD.cur = HD.inv[HD.inv.length - 1] || null; HD.lower = 1; HD.mode = 'idle'; HD.use = null; bar(); done && done(); });
+      });
+    });
+  } else if (how === 'swipe') {
+    const pA = new THREE.Vector3(0.012, 0.035, -0.3), pB = new THREE.Vector3(0.012, -0.075, -0.3), qA = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -0.25, Math.PI / 2));   // stood on its edge, through the slot
+    tween(0.45, (t) => { const k = ease(t); HD.use = { p: p0.clone().lerp(pA, k), q: q0.clone().slerp(qA, k) }; }, () => {
+      tween(0.2, (t) => { HD.use = { p: pA.clone().lerp(pB, t * t), q: qA }; }, () => {
+        done && done();
+        tween(0.45, (t) => { const k = ease(t); HD.use = { p: pB.clone().lerp(p0, k), q: qA.clone().slerp(q0, k) }; }, () => { HD.mode = 'idle'; HD.use = null; });
+      });
+    });
+  } else {   // give
+    const pA = new THREE.Vector3(0.0, -0.06, -0.55), qA = new THREE.Quaternion().setFromEuler(new THREE.Euler(1.2, 0, 0));
+    tween(0.6, (t) => { const k = ease(t); HD.use = { p: p0.clone().lerp(pA, k), q: q0.clone().slerp(qA, k) }; }, () => {
+      noise(0.15, 'highpass', 2400, 0.6, 0.05);
+      tween(0.35, (t) => { HD.use = { p: pA.clone().add(new THREE.Vector3(0, 0.02 * t, -0.5 * ease(t))), q: qA, s: 1 - t }; }, () => {
+        HD.inv = HD.inv.filter((x) => x !== id); HD.cur = HD.inv[HD.inv.length - 1] || null; HD.lower = 1; HD.mode = 'idle'; HD.use = null; bar(); done && done();
+      });
+    });
+  }
+}
+function slideDrawer(D, open, done) {
+  const a = open ? 0 : 0.42, b = open ? 0.42 : 0;
+  if (open) { HD.mode = 'busy'; P.vel.set(0, 0, 0); }
+  noise(open ? 0.6 : 0.45, 'bandpass', open ? 900 : 700, 1.2, 0.08); setTimeout(() => noise(0.06, 'lowpass', 400, 1, 0.12), (open ? 0.6 : 0.45) * 1000);
+  tween(open ? 0.65 : 0.5, (t) => { D.g.position.z = D.z0 + lerp(a, b, ease(t)); }, () => { if (open && HD.mode === 'busy') HD.mode = 'idle'; done && done(); });
+}
+function cycleHeld(d) { if (HD.mode !== 'idle' || HD.inv.length < 2) return; const i = HD.inv.indexOf(HD.cur); HD.cur = HD.inv[(i + d + HD.inv.length) % HD.inv.length]; HD.lower = 1; bar(true); beep(660, 0.04, 0.03); }
+function selectHeld(n) { if (HD.mode !== 'idle' || !HD.inv[n] || HD.inv[n] === HD.cur) return; HD.cur = HD.inv[n]; HD.lower = 1; bar(true); beep(660, 0.04, 0.03); }
+// on screen: the bar (bottom right, in the final boss fight's look) and the words under a thing held up close
+const BAR = el('hbar'), INSP = el('hinsp');
+function bar(pop) {
+  if (!HD.inv.length) { BAR.innerHTML = ''; BAR.style.opacity = '0'; return; }
+  BAR.innerHTML = (HD.cur ? '<div class="lab">' + IT[HD.cur].name + '<small>' + (HD.inv.length > 1 ? 'Wheel or 1-' + HD.inv.length + ' to switch · ' : '') + 'I to look closer</small></div>' : '')
+    + '<div class="row">' + HD.inv.map((id, n) => '<div class="it' + (id === HD.cur ? ' on' : '') + '"><b class="key">' + (n + 1) + '</b><svg width="34" height="34" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + SVG[id] + '</svg></div>').join('') + '</div>';   // lower right, like every level's bar
+  if (pop) { BAR.classList.remove('pop'); void BAR.offsetWidth; BAR.classList.add('pop'); }
+}
+function insp() {
+  const on = HD.mode === 'look' || HD.mode === 'view' && HD.k >= 1;
+  if (!on) { INSP.style.opacity = '0'; return; }
+  const it = IT[HD.id], taking = !HD.viewing;
+  INSP.innerHTML = '<b>' + it.name + '</b><p>' + it.desc + '</p><div>' + (taking ? '<span><kbd>E</kbd>Take</span>' : '<span><kbd>I</kbd>Put away</span>') + (it.read ? '<span><kbd>R</kbd>Read</span>' : '') + '<span class="m">Move the mouse to turn it</span></div>';
+  INSP.style.opacity = '1';
+}
+function handKey(e) {   // true when the key was for the hand
+  if (HD.mode === 'look' || HD.mode === 'view') {
+    if (e.repeat) return true;
+    if (e.code === 'KeyR' && IT[HD.id].read) { IT[HD.id].read(); return true; }
+    if (HD.viewing ? (e.code === 'KeyI' || e.code === 'KeyE' || e.key === 'Escape') : (e.code === 'KeyE' || e.key === 'Escape' || e.code === 'KeyI')) { takeIt(); return true; }
+    return true;
+  }
+  if (HD.mode !== 'idle') return true;
+  if (!(ST.phase === 'play' || ST.phase === 'broken')) return false;
+  if (e.code === 'KeyI' && !e.repeat) { viewHeld(); return true; }
+  const n = /^Digit([1-3])$/.exec(e.code); if (n) { selectHeld(+n[1] - 1); return true; }
+  return false;
+}
+addEventListener('wheel', (e) => { if (Math.abs(e.deltaY) < 4 || !(ST.phase === 'play' || ST.phase === 'broken')) return; const t = performance.now(); if (t - (HD.wheelAt || 0) < 220) { HD.wheelAt = t; return; } HD.wheelAt = t; cycleHeld(e.deltaY > 0 ? 1 : -1); }, { passive: true });
+function handMouse(dx, dy) {   // true when the mouse turns the thing in your hands instead of your head
+  if (HD.mode === 'look' || HD.mode === 'view') { HD.ry += dx * 0.006; HD.rx = clamp(HD.rx + dy * 0.006, -1.3, 1.3); return true; }
+  if (HD.mode !== 'idle') return true;
+  HD.sx = clamp(HD.sx + dx * 0.02, -1, 1); HD.sy = clamp(HD.sy + dy * 0.02, -1, 1); return false;
+}
+// a little clock for the in-between motions
+const TW = [];
+function tween(dur, f, done) { const t = { t: 0, dur, f, done }; TW.push(t); f(0); return t; }
+function twTick(dt) { for (let i = 0; i < TW.length; i++) { const t = TW[i]; t.t += dt; const k = Math.min(1, t.t / t.dur); t.f(k); if (k >= 1) { TW.splice(i--, 1); if (t.done) t.done(); } } }
+function vmTick(dt) {
+  HD.lt += dt; HD.sx *= Math.exp(-dt * 6); HD.sy *= Math.exp(-dt * 6);
+  const show = (ST.phase === 'play' || ST.phase === 'broken') && !HD.hidden;
+  HD.back += ((lookish() && HD.mode !== 'stow' && HD.mode !== 'unview' ? 0.68 : 0) - HD.back) * Math.min(1, dt * 7);
+  VM_BACK.material.opacity = HD.back; VM_BACK.visible = HD.back > 0.01;
+  VM_HEMI.intensity = GREYED ? 1.1 : 1.8; VM_SUN.intensity = GREYED ? 2.0 : 3.0; VM.scene.environment = scene.environment;
+  if (HD.mode === 'idle' || HD.mode === 'busy') HD.lower += ((show && HD.cur ? 0 : 1) - HD.lower) * Math.min(1, dt * 9);
+  BAR.style.opacity = show && HD.inv.length ? '1' : '0';
+  for (const id in IT) IT[id].g.visible = false;
+  const id = HD.mode === 'idle' || HD.mode === 'busy' ? (HD.lower < 0.98 ? HD.cur : null) : HD.id;
+  if (!id) return;
+  const g = IT[id].g; g.visible = true; let s = 1;
+  if (HD.mode === 'idle' || HD.mode === 'busy') handPose(id, _p, _q);
+  else if (HD.mode === 'look' || HD.mode === 'view' && HD.k >= 1) lookPose(id, _p, _q);
+  else if (HD.mode === 'use') { if (HD.use) { _p.copy(HD.use.p); _q.copy(HD.use.q); s = HD.use.s == null ? 1 : HD.use.s; } else handPose(id, _p, _q); }
+  else {   // fly / view (towards the face), stow / unview (to the hand)
+    if (HD.mode === 'fly' || HD.mode === 'view') lookPose(id, _p2, _q2); else handPose(id, _p2, _q2);
+    _p.copy(HD.from.p).lerp(_p2, HD.k); _q.copy(HD.from.q).slerp(_q2, HD.k); s = lerp(HD.from.s, 1, HD.k);
+    if (HD.mode === 'fly') _p.y += Math.sin(HD.k * Math.PI) * 0.06;   // up out of the drawer, off the bed
+  }
+  g.position.copy(_p); g.quaternion.copy(_q); g.scale.setScalar(Math.max(0.001, s));
+  if (HD.mode === 'view' && HD.k >= 1 && INSP.style.opacity === '0') insp();
+}
+function vmRender() {
+  let any = VM_BACK.visible; for (const id in IT) any = any || IT[id].g.visible; if (!any) return;
+  renderer.autoClear = false; renderer.clearDepth(); renderer.render(VM.scene, VM.cam); renderer.autoClear = true;
+}
+
 /* ================= warm-up: every shader built before you can move ================= */
 // The first time a material is drawn in a new situation the graphics driver builds its shader, and the frame stalls (on Windows, under
 // Direct3D, for a long time). Here every situation this chapter can reach is built once, behind the game's loading screen (loading.js
@@ -1611,7 +1853,7 @@ if (ST.phase !== 'intro') setTimeout(achWake, 3000);   // (#nointro, #twist, a s
 // ID card unlit), and the grey world with the lights behind 413 on. Each state is set up, compiled at once and put straight back.
 async function prewarm() {
   const R = renderer, jobs = [];
-  for (const t of (() => { const set = new Set(); scene.traverse((o) => { const ms = (o.material ? [].concat(o.material) : []).concat(o.userData.greyMat || [], o.userData.cleanMat || []); for (const m of ms) { for (const k in m) { const v = m[k]; if (v && v.isTexture) set.add(v); } if (m.uniforms) for (const k in m.uniforms) { const v = m.uniforms[k] && m.uniforms[k].value; if (v && v.isTexture) set.add(v); } } }); return set; })()) { try { R.initTexture(t); } catch (e) {} }
+  for (const t of (() => { const set = new Set(); [scene, VM.scene].forEach((S) => S.traverse((o) => { const ms = (o.material ? [].concat(o.material) : []).concat(o.userData.greyMat || [], o.userData.cleanMat || []); for (const m of ms) { for (const k in m) { const v = m[k]; if (v && v.isTexture) set.add(v); } if (m.uniforms) for (const k in m.uniforms) { const v = m.uniforms[k] && m.uniforms[k].value; if (v && v.isTexture) set.add(v); } } })); return set; })()) { try { R.initTexture(t); } catch (e) {} }
   const env = scene.environment, fog = scene.fog, dv = DEEP.visible, Lv = DEEP_L.map((L) => L.visible), slab = D413.slab.material, wasBasic = !!IDCARD.userData.basic;
   const swapped = [];
   world.traverse((o) => { if (!o.isMesh || o.userData.keep || o === BEAM) return; if (o.material && o.material.visible === false) return; swapped.push([o, o.material]); });
@@ -1623,6 +1865,8 @@ async function prewarm() {
     compile();                                                        // the flicker: grey pieces in the clean, lit ward
     D413.slab.material = D413.mat; IDCARD.userData.toBasic(true); scene.environment = null; scene.fog = null; DEEP.visible = true;
     for (const on of [false, true]) { for (const L of DEEP_L) L.visible = on; compile(); }   // after the freeze, then with 413's lights
+    R.setRenderTarget(null); VM.scene.environment = env; jobs.push(R.compileAsync ? R.compileAsync(VM.scene, VM.cam) : Promise.resolve(R.compile(VM.scene, VM.cam)));   // what you hold (drawn straight to the screen)
+    VM.scene.environment = null; jobs.push(R.compileAsync ? R.compileAsync(VM.scene, VM.cam) : Promise.resolve(R.compile(VM.scene, VM.cam)));
   } finally {
     for (const [o, m] of swapped) o.material = m;
     D413.slab.material = slab; IDCARD.userData.toBasic(wasBasic); scene.environment = env; scene.fog = fog; DEEP.visible = dv; DEEP_L.forEach((L, i) => { L.visible = Lv[i]; });
@@ -1644,12 +1888,13 @@ function frame(now) {
     sayTick(dt);
     if (ST.phase === 'intro') introTick(dt);
     else if (ST.phase === 'rise') riseTick(dt);
-    else if (ST.phase === 'play' || ST.phase === 'broken') { if (!READING && !KEYPAD) step(dt); }
+    else if (ST.phase === 'play' || ST.phase === 'broken') { if (!READING && !KEYPAD && HD.mode === 'idle') step(dt); }
     else if (ST.phase === 'sun') sunTick(dt);
     else if (ST.phase === 'credits') creditsTick(dt);
     else if (ST.phase === 'freeze') freezeTick(dt);
     else if (ST.phase === 'upload') uploadTick(dt);
     for (const id in DOORS) DOORS[id].tick(dt);
+    twTick(dt); vmTick(dt);
   }
   // Ward 413, before: the one thing in the hospital that does not hold together. Now and then it drops to grey for an instant.
   if (!GREYED) {
@@ -1667,12 +1912,12 @@ function frame(now) {
   for (const L of DEEP_L) L.visible = P.pos.x > 38.5 || D413.t > 0.01;   // (no light through the wall before 413 opens)
   GRADE.uniforms.uTime.value = GREY_U.uTime.value; aeroTick(dt); errTick(dt);
   placeCamera(); aimTick();
-  DOT.style.opacity = (ST.phase === 'play' || ST.phase === 'broken') && !READING && !KEYPAD ? '1' : '0';
-  composer.render();
+  DOT.style.opacity = (ST.phase === 'play' || ST.phase === 'broken') && !READING && !KEYPAD && HD.mode === 'idle' ? '1' : '0';
+  composer.render(); vmRender();
 }
 requestAnimationFrame(frame);
 // a handle for testing from the console
-window.__hosp = { ST, P, camera, DOORS, goGrey, LIN, fakeEnding, upload, renderer, scene,
+window.__hosp = { ST, P, camera, DOORS, goGrey, LIN, fakeEnding, upload, renderer, scene, HD,
   tp(x, z, yaw, pitch) { P.pos.set(x, 0, z); P.yaw = yaw || 0; P.pitch = pitch || 0; P.vel.set(0, 0, 0); },
   skipIntro() { SAY = null; SUB.style.opacity = '0'; VIEW.k = 0; LIDS.style.display = 'none'; P.pos.copy(STAND.pos); P.yaw = STAND.yaw; toPlay(); },
   give() { ST.hasFile = true; }, open413, speed(k) { TS = k; } };

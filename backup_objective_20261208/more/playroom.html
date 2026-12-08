@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-level="0">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShaderCompilationFailed · Prologue · Playroom</title>
+<link href="https://fonts.googleapis.com/css2?family=Gochi+Hand&display=swap" rel="stylesheet">
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none;cursor:pointer}
+  #dot{position:fixed;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:rgba(225,255,235,.38);pointer-events:none}
+  #ep{position:fixed;left:0;top:0;display:none;pointer-events:none;transform:translate(-50%,-140%);font:700 22px/1 system-ui,sans-serif}
+  #ep b{display:block;min-width:30px;padding:7px 9px;text-align:center;border-radius:9px;background:#fff8dc;color:#17402b;box-shadow:0 4px 0 #c9a21c,0 0 18px 4px rgba(255,216,74,.85);animation:epb .9s ease-in-out infinite}
+  @keyframes epb{0%,100%{transform:scale(1)}50%{transform:scale(1.14)}}
+  #err{position:fixed;left:12px;bottom:12px;max-width:80vw;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#f99;white-space:pre-wrap;display:none}
+</style>
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three-mesh-bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7/build/index.module.js"
+}}
+</script>
+</head>
+<body>
+<script src="js/loading.js"></script>
+<canvas id="c" tabindex="0"></canvas>
+<div id="dot"></div>
+<div id="ep"><b>E</b></div>
+<div id="err"></div>
+<input id="mf" type="file" accept="audio/*" style="display:none">
+<script>
+  window.__showErr = function (m) { var e = document.getElementById('err'); e.style.display = 'block'; e.textContent += String(m) + '\n'; };
+  window.addEventListener('error', function (e) { window.__showErr(e.message || (e.target && e.target.src) || 'error'); }, true);
+  window.addEventListener('unhandledrejection', function (e) { window.__showErr(e.reason && e.reason.message || e.reason); });
+</script>
+<script src="js/mouse.js"></script>
+<script src="js/save.js"></script>
+<script src="js/glitch.js"></script>
+<script src="js/achieve.js"></script>
+<script src="js/progress.js"></script>
+<script src="js/gmenu.js"></script>
+<script src="js/sizegun.js"></script>
+<script src="js/equip.js"></script>
+<script type="module" src="js/playroom.js"></script>
+</body>
+</html>

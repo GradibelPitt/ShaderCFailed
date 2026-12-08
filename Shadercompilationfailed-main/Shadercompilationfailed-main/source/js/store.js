@@ -17,6 +17,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { boothLayout, buildBooth } from './booth.js';   // the projection booth behind the hall's back wall
+import { makeGoods } from './storegoods.js';   // what is on the shelves: modelled, printed, instanced
 
 /* ------------------------------------------------------------------ */
 /* constants                                                           */
@@ -128,30 +129,14 @@ function box(x0, x1, y0, y1, z0, z1, mat, coll) {
   const m = new THREE.Mesh(boxGeo, mat); m.scale.set(Math.abs(x1 - x0), Math.abs(y1 - y0), Math.abs(z1 - z0)); m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
   m.matrixAutoUpdate = false; m.updateMatrix(); stage.add(m); if (coll) solid(x0, x1, z0, z1, y0, y1); return m;
 }
-// boxes on shelves, as instances: collected first, made into meshes at the end
-const goods = [], bottles = [], cgoods = [];
+// the stock on the shelves, as instances (js/storegoods.js): collected first, made into meshes at the end
+const goods = [], cgoods = [];
 const PALETTE = ['#b8332b', '#d9a21e', '#2f5e9e', '#e8e2d0', '#4f8a3c', '#c96a2a', '#6b3f8a', '#a8272f', '#2d7d82', '#e4d4a2', '#3a3a3a', '#d8c43a', '#7fa9c9', '#c44b6b'];
 const pick = (a) => a[Math.floor(rand() * a.length)];
-// fill one shelf (side: +1 the products face +x, -1 they face -x) from z0 to z1; front: x of the shelf's front edge; depth: how deep it is
-function fillShelf(front, side, y, z0, z1, depth, maxH, keep) {
-  let z = z0 + 0.02;
-  while (z < z1 - 0.06) {
-    const run = 0.25 + rand() * 0.8, gap = rand() < 0.13;   // some runs are sold out: nothing, the pegboard showing
-    if (gap) { z += run; continue; }
-    const kind = rand() < 0.22 ? 'bottle' : 'box', col = new THREE.Color(pick(PALETTE));
-    const w = kind === 'bottle' ? 0.045 + rand() * 0.03 : 0.05 + rand() * 0.09, h = Math.min(maxH, kind === 'bottle' ? 0.12 + rand() * 0.1 : 0.07 + rand() * 0.17), d = Math.min(depth - 0.02, kind === 'bottle' ? w : 0.06 + rand() * 0.24);
-    const end = Math.min(z1 - 0.03, z + run);
-    for (; z + w < end; z += w + 0.004 + (rand() < 0.08 ? 0.03 : 0)) {
-      if (keep && z + w > keep[0] && z < keep[1]) continue;   // left clear around something you can take
-      const c = col.clone().offsetHSL(0, 0, (rand() - 0.5) * 0.04), pull = rand() < 0.15 ? rand() * 0.08 : 0;   // a few pulled forward, a few pushed back
-      const x = front - side * (d / 2 + 0.01 + (rand() < 0.1 ? 0.06 : 0) - pull), lean = rand() < 0.04 ? (rand() - 0.5) * 0.5 : 0;
-      (kind === 'bottle' ? bottles : goods).push({ x, y: y + h / 2, z: z + w / 2, sx: kind === 'bottle' ? w : d, sy: h, sz: w, c, lean });
-    }
-    z = end + 0.02;
-  }
-}
-// a shelving run from z0 to z1, its back panel at x = bx, with shelves on the sides listed (+1: facing +x, -1: facing -x)
-function shelving(bx, sides, z0, z1, depth, keeps) {
+const GOODS = makeGoods(renderer, rand);
+// a shelving run from z0 to z1, its back panel at x = bx, with shelves on the sides listed (+1: facing +x, -1: facing -x);
+// plan: for each side, what is stocked on each shelf, bottom to top (a set of js/storegoods.js)
+function shelving(bx, sides, z0, z1, depth, keeps, plan) {
   box(bx - 0.02, bx + 0.02, 0.06, SHELF_H, z0, z1, M.peg);
   for (const sd of sides) {
     const front = bx + sd * depth;
@@ -160,7 +145,7 @@ function shelving(bx, sides, z0, z1, depth, keeps) {
       const y = LEVELS[li];
       box(Math.min(bx, front), Math.max(bx, front), y - 0.016, y, z0, z1, M.metal);
       box(front - sd * 0.004, front + sd * 0.006, y - 0.035, y + 0.012, z0, z1, M.strip);   // price strip
-      fillShelf(front, sd, y, z0, z1, depth, (li < LEVELS.length - 1 ? LEVELS[li + 1] - y : SHELF_H - y) - 0.03, keeps && keeps[sd + ':' + li]);
+      GOODS.stock(goods, plan[sd][li], front, sd, y, z0, z1, depth, (li < LEVELS.length - 1 ? LEVELS[li + 1] - y : SHELF_H - y) - 0.03, keeps && keeps[sd + ':' + li], y - 0.0115);
     }
     box(Math.min(bx, front), Math.max(bx, front), SHELF_H - 0.02, SHELF_H + 0.02, z0, z1, M.metal);
   }
@@ -226,18 +211,18 @@ const CASE_X = W - 0.62, CZ0 = 1.0, CZ1 = 13.6;
 }
 // the long shelving runs (gondolas) and the wall shelving on the west side
 const SOCKET_AT = new V3(5.08, LEVELS[1], 7.05), PUMP_AT = new V3(0.24, LEVELS[0], 10.2);
-shelving(7.1, [1, -1], GZ0, GZ1, 0.36);                                         // between aisles 1 and 2
-shelving(4.8, [1, -1], GZ0, GZ1, 0.36, { '1:1': [SOCKET_AT.z - 0.26, SOCKET_AT.z + 0.36] });   // aisle 2 side: the power strip
+shelving(7.1, [1, -1], GZ0, GZ1, 0.36, null, { 1: ['bread', 'cereal', 'cereal', 'bread'], [-1]: ['jugs', 'jugs', 'home', 'home'] });   // between aisles 1 and 2
+shelving(4.8, [1, -1], GZ0, GZ1, 0.36, { '1:1': [SOCKET_AT.z - 0.26, SOCKET_AT.z + 0.36] }, { 1: ['home', 'aerosol', 'hardware', 'hardware'], [-1]: ['candy', 'chips', 'chips', 'chips'] });   // aisle 2 side: the power strip
 // The shelving between aisles 3 and 4 is built apart from the rest: once the power strip is taken, it comes down (see the end of this file's
 // instanced goods), tipping over into aisle 3 and lying there. Its meshes, its goods and its solid are kept here for that.
-const FALL = { bx: 2.5, px: 2.5 + 0.36, pivot: new THREE.Group(), t: -1, shake: 0, dark: 0, kids: null, goods: null, bottles: null, solid: null, cart: null, cartSolid: null, spill: [] };
-{ const c0 = stage.children.length, g0 = goods.length, b0 = bottles.length;
-  shelving(FALL.bx, [1, -1], GZ0, GZ1, 0.36);                                  // between aisles 3 and 4
-  FALL.kids = stage.children.slice(c0); FALL.goods = goods.splice(g0); FALL.bottles = bottles.splice(b0); FALL.solid = solids[solids.length - 1]; }
-shelving(0.02, [1], 1.0, 14.6, 0.42, { '1:0': [PUMP_AT.z - 0.3, PUMP_AT.z + 0.3] });           // the west wall: seasonal, pool things
-// end caps at the front, a few tall stacks of the same thing
-for (const bx of [7.1, 4.8, 2.5]) { box(bx - 0.36, bx + 0.36, 0, 0.08, GZ1 + 0.01, GZ1 + 0.4, M.dark); solid(bx - 0.36, bx + 0.36, GZ1, GZ1 + 0.4, 0, CEIL); const col = new THREE.Color(pick(PALETTE));
-  for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) goods.push({ x: bx - 0.24 + i * 0.16, y: 0.08 + 0.08 + j * 0.16, z: GZ1 + 0.2, sx: 0.15, sy: 0.15, sz: 0.3, c: col.clone().offsetHSL(0, 0, (rand() - 0.5) * 0.05), lean: 0 }); }
+const FALL = { bx: 2.5, px: 2.5 + 0.36, pivot: new THREE.Group(), t: -1, shake: 0, dark: 0, kids: null, goods: null, solid: null, cart: null, cartSolid: null, spill: [], spillIM: null };
+{ const c0 = stage.children.length, g0 = goods.length;
+  shelving(FALL.bx, [1, -1], GZ0, GZ1, 0.36, null, { 1: ['bottles2L', 'bottles1L', 'cans', 'cans'], [-1]: ['outdoor', 'outdoor', 'sunAerosol', 'outdoor'] });   // between aisles 3 and 4
+  FALL.kids = stage.children.slice(c0); FALL.goods = goods.splice(g0); FALL.solid = solids[solids.length - 1]; }
+shelving(0.02, [1], 1.0, 14.6, 0.42, { '1:0': [PUMP_AT.z - 0.74, PUMP_AT.z + 0.74] }, { 1: ['poolJugs', 'pool', 'poolJugs', 'pool'] });   // the west wall: seasonal, pool things
+// end caps at the front: soda 12-packs stacked six high, two side by side
+for (const bx of [7.1, 4.8, 2.5]) { box(bx - 0.36, bx + 0.36, 0, 0.08, GZ1 + 0.01, GZ1 + 0.4, M.dark); solid(bx - 0.36, bx + 0.36, GZ1, GZ1 + 0.4, 0, CEIL);
+  const [, ph] = GOODS.sizeOf('soda12'); for (const dx of [-0.155, 0.155]) for (let j = 0; j < 6 - (rand() < 0.4 ? 1 : 0); j++) goods.push(GOODS.item('soda12', 0, bx + dx + (rand() - 0.5) * 0.01, 0.08 + j * (ph + 0.002), GZ1 + 0.2 + (rand() - 0.5) * 0.012, -Math.PI / 2 + (rand() - 0.5) * 0.03)); }
 // signs
 aisleSign(7.95, 4.5, '1', 'DAIRY  ·  EGGS', 'BREAD'); aisleSign(5.95, 4.5, '2', 'HOME  ·  HARDWARE', 'BATTERIES'); aisleSign(3.65, 4.5, '3', 'SNACKS  ·  DRINKS', 'CANDY'); aisleSign(1.4, 4.5, '4', 'SEASONAL  ·  POOL', 'OUTDOOR');
 // checkouts at the front, one lane light still on
@@ -568,7 +553,7 @@ mgeo(belt, new THREE.BoxGeometry(1.0, 0.05, 0.006), -8.1, 0.01, 11.5, Math.PI / 
   mbox(X0 - 0.03, X1 - 0.77, 0.98, 1.02, 6.72, 7.48, MX.marble); mbox(X0, X1 - 0.8, 0.12, 0.98, 7.2, 7.215, MX.black); solid(X0, X1 - 0.8, 6.75, 7.45, 0, 1.02);
   mbox(X0, X1 - 0.8, 0.5, 0.52, 7.21, 7.43, MX.steel);
   box(X0 + 0.05, X1 - 0.85, 0.14, 0.96, 7.45, 7.47, MC.glassDark);
-  for (const y of [0.15, 0.53]) for (let x = X0 + 0.15; x < X1 - 1.0; x += 0.17 + rand() * 0.05) if (rand() > 0.3) goods.push({ x, y: y + 0.09, z: 7.32, sx: 0.12, sy: 0.18, sz: 0.06, c: new THREE.Color(pick(PALETTE)), lean: (rand() - 0.5) * 0.2 });   // candy boxes behind the glass
+  for (const y of [0.15, 0.53]) for (let x = X0 + 0.15; x < X1 - 1.0; x += 0.17 + rand() * 0.05) if (rand() > 0.3) goods.push(GOODS.item('candy', Math.floor(rand() * 3), x, y, 7.32, -Math.PI / 2, { lean: (rand() - 0.5) * 0.2 }));   // candy boxes behind the glass
   // the drinks machine on the back counter: a steel body, six nozzles, the drip tray, the backlit panel long dead
   mbox(-15.8, -14.2, 0.94, 1.7, 5.15, 5.6, MX.steel); mbox(-15.75, -14.25, 1.32, 1.66, 5.6, 5.62, std({ color: 0x1a2430, emissive: 0x2a4060, emissiveIntensity: 0.15 }));
   for (let i = 0; i < 6; i++) mgeo(MX.plastic, new THREE.CylinderGeometry(0.02, 0.025, 0.08, 8), -15.6 + i * 0.24, 1.16, 5.66);
@@ -886,9 +871,7 @@ function instances(list, geo, mat) {
   list.forEach((b, i) => { o.position.set(b.x, b.y, b.z); o.rotation.set(b.lean, 0, 0); o.scale.set(b.sx, b.sy, b.sz); o.updateMatrix(); im.setMatrixAt(i, o.matrix); im.setColorAt(i, b.c); });
   im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; stage.add(im);
 }
-const goodsMat = std({ map: labelTex, roughness: 0.55 });
-instances(goods, boxGeo, goodsMat);
-instances(bottles, new THREE.CylinderGeometry(0.5, 0.5, 1, 10), std({ roughness: 0.3 }));
+GOODS.meshes(goods, stage);
 instances(cgoods, new RoundedBoxGeometry(1, 1, 1, 2, 0.12), caseGoods);
 
 /* ------------------------------------------------------------------ */
@@ -897,29 +880,25 @@ instances(cgoods, new RoundedBoxGeometry(1, 1, 1, 2, 0.12), caseGoods);
 // Take the power strip and, behind the shelving you took it from, the next run (between aisles 3 and 4; not the wall with the pump on it)
 // groans, tips, and comes down into aisle 3 with a crash that shakes the floor: stock flying off it, the cart there knocked away down the
 // aisle, the lights browning out. It stays down (SCF_SAVE shelfDown). It turns about its bottom edge on the aisle-3 side.
-const bottleGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 10), bottleMat = std({ roughness: 0.3 });
 {
   const P = FALL.pivot; P.position.set(FALL.px, 0, 0); stage.add(P);
   for (const m of FALL.kids) { stage.remove(m); m.position.x -= FALL.px; m.updateMatrix(); P.add(m); }
-  const keep = { g: [], b: [] };
-  for (const [k, list] of [['g', FALL.goods], ['b', FALL.bottles]]) for (const b of list) {
-    if (b.x > FALL.bx && rand() < 0.3) {   // off the aisle-3 face as it goes over: onto the floor past it, or onto the fallen run itself
+  const keep = [];
+  for (const b of FALL.goods) {
+    if (b.x > FALL.bx && b.row === 0 && rand() < 0.3) {   // off the aisle-3 face as it goes over: onto the floor past it, or onto the fallen run itself
       const onTop = rand() < 0.55, ex = onTop ? FALL.px + 0.1 + rand() * 1.0 : FALL.px + 1.32 + rand() * 0.18, ey = (onTop ? 0.73 : 0) + Math.min(b.sx, b.sy, b.sz) / 2;
-      FALL.spill.push({ k, b, s: null, e: new V3(ex, ey, clamp(b.z + (rand() - 0.5) * 0.8, GZ0 + 0.1, GZ1 - 0.1)), r: new THREE.Euler(Math.PI / 2 * (rand() < 0.6 ? 1 : 0), rand() * 6, rand() < 0.5 ? Math.PI / 2 : 0), at: 0.55 + rand() * 0.5, idx: 0 });
-    } else keep[k].push(b);
+      FALL.spill.push({ b, s: null, e: new V3(ex, ey, clamp(b.z + (rand() - 0.5) * 0.8, GZ0 + 0.1, GZ1 - 0.1)), r: new THREE.Euler(Math.PI / 2 * (rand() < 0.6 ? 1 : 0), rand() * 6, rand() < 0.5 ? Math.PI / 2 : 0), at: 0.55 + rand() * 0.5 });
+    } else keep.push(b);
   }
-  const instIn = (parent, list, geo, mat, dx) => { if (!list.length) return null; const im = new THREE.InstancedMesh(geo, mat, list.length), o = new THREE.Object3D();
-    list.forEach((b, i) => { o.position.set(b.x - dx, b.y, b.z); o.rotation.set(b.lean, 0, 0); o.scale.set(b.sx, b.sy, b.sz); o.updateMatrix(); im.setMatrixAt(i, o.matrix); im.setColorAt(i, b.c); });
-    im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; parent.add(im); return im; };
-  instIn(P, keep.g, boxGeo, goodsMat, FALL.px); instIn(P, keep.b, bottleGeo, bottleMat, FALL.px);
-  for (const k of ['g', 'b']) { const L = FALL.spill.filter((q) => q.k === k); L.forEach((q, i) => { q.idx = i; }); FALL[k + 'Spill'] = instIn(stage, L.map((q) => q.b), k === 'g' ? boxGeo : bottleGeo, k === 'g' ? goodsMat : bottleMat, 0); if (FALL[k + 'Spill']) FALL[k + 'Spill'].instanceMatrix.setUsage(THREE.DynamicDrawUsage); }
+  GOODS.meshes(keep, P, FALL.px);
+  FALL.spillIM = GOODS.meshes(FALL.spill.map((q) => q.b), stage, 0, true);   // each item learns its index (b.idx) in its kind's mesh
 }
 const _fo = new THREE.Object3D(), _fq = new THREE.Quaternion();
 function placeSpill(q, u) {   // u: 0 where it left the shelf, 1 where it ends up
-  const im = FALL[q.k + 'Spill']; if (!im) return; const b = q.b;
-  if (u <= 0) { const a = FALL.pivot.rotation.z, dx = b.x - FALL.px, c = Math.cos(a), s = Math.sin(a); _fo.position.set(FALL.px + dx * c - b.y * s, dx * s + b.y * c, b.z); _fo.rotation.set(b.lean, 0, a); }
+  const b = q.b, im = FALL.spillIM && FALL.spillIM[b.k]; if (!im) return;
+  if (u <= 0) { const a = FALL.pivot.rotation.z, dx = b.x - FALL.px, c = Math.cos(a), s = Math.sin(a); _fo.position.set(FALL.px + dx * c - b.y * s, dx * s + b.y * c, b.z); _fo.rotation.set(b.lean, b.yaw, a + b.tilt, 'ZXY'); }
   else { const e = q.e, s0 = q.s; _fo.position.set(s0.x + (e.x - s0.x) * u, s0.y + (e.y - s0.y) * u * u, s0.z + (e.z - s0.z) * u); _fq.setFromEuler(q.r); _fo.quaternion.slerpQuaternions(q.q0, _fq, Math.min(1, u * 1.4)); }
-  _fo.scale.set(b.sx, b.sy, b.sz); _fo.updateMatrix(); im.setMatrixAt(q.idx, _fo.matrix); im.instanceMatrix.needsUpdate = true;
+  _fo.scale.set(b.sx, b.sy, b.sz); _fo.updateMatrix(); im.setMatrixAt(b.idx, _fo.matrix); im.instanceMatrix.needsUpdate = true;
 }
 function fallenSolids() {   // the run lying in aisle 3 (only its last 1.3 m of width, 0.74 high), and the cart where it was knocked to
   const i = solids.indexOf(FALL.solid); if (i >= 0) solids.splice(i, 1); FALL.solid = solid(FALL.px, FALL.px + 1.27, GZ0, GZ1, 0, 0.74);
@@ -1346,6 +1325,7 @@ window.__store = { player, camera, keys, pickups, solids, grade, interact, hatch
   const cubeRT = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType }), cubeCam = new THREE.CubeCamera(0.05, 30, cubeRT);
   cubeCam.position.set(7.4, 0.4, 6.0); stage.add(cubeCam); cubeCam.update(renderer, stage); stage.remove(cubeCam);
   const pm = new THREE.PMREMGenerator(renderer); stage.environment = pm.fromCubemap(cubeRT.texture).texture; pm.dispose(); cubeRT.dispose();
+  GOODS.prewarm();   // the shelves' printed atlases, up to the GPU now
   booth.prewarm();   // the booth's pool view, its shaders, shadows and grey boxes, built now rather than when the glass first turns
   try { renderer.compile(stage, camera); } catch (e) {}
   ready = true; window.__storeReady = true;

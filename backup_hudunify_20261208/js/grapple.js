@@ -1,0 +1,155 @@
+// The grapple launcher (爪钩发射器): one of the things you carry (js/equip.js, id 'grapple'). How you come by it is not decided yet;
+// for now Admin settings > Unlock all items puts it in your hands (js/gmenu.js).
+// In your hand, with the mouse locked to the game: left click fires the hook straight ahead (where the middle of the view is). If it bites
+// into something within reach, the line goes taut and reels you in to that point, through the air, ignoring gravity; at the end a little
+// lift, so a ledge you hooked can be climbed onto. Right click or Space lets go early (you keep some of the speed). First person only: all
+// you see is the line, from your hand to the hook, and the hook is the old desktop arrow pointer, flying point first.
+// Each three.js scene takes part from its own walking code, every frame, the same place it asks about Noclip (js/save.js SCF_FLY):
+//   if (window.SCF_PULL && SCF_PULL(GRAPPLE_SCENE, pos, dt, vel, height)) { ...on no floor...; return; }
+// where GRAPPLE_SCENE = { THREE, scene, camera } (that scene's own). Calling it is also how this knows which scene you are in right now,
+// so pages with several scenes in them (the playroom, the inverted pool, the bounce house, the store) need nothing more.
+// Scenes that do not call it (the raymarched maze, the void, the level-select hall) have nothing to hook onto yet.
+'use strict';
+(function () {
+  const REACH = 40, SHOOT = 70, PULL_MAX = 24, PULL_ACC = 70, TIMEOUT = 4;   // metres, m/s (the hook's flight), m/s, m/s², s
+  const inHand = () => !!window.Equip && window.Equip.sel() === 'grapple';
+  let cur = null, curAt = -1;   // the scene that last asked (and when)
+  let G = null;                 // the shot: { phase 'fly' | 'pull', hit, n, goal, len, out, v, t, scene }
+  let rc = null, v2 = null, vA = null;
+
+  /* ---------- sound ---------- */
+  let ac = null;
+  function snd(kind) {
+    try {
+      if (!ac) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return; ac = new C(); }
+      if (ac.state === 'suspended') ac.resume();
+      const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(); o.connect(g); g.connect(ac.destination);
+      if (kind === 'fire') { o.type = 'sawtooth'; o.frequency.setValueAtTime(1400, t); o.frequency.exponentialRampToValueAtTime(260, t + 0.18); g.gain.setValueAtTime(0.05, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2); o.start(t); o.stop(t + 0.22); }
+      else if (kind === 'bite') { o.type = 'square'; o.frequency.setValueAtTime(180, t); o.frequency.exponentialRampToValueAtTime(90, t + 0.08); g.gain.setValueAtTime(0.07, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12); o.start(t); o.stop(t + 0.14); }
+      else if (kind === 'reel') { o.type = 'triangle'; o.frequency.setValueAtTime(140, t); o.frequency.linearRampToValueAtTime(420, t + 0.6); g.gain.setValueAtTime(0.03, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.65); o.start(t); o.stop(t + 0.7); }
+      else { o.type = 'square'; o.frequency.value = 95; g.gain.setValueAtTime(0.045, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2); o.start(t); o.stop(t + 0.22); }
+    } catch (e) { /* sound is optional */ }
+  }
+
+  /* ---------- the card in the corner, and the line ---------- */
+  let hud = null, line = null, hook = null, svg = null;
+  function build() {
+    if (hud || !document.body) return;
+    const st = document.createElement('style');
+    st.textContent = "#grapple{position:fixed;right:18px;bottom:18px;z-index:8;display:flex;align-items:center;gap:10px;padding:8px 12px 8px 8px;border-radius:12px;background:rgba(255,248,220,.88);color:#35424a;font:17px/1.2 'Gochi Hand','Comic Sans MS',cursive;pointer-events:none}"
+      + "#grapple[hidden]{display:none}#grapple kbd{font:inherit;padding:0 7px;border-radius:6px;background:#74e3a0;color:#17402b;box-shadow:0 2px 0 #3fae72}#grapple .rows{display:flex;flex-direction:column;gap:4px}"
+      + "#grapple.no{animation:gr_no .3s}@keyframes gr_no{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}"
+      + "#grline{position:fixed;inset:0;width:100vw;height:100vh;z-index:6;pointer-events:none}#grline[hidden]{display:none}";
+    document.head.appendChild(st);
+    hud = document.createElement('div'); hud.id = 'grapple'; hud.hidden = true;
+    hud.innerHTML = '<svg width="46" height="40" viewBox="0 0 42 40" aria-hidden="true">' + (window.Equip && window.Equip.ITEMS.grapple ? window.Equip.ITEMS.grapple.svg : '') + '</svg>'
+      + '<div class="rows"><span><kbd>L</kbd> click: fire the hook</span><span><kbd>R</kbd> click / <kbd>Space</kbd>: let go</span></div>';
+    document.body.appendChild(hud);
+    const NS = 'http://www.w3.org/2000/svg';
+    svg = document.createElementNS(NS, 'svg'); svg.id = 'grline'; svg.setAttribute('hidden', '');
+    line = document.createElementNS(NS, 'line'); line.setAttribute('stroke', '#2a2622'); line.setAttribute('stroke-width', '3'); line.setAttribute('stroke-linecap', 'round');
+    const hi = document.createElementNS(NS, 'line'); hi.setAttribute('stroke', '#c9bfa6'); hi.setAttribute('stroke-width', '1'); hi.setAttribute('stroke-dasharray', '3 5'); line._hi = hi;
+    // the tip: the old desktop arrow pointer, pixel for pixel (12 x 19, black outline, white inside), its point on the hook's spot
+    hook = document.createElementNS(NS, 'g'); hook.setAttribute('shape-rendering', 'crispEdges');
+    hook.innerHTML = '<path d="M0 0h1v1h-1zM0 1h2v1h-2zM0 2h1v1h-1zM2 2h1v1h-1zM0 3h1v1h-1zM3 3h1v1h-1zM0 4h1v1h-1zM4 4h1v1h-1zM0 5h1v1h-1zM5 5h1v1h-1zM0 6h1v1h-1zM6 6h1v1h-1zM0 7h1v1h-1zM7 7h1v1h-1zM0 8h1v1h-1zM8 8h1v1h-1zM0 9h1v1h-1zM9 9h1v1h-1zM0 10h1v1h-1zM10 10h1v1h-1zM0 11h1v1h-1zM7 11h5v1h-5zM0 12h1v1h-1zM4 12h1v1h-1zM7 12h1v1h-1zM0 13h1v1h-1zM3 13h2v1h-2zM7 13h1v1h-1zM0 14h1v1h-1zM2 14h1v1h-1zM5 14h1v1h-1zM8 14h1v1h-1zM0 15h2v1h-2zM5 15h1v1h-1zM8 15h1v1h-1zM0 16h1v1h-1zM6 16h1v1h-1zM9 16h1v1h-1zM6 17h1v1h-1zM9 17h1v1h-1zM7 18h2v1h-2z" fill="#000"/><path d="M1 2h1v1h-1zM1 3h2v1h-2zM1 4h3v1h-3zM1 5h4v1h-4zM1 6h5v1h-5zM1 7h6v1h-6zM1 8h7v1h-7zM1 9h8v1h-8zM1 10h9v1h-9zM1 11h6v1h-6zM1 12h3v1h-3zM5 12h2v1h-2zM1 13h2v1h-2zM5 13h2v1h-2zM1 14h1v1h-1zM6 14h2v1h-2zM6 15h2v1h-2zM7 16h2v1h-2zM7 17h2v1h-2z" fill="#fff"/>';
+    svg.appendChild(line); svg.appendChild(hi); svg.appendChild(hook); document.body.appendChild(svg);
+  }
+  function refresh() { build(); if (hud) hud.hidden = !inHand(); if (!inHand() && G) drop(false); }
+  function kick() { if (!hud) return; hud.classList.remove('no'); void hud.offsetWidth; hud.classList.add('no'); }
+
+  /* ---------- aiming: a ray from the middle of the view, into that scene's own meshes ---------- */
+  function seen(o, cam) { for (let p = o; p; p = p.parent) { if (!p.visible || p === cam) return false; } return true; }
+  function aim(S) {
+    const T = S.THREE; if (!rc || rc._T !== T) { rc = new T.Raycaster(); rc._T = T; v2 = new T.Vector2(0, 0); vA = new T.Vector3(); }
+    S.camera.updateMatrixWorld(); rc.setFromCamera(v2, S.camera); rc.near = 0.05; rc.far = REACH;
+    let hits = []; try { hits = rc.intersectObject(S.scene, true); } catch (e) { hits = []; }
+    for (const h of hits) {
+      const o = h.object; if (!o.isMesh || !h.face || !seen(o, S.camera)) continue;
+      const m = Array.isArray(o.material) ? o.material[h.face.materialIndex || 0] : o.material;
+      if (!m || m.visible === false || (m.transparent && m.opacity < 0.25) || m.colorWrite === false || m.depthWrite === false && m.transparent) continue;
+      const n = h.face.normal.clone().transformDirection(o.matrixWorld);
+      if (n.dot(rc.ray.direction) > 0) n.negate();   // (a face seen from its back)
+      return { p: h.point.clone(), n, d: h.distance };
+    }
+    return null;
+  }
+  // where your feet end up: on a floor, on it; under a ceiling, hanging below it; on a wall, with your eyes at the hook
+  function goalFor(hit, h) {
+    const p = hit.p, n = hit.n, g = { x: p.x + n.x * 0.35, y: p.y + n.y * 0.35, z: p.z + n.z * 0.35 };
+    if (n.y > 0.55) g.y = p.y + 0.02;
+    else if (n.y < -0.55) g.y = p.y - h - 0.12;
+    else g.y = p.y - h * 0.85;
+    return g;
+  }
+
+  function fire() {
+    const S = cur && performance.now() - curAt < 400 ? cur : null;
+    if (!S) { snd('no'); kick(); window.Equip && window.Equip.say('Nothing to hook onto here.', 2); return; }
+    const hit = aim(S); snd('fire');
+    if (!hit) { G = { phase: 'miss', scene: S, out: 0, len: REACH, t: 0, p: null }; return; }
+    G = { phase: 'fly', scene: S, hit, out: 0, len: hit.d, v: 0, t: 0, goal: null };
+  }
+  function drop(keep) {
+    if (G && G.phase === 'pull' && keep && G.vel && G.dir) { G.vel.x = G.dir.x * G.v * 0.6; G.vel.y = G.dir.y * G.v * 0.6 + 1; G.vel.z = G.dir.z * G.v * 0.6; }
+    G = null; if (svg) svg.setAttribute('hidden', '');
+  }
+
+  // the line, drawn over the picture: from the hand (low right) to where the hook is now
+  function draw() {
+    if (!G || !svg) return; const S = G.scene, T = S.THREE, cam = S.camera, W = innerWidth, H = innerHeight;
+    const hx = W * 0.72, hy = H * 1.02; let x, y;
+    let end;
+    if (G.phase === 'miss') {   // flies out and falls back
+      const k = Math.min(1, G.out / REACH); x = hx + (W / 2 - hx) * k; y = hy + (H / 2 - hy) * k + 30 * k * k; end = null;
+    } else {
+      end = G.hit.p.clone();
+      if (G.phase === 'fly') { const e = cam.getWorldPosition(new T.Vector3()); end = e.lerp(G.hit.p, Math.min(1, G.out / G.len)); }
+      const q = end.clone().project(cam); if (q.z > 1) { svg.setAttribute('hidden', ''); return; }
+      x = (q.x * 0.5 + 0.5) * W; y = (-q.y * 0.5 + 0.5) * H;
+    }
+    svg.removeAttribute('hidden');
+    for (const l of [line, line._hi]) { l.setAttribute('x1', hx); l.setAttribute('y1', hy); l.setAttribute('x2', x); l.setAttribute('y2', y); }
+    // turned so it flies point first, along the line (the pointer's own point direction, centre to tip, is (-4, -9))
+    const ang = Math.atan2(y - hy, x - hx) - Math.atan2(-9, -4);
+    hook.setAttribute('transform', 'translate(' + x + ' ' + y + ') rotate(' + (ang * 180 / Math.PI) + ') scale(2.2) translate(-0.5 -0.5)');
+  }
+
+  // called by the scene's walking code every frame (see the top). true: the line has you, do nothing else this frame.
+  window.SCF_PULL = function (S, pos, dt, vel, h) {
+    if (S) { cur = S; curAt = performance.now(); }
+    if (!G) return false;
+    if (G.scene !== S) { drop(false); return false; }
+    dt = Math.min(dt, 0.05); G.t += dt;
+    if (G.phase === 'miss') { G.out += SHOOT * dt; draw(); if (G.out >= REACH) { snd('no'); drop(false); } return false; }
+    if (G.phase === 'fly') {
+      G.out += SHOOT * dt; draw();
+      if (G.out < G.len) return false;
+      G.phase = 'pull'; G.t = 0; G.v = 2; G.goal = goalFor(G.hit, h || 1.7); snd('bite'); snd('reel');
+    }
+    // reeling in
+    G.vel = vel; const g = G.goal, dx = g.x - pos.x, dy = g.y - pos.y, dz = g.z - pos.z, d = Math.hypot(dx, dy, dz);
+    G.dir = d > 1e-4 ? { x: dx / d, y: dy / d, z: dz / d } : { x: 0, y: 1, z: 0 };
+    G.v = Math.min(PULL_MAX, G.v + PULL_ACC * dt); const step = G.v * dt;
+    if (d <= step || G.t > TIMEOUT) {
+      if (d <= step) { pos.x = g.x; pos.y = g.y; pos.z = g.z; }
+      if (vel) { const n = G.hit.n; vel.x = -n.x * 1.2; vel.z = -n.z * 1.2; vel.y = G.hit.n.y > 0.55 ? 0 : 3.2; }   // the little lift at the end: onto the ledge
+      drop(false); return true;
+    }
+    pos.x += G.dir.x * step; pos.y += G.dir.y * step; pos.z += G.dir.z * step;
+    if (vel) { vel.x = 0; vel.y = 0; vel.z = 0; }
+    draw(); return true;
+  };
+  window.SCF_GRAPPLE = { busy: () => !!(G && G.phase === 'pull'), drop: () => drop(true), refresh };
+
+  // in your hand: left click fires, right click lets go. Caught on the way down (capture), before any scene's own click.
+  addEventListener('mousedown', (e) => {
+    if (!inHand() || !document.pointerLockElement || (e.button !== 0 && e.button !== 2)) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (e.button === 0) { if (!G) fire(); } else if (G) drop(true);
+  }, true);
+  addEventListener('contextmenu', (e) => { if (inHand()) e.preventDefault(); }, true);
+  addEventListener('keydown', (e) => { if (e.code === 'Space' && G && G.phase === 'pull') drop(true); }, true);
+  addEventListener('wheel', () => setTimeout(refresh, 0), { passive: true });   // (what is in your hand may have changed)
+  setInterval(refresh, 500);
+  if (document.readyState === 'loading') addEventListener('DOMContentLoaded', refresh); else refresh();
+})();

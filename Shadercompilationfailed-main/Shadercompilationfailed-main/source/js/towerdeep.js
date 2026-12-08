@@ -1287,7 +1287,7 @@ export function initDeep(T) {
     }
     bulkTick(dt, t); bulkHud();
     // when they are all down: the gate
-    if (BULKS.every((b) => b.st === 'open') && GATE.target === 0) {   // (2026-12-08, user: the gate opens once the three bulkheads are down; the hall need not be cleared) GATE.target = 1; GATE.t = 0; SND.horn(new V3(0, 10, GATE_Z)); SND.groan(new V3(0, 8, GATE_Z)); }
+    if (BULKS.every((b) => b.st === 'open') && GATE.target === 0) { GATE.target = 1; GATE.t = 0; SND.horn(new V3(0, 10, GATE_Z)); SND.groan(new V3(0, 8, GATE_Z)); }   // (2026-12-08, user: the gate opens once the three bulkheads are down; the hall need not be cleared)
     if (GATE.target === 1 && GATE.open < 1) { GATE.t += dt; const k = clamp((GATE.t - 1.5) / 8, 0, 1); gateSet(ease(k)); if (k > 0 && k < 1) { shake(0.12); if (Math.random() < dt * 6) dust(new V3(rnd(-1, 1) * 5 * k, 0, GATE_Z), 4, 1); if (!GATE.snd && ac()) GATE.snd = loop('rumble'); if (GATE.snd) GATE.snd.set(0.5, 0.5, new V3(0, 6, GATE_Z)); } if (k >= 1 && GATE.snd) { GATE.snd.stop(); GATE.snd = null; SND.clunk(new V3(0, 3, GATE_Z)); } D.litAt[N_ARCH + 1] = D.litAt[N_ARCH + 1] < 0 && k > 0.2 ? t : D.litAt[N_ARCH + 1]; }
     // into the chamber
     if (P.pos.z < ARENA.z + 22 && GATE.open > 0.9) startArena();

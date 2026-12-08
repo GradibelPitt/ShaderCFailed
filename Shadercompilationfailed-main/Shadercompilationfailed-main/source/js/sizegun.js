@@ -26,9 +26,11 @@
   function build() {
     if (hud || !document.body) return;
     const st = document.createElement('style');
-    st.textContent = "#sizegun{position:fixed;right:18px;bottom:18px;z-index:8;display:flex;align-items:center;gap:10px;padding:8px 12px 8px 8px;border-radius:12px;background:rgba(255,248,220,.88);color:#35424a;font:17px/1.2 'Gochi Hand','Comic Sans MS',cursive;box-shadow:0 6px 20px rgba(0,0,0,.35);pointer-events:none;transition:transform .12s}"
-      + "#sizegun[hidden]{display:none}#sizegun kbd{font:inherit;padding:0 7px;border-radius:6px;background:#74e3a0;color:#17402b;box-shadow:0 2px 0 #3fae72}"
-      + "#sizegun .rows{display:flex;flex-direction:column;gap:4px}#sizegun .off{opacity:.38}"
+    // a quiet line over the carried-things bar (js/equip.js), lower right, in the final boss fight's look (js/hudtheme.js)
+    st.textContent = "#sizegun{position:fixed;right:28px;bottom:128px;z-index:8;display:flex;flex-direction:column;align-items:flex-end;gap:6px;pointer-events:none;user-select:none;font:400 12px/1 'Segoe UI',system-ui,sans-serif;letter-spacing:.1em;color:#e8dcd8;text-shadow:0 0 6px rgba(0,0,0,.9);transition:transform .12s}"
+      + "#sizegun[hidden]{display:none}#sizegun svg{display:none}#sizegun .rows{display:flex;flex-direction:column;align-items:flex-end;gap:6px}"
+      + "#sizegun kbd{display:inline-block;min-width:12px;margin:0 6px 0 0;padding:3px 5px;text-align:center;border:1px solid rgba(255,230,220,.45);background:rgba(10,8,10,.45);color:#fff;font:600 10px/1 'Segoe UI',system-ui,sans-serif;letter-spacing:0}"
+      + "#sizegun .off{opacity:.38}#sizegun.zap{animation:sg_zp .45s ease-out}@keyframes sg_zp{0%{color:#7fffd4}100%{color:#e8dcd8}}"
       + "#sizegun.zap svg .ring{animation:sg_zap .45s ease-out}@keyframes sg_zap{0%{opacity:1;transform:scale(.4)}100%{opacity:0;transform:scale(2.4)}}"
       + "#sizegun.no{animation:sg_no .3s}@keyframes sg_no{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}"
       + "#sizeflash{position:fixed;inset:0;pointer-events:none;z-index:7;opacity:0;transition:opacity .35s;background:radial-gradient(circle at 50% 55%,rgba(120,255,220,.0) 30%,rgba(120,255,220,.45) 100%)}";
@@ -41,7 +43,7 @@
       + '<path d="M40 11 L50 7 L50 27 L40 23 Z" fill="#d993c2" stroke="#7d3f68" stroke-width="1.5"/>'
       + '<circle class="ring" cx="52" cy="17" r="5" fill="none" stroke="#7fffd4" stroke-width="2" style="transform-origin:52px 17px;opacity:0"/>'
       + '<circle cx="51" cy="17" r="2.6" fill="#7fffd4"/></svg>'
-      + '<div class="rows"><span class="s"><kbd>L</kbd> click: smaller</span><span class="b"><kbd>R</kbd> click: bigger</span></div>';
+      + '<div class="rows"><span class="s"><kbd>LMB</kbd>Smaller</span><span class="b"><kbd>RMB</kbd>Bigger</span></div>';
     document.body.appendChild(hud);
     const fl = document.createElement('div'); fl.id = 'sizeflash'; document.body.appendChild(fl);
   }

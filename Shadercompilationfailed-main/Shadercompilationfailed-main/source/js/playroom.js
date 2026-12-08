@@ -924,14 +924,14 @@ function openGrate() {
 const gunNear = () => !gun.got && gun.group && Math.hypot(camera.position.x - gun.x, camera.position.y - gun.y, camera.position.z - gun.z) < 0.42;
 let toastEl = null, toastTimer = 0;
 function toast(html, ms) {
-  if (!toastEl) { toastEl = document.createElement('div'); toastEl.style.cssText = "position:fixed;left:50%;top:22%;transform:translateX(-50%) rotate(-1.5deg);padding:14px 22px;border-radius:10px;background:#fff8dc;color:#35424a;font:26px/1.3 'Gochi Hand','Comic Sans MS',cursive;box-shadow:0 12px 40px rgba(0,0,0,.5),inset 0 0 0 5px #7fd0e8;text-align:center;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .6s;z-index:9"; document.body.appendChild(toastEl); }
+  if (!toastEl) { toastEl = document.createElement('div'); toastEl.style.cssText = "position:fixed;left:0;right:0;top:22%;text-align:center;color:#e8dcd8;font:400 30px/1.3 'Times New Roman',Georgia,serif;letter-spacing:.24em;text-indent:.24em;text-shadow:0 0 18px rgba(0,0,0,.9),0 2px 3px #000;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .6s;z-index:9"; document.body.appendChild(toastEl); }
   toastEl.innerHTML = html; requestAnimationFrame(() => { toastEl.style.opacity = '1'; });
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastEl.style.opacity = '0'; }, ms);
 }
 function takeGun() {
   gun.got = true; SAVE.set('gun', true); scene.remove(gun.group); gun.group = null; epEl.style.display = 'none'; if (window.SizeGun) window.SizeGun.refresh();
   if (AC) try { const t = AC.currentTime; for (const [f, d] of [[880, 0], [1320, 0.12], [1760, 0.24]]) { const o = AC.createOscillator(), g = AC.createGain(); o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(0.07, t + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0005, t + d + 0.9); o.connect(g); g.connect(acOut); o.start(t + d); o.stop(t + d + 1); } } catch (e) { /* sound is optional */ }
-  toast('You found the size gun!<br><span style="font-size:20px;color:#5b6b70">Press <b>Z</b> to get smaller, <b>X</b> to get bigger.</span>', 5200);
+  toast('SIZE GUN<br><span style="display:block;margin-top:12px;font:400 14px/1.4 \'Segoe UI\',system-ui,sans-serif;letter-spacing:.14em;text-indent:0;opacity:.8">Left click to get smaller, right click to get bigger</span>', 5200);
 }
 
 // the river hall, up the shaft (js/riverhall.js): built before the collision tree, since its walls go into it too
@@ -1261,8 +1261,8 @@ const POOL_PAGES = [
 const inPool = () => !awayStore && RH.k < 0.5 && !(MIR && MIR.on);
 if (window.SCF_G) window.SCF_G.setPages(() => (inPool() ? POOL_PAGES : []));
 { const st = document.createElement('style'); st.textContent = "#gmenu .gbFun{font-size:26px;color:#c2478f;margin-top:12px}#gmenu .gbDots{display:flex;gap:8px;justify-content:center;margin-top:10px}#gmenu .gbDots i{width:20px;height:20px;border-radius:50%;display:block}"
-  + "#ghint{position:fixed;left:50%;bottom:calc(16vh + env(safe-area-inset-bottom));transform:translateX(-50%) rotate(-1.5deg);padding:10px 20px 11px;border-radius:10px;background:#fff8dc;color:#35424a;font:24px/1.2 'Gochi Hand','Comic Sans MS',cursive;box-shadow:0 10px 30px rgba(0,0,0,.45),inset 0 0 0 4px #ffd84a;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .8s;z-index:8}"
-  + "#ghint.on{opacity:1}#ghint kbd{display:inline-block;padding:0 9px;margin:0 3px;border-radius:7px;background:#74e3a0;color:#17402b;box-shadow:0 3px 0 #3fae72;animation:epb .9s ease-in-out infinite}";
+  + "#ghint{position:fixed;left:50%;bottom:calc(22vh + env(safe-area-inset-bottom));transform:translateX(-50%);padding:10px 56px;background:linear-gradient(90deg,transparent,rgba(0,0,0,.38) 25%,rgba(0,0,0,.38) 75%,transparent);color:#e8dcd8;font:400 15px/1.4 'Segoe UI',system-ui,sans-serif;letter-spacing:.12em;text-shadow:0 0 6px rgba(0,0,0,.9);white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .8s;z-index:8}"
+  + "#ghint.on{opacity:1}#ghint kbd{display:inline-block;min-width:12px;padding:3px 6px;margin:0 6px;text-align:center;border:1px solid rgba(255,230,220,.6);background:rgba(10,8,10,.55);color:#fff;font:600 12px/1 'Segoe UI',system-ui,sans-serif;letter-spacing:0}";
   document.head.appendChild(st); }
 const gHintEl = document.createElement('div'); gHintEl.id = 'ghint'; gHintEl.innerHTML = 'Press <kbd class="gk">G</kbd> for help'; document.body.appendChild(gHintEl);
 let gRead = !!SAVE.get('gRead') || (Array.isArray(SAVE.get('found')) && SAVE.get('found').includes('pool.book'));

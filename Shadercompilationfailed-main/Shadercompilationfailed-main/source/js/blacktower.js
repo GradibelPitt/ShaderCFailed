@@ -981,8 +981,8 @@ function drawTube() {
 // "E": shown while the lid is to be pushed
 const EKEY = document.createElement('div');
 EKEY.innerHTML = '<b>E</b>';
-EKEY.style.cssText = "position:fixed;left:50%;bottom:17%;transform:translateX(-50%);display:none;pointer-events:none;z-index:6;font:700 24px/1 system-ui,sans-serif";
-EKEY.firstChild.style.cssText = 'display:block;min-width:34px;padding:8px 10px;text-align:center;border-radius:9px;background:rgba(255,236,230,.9);color:#3a0f0c;box-shadow:0 0 22px rgba(255,60,40,.45);transition:transform .08s';
+EKEY.style.cssText = "position:fixed;left:50%;bottom:17%;transform:translateX(-50%);display:none;pointer-events:none;z-index:6;font:600 15px/1 'Segoe UI',system-ui,sans-serif";
+EKEY.firstChild.style.cssText = 'display:block;min-width:16px;padding:6px 8px;text-align:center;border:1px solid rgba(255,230,220,.6);background:rgba(10,8,10,.55);color:#fff;text-shadow:0 0 4px #000;box-shadow:0 0 12px rgba(255,235,230,.18);transition:transform .08s';   // the framed key of the final boss fight
 document.body.appendChild(EKEY);
 const ease = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 const lerp = (a, b, k) => a + (b - a) * k;
