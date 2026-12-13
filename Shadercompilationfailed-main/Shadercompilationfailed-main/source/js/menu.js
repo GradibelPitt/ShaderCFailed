@@ -80,11 +80,13 @@ const MENU={
   <p class="hint">↑ ↓ to choose · Enter to confirm · Esc to go back</p>
 </div>`);
     const $m=(id)=>document.getElementById(id),S=window.SCF_SAVE;
-    const WHERE=(d)=>({playroom:'The Playroom',level1:'Checkerboard rooms · '+((d.li||0)+1),level2:'The grey stairs',hub:'The white screen'})[d.scene]||'The Playroom';
+    const WHERE=(d)=>({playroom:'The Playroom',level1:'Checkerboard rooms · '+((d.li||0)+1),level2:'The grey stairs',hub:'The white screen',moon:'Moon Station',bounce:'Bounce house',store:'The store',satellite:'Relay 0417',tower:'The Black Tower',towertop:'Tower top',hospital:'The hospital',spire:'The Spire',backstage:'Backstage',sewer:'The sewer',tvmaze:'The TV maze'})[d.scene]||'The Playroom';
     const when=(t)=>{const d=new Date(t),p=(n)=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());};
     let leaving=false,pick=null,asking=false;
     const blip=(f,d)=>{try{if(!Snd.ctx)Snd.init();const ac=Snd.ctx;if(!ac)return;if(ac.state==='suspended')ac.resume();const t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain();o.type='square';o.frequency.value=f;g.gain.setValueAtTime(0.03,t);g.gain.exponentialRampToValueAtTime(0.0001,t+d);o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+d+0.02);}catch(e){}};
-    const go=(slot)=>{if(leaving)return;leaving=true;S.select(slot.id);blip(220,0.25);$m('menu').classList.add('out');
+    const go=(slot)=>{if(leaving)return;leaving=true;S.select(slot.id);
+      try{sessionStorage.setItem('scfResume',JSON.stringify({k:'*',to:S.pageFor(slot).split('#')[0],t:Date.now()}));}catch(e){}   // back where this save was left in that place (js/resume.js)
+      blip(220,0.25);$m('menu').classList.add('out');
       document.body.style.transition='opacity .7s';document.body.style.opacity='0';setTimeout(()=>{(window.scfGo?scfGo(S.pageFor(slot)):(location.href=S.pageFor(slot)));},720);};
     const refreshMain=()=>{const last=S.latest();$m('mCont').disabled=!last;   // Load Game stays open with no saves: it is where one is imported
       $m('minfo').textContent=last?'Last played: Save '+last.id+' — '+WHERE(last.data)+', '+when(last.updated):'No saves yet.';};

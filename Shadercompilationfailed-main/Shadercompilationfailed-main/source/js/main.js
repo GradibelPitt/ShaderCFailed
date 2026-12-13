@@ -12,6 +12,7 @@ function boot(data){
   else if(saved?data.hb:st==='hub')enterHub();else if((data&&data.vd)||(!saved&&st==='2'))enterVoid();
   try{canvas.focus({preventScroll:true});}catch(e){}
   requestAnimationFrame(frame);
+  if(!saved&&!location.hash&&st!=='menu'&&typeof resumeBoot==='function')resumeBoot(); // Continue / Load Game / a reload: back where you were (js/hub.js, js/resume.js)
   if(location.hash==='#store-exit'&&typeof storeExitWarp==='function'){try{history.replaceState(null,'',location.pathname);}catch(e){}storeExitWarp();} // out of the store, from the playroom's page
   if(location.hash==='#backstage'&&G.mode==='hub'){try{history.replaceState(null,'',location.pathname);}catch(e){}HB.x=1.35;HB.z=-1.3;P.yaw=-Math.PI/2;P.pitch=0;} // out of the backstage's little door (js/backstage.js): on the grass behind the white screen, beside the old computer, facing it
   const hot=window.claude&&window.claude.hot;

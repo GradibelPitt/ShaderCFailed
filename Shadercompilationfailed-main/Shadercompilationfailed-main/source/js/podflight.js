@@ -5,7 +5,8 @@
 // above the pad a ring of light. Bring the pod into that ring and hold it still there: the pod clamps on, and the satellite takes over.
 //
 // Controls: mouse turns the pod (arrow keys too), Q / E roll, W / S thrust forward and back, A / D sideways, Space up, C down,
-// Shift boost (forward, and only far from the relay), X brake (the flight computer kills your speed against the relay), H controls.
+// Shift boost (forward, and only far from the relay), X brake (the flight computer kills your speed against the relay), H controls,
+// T autopilot: flies round the relay's ring, over the pad and down into the ring by itself; any thrust key (or T) takes back control.
 // When no thrust key is held the pod slowly settles to a stop against the relay on its own, so it is never lost tumbling.
 //
 // moonstation.js: `const POD = initPod({...})`; in its loop `POD.tick(dt)` while POD.active (instead of walking/driving), then
@@ -19,11 +20,11 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
 // the pad, in the relay's own units (its group is scaled; SS turns them into metres)
-const PAD_X = 40, PAD_Z = 0, TOP_Y = 2200, PAD_Y = 2620, PAD_R = 30, STOP_H = 9, RING_R = 10;
+const PAD_X = 40, PAD_Z = 0, TOP_Y = 2200, PAD_Y = 2620, PAD_R = 30, STOP_H = 20, RING_R = 26;
 // the relay's body for knocking into, in its own units: the tower (a column), the broken ring (a fat torus), the pad
 const COL_R = 310, COL_Y0 = -2600, RING_RR = 2000, RING_Y = 300, RING_A = 390, RING_B = 300;
 // docking: how close to the middle of the ring (m), how slow against it (m/s), how long held (s)
-const DOCK_D = 24, DOCK_V = 6, DOCK_HOLD = 1.0;
+const DOCK_D = 70, DOCK_V = 15, DOCK_HOLD = 0.5;   // (made wide on purpose, 2026-12-08: the user found the first, tight one too fiddly)
 const ACC = 34, BRAKE = 140, BOOST_ACC = 420, CRUISE = 160, BOOST_MAX = 2600, ROT = 1.25, ROLL = 1.4;
 
 export function initPod(ctx) {
@@ -53,8 +54,8 @@ export function initPod(ctx) {
   // the ring of light to stop in, and its cross-hair
   const holo = new THREE.Group(); holo.position.set(PAD_X, PAD_Y + STOP_H, PAD_Z); padG.add(holo);
   const holoM = glowM(1.6, 0.55);
-  { const t = new THREE.Mesh(new THREE.TorusGeometry(RING_R, 0.35, 8, 64), holoM); t.rotation.x = Math.PI / 2; t.frustumCulled = false; holo.add(t);
-    for (let k = 0; k < 4; k++) { const tk = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.3, 0.3), holoM); const a = k * Math.PI / 2; tk.position.set(Math.cos(a) * (RING_R - 1.6), 0, Math.sin(a) * (RING_R - 1.6)); tk.rotation.y = -a; tk.frustumCulled = false; holo.add(tk); } }
+  { const t = new THREE.Mesh(new THREE.TorusGeometry(RING_R, 0.7, 8, 96), holoM); t.rotation.x = Math.PI / 2; t.frustumCulled = false; holo.add(t);
+    for (let k = 0; k < 4; k++) { const tk = new THREE.Mesh(new THREE.BoxGeometry(5, 0.6, 0.6), holoM); const a = k * Math.PI / 2; tk.position.set(Math.cos(a) * (RING_R - 3.5), 0, Math.sin(a) * (RING_R - 3.5)); tk.rotation.y = -a; tk.frustumCulled = false; holo.add(tk); } }
   // the beam: up from the pad for kilometres, fading
   { const h = 2600, g = new THREE.CylinderGeometry(3.5, 6, h, 16, 8, true); g.translate(0, h / 2, 0);
     const pos = g.attributes.position, col = new Float32Array(pos.count * 3);
@@ -123,8 +124,9 @@ export function initPod(ctx) {
   const $ = (id) => hud.querySelector('#' + id);
   const mk = $('podMk'), mkT = $('podMkT'), arr = $('podArr'), pro = $('podPro'), cap = $('podCap'), barEl = $('podBar'), barF = $('podBarF'), help = $('podHelp'), fade = $('podFade');
   const K = (k) => '<kbd style="display:inline-block;min-width:12px;padding:3px 6px;margin:0 .25em;border:1px solid rgba(255,230,220,.55);background:rgba(10,8,10,.5);color:#fff;font:600 12px/1 \'Segoe UI\',system-ui,sans-serif">' + k + '</kbd>';
-  const HELP_FULL = 'MOUSE ' + K('&larr;&uarr;&darr;&rarr;') + ' TURN &nbsp;·&nbsp; ' + K('Q') + K('E') + ' ROLL &nbsp;·&nbsp; ' + K('W') + K('S') + ' THRUST &nbsp;·&nbsp; ' + K('A') + K('D') + ' SIDEWAYS &nbsp;·&nbsp; ' + K('Space') + K('C') + ' UP / DOWN'
-    + '<br>' + K('Shift') + ' BOOST &nbsp;·&nbsp; ' + K('X') + ' BRAKE &nbsp;·&nbsp; FLY INTO THE GREEN RING AND HOLD STILL TO DOCK &nbsp;·&nbsp; ' + K('H') + ' HIDE';
+  // (user 2026-12-10: no key-by-key instructions on screen; the green ring, the marker and the hold bar show what to do)
+  const HELP_FULL = K('T') + ' AUTO';
+  const HELP_AUTO = '<span style="color:#5dff9e">AUTO</span>';
   let helpOn = true, helpT = 0;
   function setCap(t) { if (cap.textContent !== t) cap.textContent = t; }
   function fmtD(d) { return d >= 1000 ? (d / 1000).toFixed(d >= 10000 ? 1 : 2) + ' km' : Math.round(d) + ' m'; }
@@ -160,19 +162,20 @@ export function initPod(ctx) {
   const locked = () => document.pointerLockElement === canvas;
   let mdx = 0, mdy = 0;
   addEventListener('mousemove', (e) => { if (!POD.active || !locked()) return; mdx += e.movementX || 0; mdy += e.movementY || 0; });
-  addEventListener('keydown', (e) => { if (!POD.active || e.repeat) return; if (e.code === 'KeyH') { helpOn = !helpOn; helpT = 99; } });
+  addEventListener('keydown', (e) => { if (!POD.active || e.repeat) return; if (e.code === 'KeyH') { helpOn = !helpOn; helpT = 99; }
+    else if (e.code === 'KeyT' && (POD.phase === 'launch' || POD.phase === 'fly')) { S.auto = !S.auto; S.apStage = -1; blip(S.auto ? 990 : 520, 0.15, 0.07); } });
 
   POD.start = function (o = {}) {
     const p = o.pos ? (o.pos.isVector3 ? o.pos.clone() : new V3(...o.pos)) : new V3(-5800, -80, -9750);
     S.pos.copy(p); dockWorld(); dockPrev.copy(dockW);
     S.launchDir.copy(o.dir ? (o.dir.isVector3 ? o.dir : new V3(...o.dir)) : _v.copy(dockW).sub(p)).normalize();
     _m.lookAt(S.pos, _w.copy(S.pos).add(S.launchDir), AY); S.q.setFromRotationMatrix(_m);
-    S.vel.set(0, 0, 0); S.t = 0; S.dockT = 0; S.shake = 0; S.endT = 0; S.dk = null; mdx = mdy = 0;
+    S.vel.set(0, 0, 0); S.t = 0; S.dockT = 0; S.shake = 0; S.endT = 0; S.dk = null; S.auto = false; S.apStage = -1; mdx = mdy = 0;
     // the pod model on the gantry leaves with you (you are inside it now), and the walking HUD goes: item bar, grapple hint, helmet visor
     POD.group = o.group || null; if (POD.group) POD.group.visible = false; hideWalkHud(true);
     POD.active = true; POD.phase = 'launch'; cock.visible = true; hud.style.display = 'block'; fade.style.opacity = '0'; helpOn = true; helpT = 0;
     if (window.SCF_PROG) window.SCF_PROG.mark('moon.pod');
-    if (window.SCF_G && window.SCF_G.setPages) window.SCF_G.setPages(() => [{ t: 'Ejection Pod', html: '<p>Fly the pod to RELAY 0417: the green beacon.</p><p>Mouse turns, <kbd>W</kbd> <kbd>S</kbd> thrust, <kbd>A</kbd> <kbd>D</kbd> sideways, <kbd>Space</kbd> <kbd>C</kbd> up and down, <kbd>Q</kbd> <kbd>E</kbd> roll, <kbd>Shift</kbd> boost, <kbd>X</kbd> brake.</p><p>Bring the pod into the green ring above the pad and hold it still to dock.</p>' }]);
+    if (window.SCF_G && window.SCF_G.setPages) window.SCF_G.setPages(() => [{ img: 'img/help-pod-relay.jpg', cap: 'relay 0417', t: 'Relay 0417', b: '' }, { img: 'img/help-pod-ring.jpg', cap: 'the green ring', t: 'The green ring', b: '' }]);
     audio(); thud(0.6);
     return POD;
   };
@@ -223,7 +226,7 @@ export function initPod(ctx) {
     dockWorld(); dockVel.copy(dockW).sub(dockPrev).divideScalar(Math.max(dt, 1e-4)); dockPrev.copy(dockW);
     if (dockVel.length() > 400) dockVel.set(0, 0, 0);   // (the first frame, or a jump)
     const sens = 0.0022 * (window.SCF_SETTINGS ? window.SCF_SETTINGS.get('sens') : 1);
-    const free = POD.phase === 'fly';
+    const free = POD.phase === 'fly' && !S.auto;
     // turning: the mouse directly, about the pod's own axes; the arrow keys and Q / E at a steady rate
     if (free) {
       let yaw = -mdx * sens, pit = -mdy * sens, rol = 0;
@@ -242,6 +245,9 @@ export function initPod(ctx) {
     } else if (POD.phase === 'fly') {
       const fw = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), sd = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0), up = (keys.Space ? 1 : 0) - (keys.KeyC ? 1 : 0);
       const boost = (keys.ShiftLeft || keys.ShiftRight) && fw > 0, brake = !!keys.KeyX;
+      if (S.auto && (fw || sd || up || brake)) { S.auto = false; blip(520, 0.15, 0.07); }   // a thrust key takes the controls back
+      if (S.auto) autopilot(dt);
+      else {
       const rv = relVel(_w), rs = rv.length();
       const boostCap = clamp(dist * 0.12, 60, BOOST_MAX), canBoost = boostCap > CRUISE * 1.05;
       _v.set(sd * ACC, up * ACC, -fw * (boost && canBoost ? BOOST_ACC : ACC)).applyQuaternion(S.q);
@@ -256,6 +262,7 @@ export function initPod(ctx) {
       S.thr += ((boost && canBoost ? 1 : anyIn ? 0.45 : 0) + (brake ? 0.35 : 0) - S.thr) * Math.min(1, dt * 6);
       if (thrG) { thrG.gain.setTargetAtTime(0.16 * S.thr, AC.currentTime, 0.06); thrF.frequency.setTargetAtTime(600 + 900 * S.thr, AC.currentTime, 0.1); }
       if (boost && canBoost) S.shake = Math.max(S.shake, 0.12);
+      }
       // the dock
       const inZone = dist < DOCK_D, slow = relVel(_w).length() < DOCK_V;
       if (inZone && slow) S.dockT += dt; else S.dockT = Math.max(0, S.dockT - dt * 2);
@@ -281,6 +288,33 @@ export function initPod(ctx) {
       if (dist > 160000) S.vel.addScaledVector(_v.copy(dockW).sub(S.pos).normalize(), 60 * dt);
     }
   };
+  // The autopilot. It works in the relay's own frame (it turns, so the way round turns with it): first out and up beside the relay,
+  // clear of its broken ring, to above the height of the pad; then across to over the pad; then straight down into the green ring,
+  // slowing to a crawl. It turns the pod to face where it is going, so you see the whole approach through the window.
+  const apL = new V3(), apW = new V3(), apD = new V3(), apUp = new V3();
+  function autopilot(dt) {
+    sat.updateMatrixWorld(true); _inv.copy(sat.matrixWorld).invert();
+    const p = apL.copy(S.pos).applyMatrix4(_inv), rad = Math.hypot(p.x, p.z), hPad = Math.hypot(p.x - PAD_X, p.z - PAD_Z);
+    if (S.apStage < 0) S.apStage = p.y > PAD_Y + 150 ? (hPad < 60 ? 2 : 1) : 0;
+    if (S.apStage === 0 && p.y > PAD_Y + 150) S.apStage = 1;
+    if (S.apStage === 1 && hPad < 60) S.apStage = 2;
+    const ox = rad > 1 ? p.x / rad : 1, oz = rad > 1 ? p.z / rad : 0;
+    if (S.apStage === 0) apW.set(ox * 3400, PAD_Y + 450, oz * 3400);
+    else if (S.apStage === 1) apW.set(PAD_X, PAD_Y + 350, PAD_Z);
+    else apW.copy(dockLocal);
+    apW.applyMatrix4(sat.matrixWorld);
+    apD.copy(apW).sub(S.pos); const L = apD.length(); if (L > 1e-3) apD.divideScalar(L);
+    const vDes = S.apStage === 0 ? Math.min(BOOST_MAX, Math.max(150, Math.sqrt(2 * 90 * L)))
+      : S.apStage === 1 ? Math.min(900, Math.sqrt(2 * 35 * L)) : Math.min(60, Math.sqrt(2 * 8 * L), L * 0.8);
+    const rv = relVel(_w); _r.copy(apD).multiplyScalar(vDes).sub(rv);   // the change of speed wanted
+    const need = _r.length(), aMax = S.apStage === 0 ? 260 : 90;
+    if (need > 1e-4) S.vel.addScaledVector(_r, Math.min(1, aMax * dt / need));
+    // face the way it goes (keeping the pod's own up, so it never flips over)
+    if (L > 5) { apUp.set(0, 1, 0).applyQuaternion(S.q); if (Math.abs(apUp.dot(apD)) > 0.98) apUp.set(0, 0, 1).applyQuaternion(S.q);
+      _m.lookAt(_v.set(0, 0, 0), apD, apUp); _q.setFromRotationMatrix(_m); S.q.slerp(_q, Math.min(1, dt * 1.6)).normalize(); }
+    S.thr += (clamp(need / 60, 0.15, 1) - S.thr) * Math.min(1, dt * 6);
+    if (thrG) { thrG.gain.setTargetAtTime(0.13 * S.thr, AC.currentTime, 0.06); thrF.frequency.setTargetAtTime(600 + 900 * S.thr, AC.currentTime, 0.1); }
+  }
   function startDock() {
     POD.phase = 'dock'; blip(1320, 0.3, 0.08); setCap('DOCKING');
     const q0 = S.q.clone();
@@ -346,11 +380,11 @@ export function initPod(ctx) {
     } else pro.style.display = 'none';
     // the words
     if (POD.phase === 'launch') setCap('LAUNCH');
-    else if (POD.phase === 'fly') setCap(inZone ? (rs < DOCK_V ? 'HOLD STILL' : 'TOO FAST · SLOW DOWN') : dist < 1500 ? 'DOCKING PAD AHEAD · STOP IN THE RING' : 'MANUAL CONTROL · RELAY 0417');
+    else if (POD.phase === 'fly') setCap(inZone ? (rs < DOCK_V ? 'HOLD STILL' : 'TOO FAST') : S.auto ? 'AUTOPILOT' : 'RELAY 0417');
     barEl.style.display = POD.phase === 'fly' && inZone ? 'block' : 'none'; barF.style.width = (100 * clamp(S.dockT / DOCK_HOLD, 0, 1)) + '%';
     helpT += 1 / 60;
     if (helpT > 14 && helpOn && helpT < 99) helpOn = false;
-    if (POD.phase === 'fly' || POD.phase === 'launch') { help.innerHTML = helpOn ? HELP_FULL : K('H') + ' CONTROLS'; help.style.opacity = helpOn ? '1' : '0.55'; }
+    if (POD.phase === 'fly' || POD.phase === 'launch') { help.innerHTML = S.auto ? HELP_AUTO : HELP_FULL; help.style.opacity = S.auto ? '1' : '0.6'; }
     // the screens on the dash, ten times a second
     scrT -= 1 / 60; if (scrT <= 0) { scrT = 0.1; drawScreens(dist, rs, inZone); }
   };
@@ -366,7 +400,7 @@ export function initPod(ctx) {
       c.font = '600 16px Consolas,monospace'; c.fillText('NAV', 10, 22); tx.needsUpdate = true; }
     // middle: distance and speed
     { const { c2: c, tx } = screens[1]; c.fillStyle = '#04110a'; c.fillRect(0, 0, 256, 160); c.fillStyle = G;
-      c.font = '600 15px Consolas,monospace'; c.fillText('RELAY 0417', 12, 24); c.fillText('DIST', 12, 64); c.fillText('REL V', 12, 120);
+      c.font = '600 15px Consolas,monospace'; c.fillText('RELAY 0417', 12, 24); if (S.auto) { c.fillRect(186, 8, 60, 22); c.fillStyle = '#04110a'; c.fillText('AUTO', 196, 24); c.fillStyle = G; } c.fillText('DIST', 12, 64); c.fillText('REL V', 12, 120);
       c.font = '700 34px Consolas,monospace'; c.fillText(fmtD(dist), 80, 72); c.fillText(rs.toFixed(rs < 100 ? 1 : 0), 80, 128);
       c.font = '600 14px Consolas,monospace'; c.fillText('m/s', 210, 128); tx.needsUpdate = true; }
     // right: the dock's two conditions

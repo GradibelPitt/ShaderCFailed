@@ -51,6 +51,7 @@
 </script>
 <script src="js/mouse.js"></script>
 <script src="js/save.js"></script>
+<script src="js/resume.js"></script>
 <script src="js/achieve.js"></script>
 <script src="js/progress.js"></script>
 <script>
@@ -60,6 +61,9 @@
 </script>
 <script src="js/gmenu.js"></script>
 <script src="js/objective.js"></script>
-<script type="module" src="js/spire.js"></script>
+<script type="module">
+  // spire.html?oldroom keeps the first control room (js/spire_v1.js); the default is the vault (js/spire.js + js/spirevault.js)
+  import(/[?&]oldroom\b/.test(location.search) ? './js/spire_v1.js' : './js/spire.js').catch(function (e) { window.__showErr(e && e.message || e); });
+</script>
 </body>
 </html>

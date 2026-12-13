@@ -924,14 +924,16 @@ function openGrate() {
 const gunNear = () => !gun.got && gun.group && Math.hypot(camera.position.x - gun.x, camera.position.y - gun.y, camera.position.z - gun.z) < 0.42;
 let toastEl = null, toastTimer = 0;
 function toast(html, ms) {
-  if (!toastEl) { toastEl = document.createElement('div'); toastEl.style.cssText = "position:fixed;left:50%;top:22%;transform:translateX(-50%) rotate(-1.5deg);padding:14px 22px;border-radius:10px;background:#fff8dc;color:#35424a;font:26px/1.3 'Gochi Hand','Comic Sans MS',cursive;box-shadow:0 12px 40px rgba(0,0,0,.5),inset 0 0 0 5px #7fd0e8;text-align:center;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .6s;z-index:9"; document.body.appendChild(toastEl); }
+  if (!toastEl) { toastEl = document.createElement('div'); toastEl.style.cssText = "position:fixed;left:0;right:0;top:22%;text-align:center;color:#e8dcd8;font:400 30px/1.3 'Times New Roman',Georgia,serif;letter-spacing:.24em;text-indent:.24em;text-shadow:0 0 18px rgba(0,0,0,.9),0 2px 3px #000;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .6s;z-index:9"; document.body.appendChild(toastEl); }
   toastEl.innerHTML = html; requestAnimationFrame(() => { toastEl.style.opacity = '1'; });
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastEl.style.opacity = '0'; }, ms);
 }
 function takeGun() {
+  if (window.SCF_INSPECT) window.SCF_INSPECT.pickup('gun', { from: gun.group, camera });   // up close first (js/inspect.js); the words below wait for it
   gun.got = true; SAVE.set('gun', true); scene.remove(gun.group); gun.group = null; epEl.style.display = 'none'; if (window.SizeGun) window.SizeGun.refresh();
   if (AC) try { const t = AC.currentTime; for (const [f, d] of [[880, 0], [1320, 0.12], [1760, 0.24]]) { const o = AC.createOscillator(), g = AC.createGain(); o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(0.07, t + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0005, t + d + 0.9); o.connect(g); g.connect(acOut); o.start(t + d); o.stop(t + d + 1); } } catch (e) { /* sound is optional */ }
-  toast('You found the size gun!<br><span style="font-size:20px;color:#5b6b70">Press <b>Z</b> to get smaller, <b>X</b> to get bigger.</span>', 5200);
+  const words = () => toast('SIZE GUN<br><span style="display:block;margin-top:12px;font:400 14px/1.4 \'Segoe UI\',system-ui,sans-serif;letter-spacing:.14em;text-indent:0;opacity:.8">Right click to change your size</span>', 5200);
+  if (window.SCF_INSPECT) window.SCF_INSPECT.after(words); else words();
 }
 
 // the river hall, up the shaft (js/riverhall.js): built before the collision tree, since its walls go into it too
@@ -1191,6 +1193,7 @@ function portalPlayer() {
   const d = b.yawIn + Math.PI - a.yawIn, c = Math.cos(d), sn = Math.sin(d), v = player.vel, vx = v.x * c + v.z * sn, vz = -v.x * sn + v.z * c;
   v.x = vx; v.z = vz; player.yaw += d; heldSnap = true;
 }
+const GR_SCENE = { THREE, scene: scene, camera };   // for the grapple launcher (js/grapple.js)
 function updatePlayer(dt) {
   if (player.frozen) return;
   { const kt = small ? 0.42 : 1; if (scaleK !== kt) setScale(Math.abs(kt - scaleK) < dt * 1.6 ? kt : scaleK + Math.sign(kt - scaleK) * dt * 1.6); }   // the size gun: ease to the new size
@@ -1201,6 +1204,11 @@ function updatePlayer(dt) {
     else { fade = Math.max(0, 1 - blink.t); if (blink.t >= 1) { blink = null; fade = 0; } }
     if (blink && blink.phase === 0) return;
   }
+  const GRAPPLE_SCENE = GR_SCENE;
+  if (player.mode === 'walk' || player.mode === 'ladder') {
+    if (window.SCF_PULL && SCF_PULL(GRAPPLE_SCENE, player.pos, dt, player.vel, player.h)) { player.mode = 'walk'; player.mantle = null; player.swim = false; player.onGround = false; player.ground = 0; return; }   // the grapple launcher's line has you (js/grapple.js)
+  } else if (window.SCF_GRAPPLE && SCF_GRAPPLE.busy()) SCF_GRAPPLE.drop();
+  if (window.SCF_NOCLIP && SCF_NOCLIP() && (player.mode === 'walk' || player.mode === 'ladder')) { player.mode = 'walk'; player.mantle = null; player.swim = false; player.crouch = false; SCF_FLY(player.pos, player.yaw, player.pitch, dt, player.vel, 3.0); player.onGround = false; player.ground = 0; player.h = H_STAND; return; }   // Admin settings: Noclip / Free fly
   if (player.mantle) {
     const m = player.mantle; m.t = Math.min(1, m.t + dt / m.dur); const e = m.t * m.t * (3 - 2 * m.t);
     player.pos.set(m.from.x + (m.to.x - m.from.x) * e * e, m.from.y + (m.to.y - m.from.y) * Math.min(1, e * 1.35), m.from.z + (m.to.z - m.from.z) * e * e);
@@ -1243,20 +1251,19 @@ window.__sizeGunScene = {
 const epEl = document.getElementById('ep'), _bp = new V3();
 // The welcome booklet is now the G book's first pages here: in the pool itself (not up the shaft, not through the glass, not off in the store).
 // Until this save has opened the G book once, a line low on the screen says to press G (older saves that read the booklet count as read).
+// the G book's pages here (user 2026-12-10: pictures, not instructions): what there is to find in the room, one photo each
 const POOL_PAGES = [
-  { t: 'Welcome back!', html: '<p>This was your favorite place to play when you were little.</p>'
-    + '<p>Walk up to a ball and press <kbd>E</kbd> to pick it up, then <kbd>E</kbd> again to throw it.</p>'
-    + '<p class="gbFun">Have fun throwing balls into different places!</p>'
-    + '<div class="gbDots"><i style="background:#d993c2"></i><i style="background:#c4d232"></i><i style="background:#7fe3a8"></i><i style="background:#e8742e"></i></div>' },
-  { t: 'The slides', html: '<p>Stand on a slide, or look at one up close, and press <kbd>E</kbd> to ride it down.</p>'
-    + '<p>The water is warm. Swim anywhere you like; <kbd>Space</kbd> takes you up, <kbd>C</kbd> down.</p>'
-    + '<p>There is more to this room than it looks. Look low, look in corners.</p>' },
+  { img: 'img/help-play-balls.jpg', cap: 'the ball pit', t: 'Balls', b: '' },
+  { img: 'img/help-play-slide.jpg', cap: 'the slide', t: 'The slide', b: '' },
+  { img: 'img/help-play-blocks.jpg', cap: 'alphabet blocks', t: 'Blocks', b: '' },
+  { img: 'img/help-play-tube.jpg', cap: 'the low pink tube', t: 'The pink tube', b: '' },
+  { img: 'img/help-play-pool.jpg', cap: 'the pool', t: 'The pool', b: '' },
 ];
 const inPool = () => !awayStore && RH.k < 0.5 && !(MIR && MIR.on);
 if (window.SCF_G) window.SCF_G.setPages(() => (inPool() ? POOL_PAGES : []));
 { const st = document.createElement('style'); st.textContent = "#gmenu .gbFun{font-size:26px;color:#c2478f;margin-top:12px}#gmenu .gbDots{display:flex;gap:8px;justify-content:center;margin-top:10px}#gmenu .gbDots i{width:20px;height:20px;border-radius:50%;display:block}"
-  + "#ghint{position:fixed;left:50%;bottom:calc(16vh + env(safe-area-inset-bottom));transform:translateX(-50%) rotate(-1.5deg);padding:10px 20px 11px;border-radius:10px;background:#fff8dc;color:#35424a;font:24px/1.2 'Gochi Hand','Comic Sans MS',cursive;box-shadow:0 10px 30px rgba(0,0,0,.45),inset 0 0 0 4px #ffd84a;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .8s;z-index:8}"
-  + "#ghint.on{opacity:1}#ghint kbd{display:inline-block;padding:0 9px;margin:0 3px;border-radius:7px;background:#74e3a0;color:#17402b;box-shadow:0 3px 0 #3fae72;animation:epb .9s ease-in-out infinite}";
+  + "#ghint{position:fixed;left:50%;bottom:calc(22vh + env(safe-area-inset-bottom));transform:translateX(-50%);padding:10px 56px;background:linear-gradient(90deg,transparent,rgba(0,0,0,.38) 25%,rgba(0,0,0,.38) 75%,transparent);color:#e8dcd8;font:400 15px/1.4 'Segoe UI',system-ui,sans-serif;letter-spacing:.12em;text-shadow:0 0 6px rgba(0,0,0,.9);white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .8s;z-index:8}"
+  + "#ghint.on{opacity:1}#ghint kbd{display:inline-block;min-width:12px;padding:3px 6px;margin:0 6px;text-align:center;border:1px solid rgba(255,230,220,.6);background:rgba(10,8,10,.55);color:#fff;font:600 12px/1 'Segoe UI',system-ui,sans-serif;letter-spacing:0}";
   document.head.appendChild(st); }
 const gHintEl = document.createElement('div'); gHintEl.id = 'ghint'; gHintEl.innerHTML = 'Press <kbd class="gk">G</kbd> for help'; document.body.appendChild(gHintEl);
 let gRead = !!SAVE.get('gRead') || (Array.isArray(SAVE.get('found')) && SAVE.get('found').includes('pool.book'));
@@ -1966,8 +1973,20 @@ placeCamera(0);
   scene.remove(cubeCam);
 }
 // the mirror pool: the glass at the end of the low pink tube, in the right-hand frame by the back wall
+// the man from the ball pit (the story map): in the mirror he sits on the sun lounger, looking at the water; in the real room the lounger is
+// empty. He is gone when you get close. Never explained.
+const MIR_MAN = (() => {
+  const g = new THREE.Group(), m = std({ color: 0x8a8682, roughness: 0.8 }), L = LOUNGER, y = L.seatY + 0.02, z = L.seatZ + 0.05;
+  const part = (geo, x, yy, zz, rx) => { const p = new THREE.Mesh(geo, m); p.position.set(x, yy, zz); if (rx) p.rotation.x = rx; g.add(p); };
+  part(new THREE.BoxGeometry(0.34, 0.16, 0.42), L.x, y + 0.08, z - 0.05);   // hips and thighs
+  for (const sx of [-0.09, 0.09]) { part(new THREE.BoxGeometry(0.12, 0.14, 0.5), L.x + sx, y + 0.07, z - 0.5); part(new THREE.BoxGeometry(0.11, 0.08, 0.2), L.x + sx, y + 0.05, z - 0.8); }   // legs out along the seat
+  part(new THREE.BoxGeometry(0.38, 0.55, 0.22), L.x, y + 0.42, z + 0.18, -0.35);   // the body, leaning back a little
+  for (const sx of [-0.23, 0.23]) part(new THREE.BoxGeometry(0.09, 0.42, 0.1), L.x + sx, y + 0.32, z + 0.08, -0.6);
+  part(new THREE.SphereGeometry(0.115, 10, 8), L.x, y + 0.82, z + 0.32);   // the head, toward the pool
+  return g;
+})();
 MIR = buildMirror({ renderer, scene, camera, a: 4.195, disc: [4.195, 0.62, -2.0], skip: [causticMat], waters: [waterTop, waterUnder], glass: M.glass, discReflect: 'stare',
-  pool: { x0: -PX, x1: PX, z0: PZ0, z1: PZ1, y0: PBOT, y1: WATER_Y } });
+  pool: { x0: -PX, x1: PX, z0: PZ0, z1: PZ1, y0: PBOT, y1: WATER_Y }, extra: [MIR_MAN], extraAt: [LOUNGER.x, 0, LOUNGER.seatZ] });
 // Get up close to the glass and look into it (re-align it, as in Antichamber), or walk into it: the slime closes in round your view, slowly
 // while you look, fast if you push on into it (W); the glass gives way to the true reflection, and the view pulls in a little; when
 // only a small hole is left you are through, carrying on the way you were looking. In or out, the same way. Your body stays in the real room:
@@ -2032,8 +2051,9 @@ function riverPortal() {
   const p = player.pos, v = player.vel, w = RH.corrW(p); if (w < 0) return;
   loadStore(); if (w <= RH.CORR.W0) return;
   const C = RH.CORR, st = { w, u: RH.corrU(p), y: Math.max(0, p.y - RH.corrFloor), yawRel: player.yaw - C.yawIn, pitch: player.pitch, vin: v.x, vlat: v.z, vy: v.y, h: player.h, crouch: player.crouch, small, scale: scaleK, held: Object.keys(keys).filter((k) => keys[k]) };
+  if (window.__cinemaJump) { st.w = 2 * C.W0 - 1.0; st.yawRel = 0; st.vin = st.vlat = st.vy = 0; }   // the level-select hall's CINEMA line: come out a metre behind the hall's exit door
   if (window.__storeStartCinema && window.__storeReady && !window.__storeFailed && window.__storeStartCinema(st)) {
-    awayStore = true; for (const k in keys) keys[k] = false; epEl.style.display = 'none';
+    awayStore = true; window.__cinemaJump = false; for (const k in keys) keys[k] = false; epEl.style.display = 'none';
     try { if (AC && AC.state === 'running') AC.suspend(); } catch (e) {}
     if (music && music.el) { try { music.el.pause(); } catch (e) {} }
     return;
@@ -2053,9 +2073,33 @@ window.__cinemaReturn = (st) => {   // walked back down the corridor behind the 
 };
 // playroom.html#cinemadoor: arriving from the cinema's corridor on another page (the level pages have the store too)
 if (location.hash === '#cinemadoor') { openRiverDoor(true); player.pos.copy(RH.corrPoint(RH.CORR.W0 - 0.4, 0, 0.005)); player.yaw = RH.CORR.yawIn + Math.PI; player.pitch = 0; player.vel.set(0, 0, 0); placeCamera(0); loadStore(); }
+// playroom.html#cinema (the level-select hall's CINEMA line): just past the far end of the white door's corridor, so the first step hands over to the cinema
+if (location.hash === '#cinema') { openRiverDoor(true); player.pos.copy(RH.corrPoint(RH.CORR.W0 + 0.05, 0, 0.005)); player.yaw = RH.CORR.yawIn; player.pitch = 0; player.vel.set(0, 0, 0); placeCamera(0); loadStore(); window.__cinemaJump = true; }
 // arriving straight in the river hall (or at its door, out of the cinema): the store behind that door is built behind the loading screen too,
 // rather than in the background once you are walking about
-if ((location.hash === '#river' || location.hash === '#cinemadoor') && window.SCF_LOADING) { loadStore(); window.SCF_LOADING.hold(() => window.__storeReady || window.__storeFailed); }
+if ((location.hash === '#river' || location.hash === '#cinemadoor' || location.hash === '#cinema') && window.SCF_LOADING) { loadStore(); window.SCF_LOADING.hold(() => window.__storeReady || window.__storeFailed); }
+// back where you left off (js/resume.js): noted once, as you leave the page, never while you play. Three places here: the pool (the room,
+// the water, the flooded maze), the river hall up the shaft, and the mirror. Not noted while the room is busy with you (a slide, the ladder,
+// the lounger, climbing out, the blink, the room coming down) or while you are in the cinema's world (another page's coordinates):
+// then the last good note is kept. Your size is the save's own (small), so a place you only fit in small is only ever noted small.
+if (window.SCF_RESUME) {
+  const R = window.SCF_RESUME;
+  R.provide(() => {
+    if (awayStore || CL || leaving || blink || player.frozen || player.mantle || player.mode !== 'walk') return null;
+    const key = MIR && MIR.on ? 'mirror' : RH.k > 0.5 ? 'river' : 'pool';
+    return { key, x: player.pos.x, y: player.pos.y, z: player.pos.z, yaw: player.yaw, pitch: player.pitch, crouch: player.crouch ? 1 : 0 };
+  });
+  const want = location.hash === '#river' ? ['river'] : location.hash === '#mirror' ? ['mirror'] : location.hash ? [] : ['pool', 'river', 'mirror'];
+  const got = R.take(want), r = got && got.rec, num = (v) => typeof v === 'number' && isFinite(v);
+  if (r && num(r.x) && num(r.y) && num(r.z)) {
+    if (got.key === 'mirror' && MIR && !MIR.on) MIR.enter();
+    if (got.key !== 'mirror' && MIR && MIR.on) MIR.exit();
+    player.pos.set(r.x, r.y, r.z); player.vel.set(0, 0, 0); player.yaw = num(r.yaw) ? r.yaw : player.yaw; player.pitch = num(r.pitch) ? clamp(r.pitch, -1.5, 1.5) : 0;
+    player.mode = 'walk'; player.mantle = null; player.crouch = !!r.crouch; cToggledOn = player.crouch; player.h = player.crouch ? H_CROUCH : H_STAND;
+    if (got.key === 'river') { loadStore(); if (window.SCF_LOADING) window.SCF_LOADING.hold(() => window.__storeReady || window.__storeFailed); }
+    placeCamera(0);
+  }
+}
 function frame(now) {
   if (awayStore) return;   // the cinema has the screen
   requestAnimationFrame(frame);

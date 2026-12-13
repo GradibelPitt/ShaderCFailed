@@ -1,48 +1,91 @@
 // Things you carry (装备). A plain script every game page loads after js/save.js, like js/sizegun.js.
 // What you have is kept in the save slot (window.SCF_SAVE):
-//   items        the ids you are carrying, in the order they were picked up: 'gun' (the size gun), 'socket' (power strip), 'pump' (air pump), 'rocket'
+//   items        the ids you are carrying, in the order they were picked up: 'gun' (the size gun), 'socket' (power strip), 'pump' (air pump), 'rocket',
+//                'grapple' (the grapple launcher: js/grapple.js, loaded from here; no way to find it yet, Admin settings > Unlock all items gives it)
 //   itemSel      which of them is in your hand (an index into items)
 //   pcPower      true once the power strip is plugged into the computer behind the level-select screen (js/hubpc.js)
 //   castleFixed  (no longer used: the air pump does not stop the bounce house coming down any more; it only takes the rocket)
 //   rocketTaken  true once the inflatable rocket has been carried out of the bounce house (js/bounce.js)
 // With more than one thing, the mouse wheel changes which one is in your hand. Each scene decides what E does with it:
 // the scene asks window.Equip.sel() and calls Equip.remove / Equip.say.
-// The size gun is one of them too (it joins the list as soon as SCF_SAVE gun is set): its clicks (left smaller, right bigger) work only while it is in your hand (js/sizegun.js).
+// The size gun is one of them too (it joins the list as soon as SCF_SAVE gun is set): its right click (flips big / small) work only while it is in your hand (js/sizegun.js).
+// What one thing looks like (ITEMS[id], or Equip.define(id, {...}) from another script, which also redraws the bar):
+//   name   the words over the slots, in spaced capitals ('Size gun')
+//   icon   the picture: the inside of an <svg viewBox="0 0 40 40">, drawn as lines in currentColor (stroke 2, round ends, no fill unless
+//          you give one), like the slots in the final boss fight. Only this is needed for a new thing.
+//   hint   optional short line under the name (what the keys do with it)
+//   svg    the old way (a coloured picture in a 42 x 40 box): still drawn, washed to grey so it sits with the rest
+// The bar is always in the lower right corner (the health bar has the lower left). Its look comes from js/hudtheme.js (loaded from here).
+// Picking a thing up (Equip.add) shows it up close first (js/inspect.js, loaded from here: it flies to your face and turns, E takes it);
+// Equip.add(id, { from: obj3d or at: {x,y,z}, camera }) says where it flies from, { quiet: true } skips that (Admin, test starts).
+// I looks at the thing in your hand again.
+// The left hand (SCF_SAVE itemL, 2026-12-09): things that are seldom used (left: true below: the power strip, the air pump, the rocket,
+// the fuse) can be put in the left hand from the G book's Equipment box (js/gmenu.js). The wheel then switches only the right hand;
+// sel() is the right hand, left() the left one, holding(id) either. Scenes that only need a thing to be in a hand ask holding(id).
 'use strict';
 (function () {
   const S = () => window.SCF_SAVE;
   const ITEMS = {
-    gun: { name: 'Size gun', svg: '<path d="M10 22 L7 35 L15 35 L18 24 Z" fill="#e0692a" stroke="#8a3a12" stroke-width="1.4"/><rect x="3" y="11" width="27" height="12" rx="5" fill="#4fc3b0" stroke="#1f6e63" stroke-width="1.4"/><rect x="8" y="14" width="11" height="3.5" rx="1.7" fill="#fff8dc" opacity=".8"/><path d="M30 12 L38 8 L38 26 L30 22 Z" fill="#d993c2" stroke="#7d3f68" stroke-width="1.4"/><circle cx="39" cy="17" r="2.4" fill="#7fffd4"/>' },
-    socket: { name: 'Power strip', svg: '<rect x="4" y="15" width="34" height="11" rx="3" fill="#f2efe6" stroke="#8b877b" stroke-width="1.4"/><rect x="9" y="18.5" width="4" height="4" rx="1" fill="#55524b"/><rect x="17" y="18.5" width="4" height="4" rx="1" fill="#55524b"/><rect x="25" y="18.5" width="4" height="4" rx="1" fill="#55524b"/><rect x="32" y="18" width="4" height="5" rx="1" fill="#e2552c"/><path d="M4 20 C-2 20 0 32 8 32 S20 36 26 34" fill="none" stroke="#e08a2e" stroke-width="2"/>' },
-    pump: { name: 'Air pump', svg: '<rect x="18" y="8" width="7" height="24" rx="2" fill="#cf3b2c" stroke="#7a2017" stroke-width="1.3"/><rect x="11" y="4" width="21" height="4" rx="2" fill="#2d2b33"/><rect x="20.5" y="6" width="2" height="4" fill="#8b8b8b"/><rect x="10" y="32" width="23" height="4" rx="1.5" fill="#2d2b33"/><path d="M25 28 C34 28 36 20 33 14" fill="none" stroke="#2d2b33" stroke-width="2"/><circle cx="21.5" cy="18" r="2.4" fill="#f4f1e8" stroke="#7a2017" stroke-width="0.8"/>' },
-    rocket: { name: 'Inflatable rocket', svg: '<path d="M21 3 C29 10 30 22 27 31 L15 31 C12 22 13 10 21 3 Z" fill="#ece5d2" stroke="#8b7f66" stroke-width="1.3"/><path d="M21 3 C25 6 27 9 28 12 L14 12 C15 9 17 6 21 3 Z" fill="#d1452a"/><circle cx="21" cy="19" r="3.2" fill="#8ed0d6" stroke="#e0b91a" stroke-width="1.4"/><path d="M15 25 L9 34 L15 31 Z M27 25 L33 34 L27 31 Z" fill="#dc621a"/>' },
+    grapple: { name: 'Grapple launcher', icon: '<rect x="4" y="17" width="18" height="8" rx="2"/><path d="M8 25l-2 9h5l2-9"/><path d="M22 21h6"/><path d="M28 21c3 0 5-2 5-5M28 21c3 0 5 2 5 5M28 21h8"/><path d="M13 17c2-7 10-11 19-9" stroke-dasharray="2 3" opacity=".55"/>' },
+    watch: { name: 'Pocket watch', icon: '<circle cx="20" cy="23" r="12"/><path d="M20 11V8M17 6h6"/><path d="M20 23v-7M20 23l5 3"/><path d="M20 13.5v1.5M29.5 23H28M20 32.5V31M10.5 23H12" opacity=".6"/>' },   // from the stand at the bottom of Relay 0417 (js/satellite.js); the final fight's time stop needs it (js/finalboss.js)
+    fuse: { name: 'Relay fuse', left: true, icon: '<rect x="13" y="9" width="14" height="22" rx="3"/><path d="M15 9V5h10v4M15 31v4h10v-4"/><path d="M21 13l-3 7h5l-3 7"/>' },   // the last broadcast fuse out of Relay 0417 (js/satellite.js)
+    gun: { name: 'Size gun', icon: '<rect x="4" y="14" width="22" height="9" rx="3"/><path d="M9 23l-2 10h6l2-10"/><path d="M26 15l6-4v16l-6-4"/><path d="M35 15a5 5 0 0 1 0 8"/><path d="M37.5 12a9 9 0 0 1 0 14" opacity=".55"/><path d="M9 18.5h9" opacity=".5"/>' },
+    socket: { name: 'Power strip', left: true, icon: '<rect x="8" y="14" width="28" height="12" rx="2"/><g fill="currentColor" stroke="none"><rect x="12" y="18" width="3" height="4"/><rect x="18.5" y="18" width="3" height="4"/><rect x="25" y="18" width="3" height="4"/><rect x="31" y="17.5" width="2.5" height="5" opacity=".6"/></g><path d="M8 20C3 20 3 32 10 32h8"/><rect x="18" y="29.5" width="5" height="5" rx="1"/>' },
+    pump: { name: 'Air pump', left: true, icon: '<path d="M12 6h16M20 6v6"/><rect x="16" y="12" width="8" height="20" rx="1.5"/><path d="M10 34h20M20 32v2"/><path d="M24 28c7 0 9-6 7-12"/><circle cx="20" cy="20" r="1.8" fill="currentColor" stroke="none" opacity=".6"/>' },
+    rocket: { name: 'Inflatable rocket', left: true, icon: '<path d="M20 4c6 5 8 13 6 23H14C12 17 14 9 20 4z"/><circle cx="20" cy="17" r="3"/><path d="M14 22l-5 8 5-1M26 22l5 8-5-1"/><path d="M17 30l3 6 3-6" opacity=".55"/>' },
   };
   function list() {
     const s = S(); let v = s && s.get('items'); v = Array.isArray(v) ? v.filter((id) => ITEMS[id]) : [];
-    if (s && s.get('gun') && !v.includes('gun')) { v.push('gun'); s.set('items', v.slice()); s.set('itemSel', v.length - 1); }   // the size gun was just found (or found before there was a list): it is in your hand
+    if (s && s.get('gun') && !v.includes('gun')) { v.push('gun'); s.set('items', v.slice()); const L = s.get('itemL'); s.set('itemSel', v.filter((id) => id !== L).length - 1); }   // the size gun was just found (or found before there was a list): it is in your hand
     return v;
   }
-  const save = (items, sel) => { const s = S(); if (!s) return; s.set('items', items.slice()); s.set('itemSel', sel); };
-  const selIndex = () => { const n = list().length, s = S(), i = (s && s.get('itemSel')) | 0; return n ? ((i % n) + n) % n : -1; };
-  function sel() { const l = list(), i = selIndex(); return i < 0 ? null : l[i]; }
+  // itemSel is an index into the things in the right hand's turn (all of them but the one in the left hand)
+  function left() { const s = S(), id = s && s.get('itemL'); return id && ITEMS[id] && ITEMS[id].left && list().includes(id) ? id : null; }
+  const rlist = () => { const L = left(); return list().filter((id) => id !== L); };
+  const selIndex = () => { const n = rlist().length, s = S(), i = (s && s.get('itemSel')) | 0; return n ? ((i % n) + n) % n : -1; };
+  function sel() { const l = rlist(), i = selIndex(); return i < 0 ? null : l[i]; }
   function has(id) { return list().includes(id); }
-  function add(id) { if (!ITEMS[id]) return false; const l = list(); if (l.includes(id)) return false; l.push(id); save(l, l.length - 1); refresh(); flash(); return true; }   // a new thing goes straight into your hand
-  function remove(id) { const l = list(), i = l.indexOf(id); if (i < 0) return false; const cur = selIndex(); l.splice(i, 1); save(l, Math.max(0, Math.min(cur > i ? cur - 1 : cur, l.length - 1))); refresh(); return true; }
-  function cycle(d) { const l = list(); if (l.length < 2) return; save(l, (selIndex() + d + l.length) % l.length); refresh(); tick(); }
+  function holding(id) { return sel() === id || left() === id; }
+  function pointAt(id) { const s = S(); if (!s) return; const i = rlist().indexOf(id); s.set('itemSel', Math.max(0, i)); }   // the right hand takes this one (or the first)
+  function add(id, opts) {   // a new thing goes straight into your right hand (after a look at it, js/inspect.js)
+    if (!ITEMS[id]) return false; const l = list(); if (l.includes(id)) return false; l.push(id); const s = S(); if (s) s.set('items', l.slice()); pointAt(id);
+    const I = window.SCF_INSPECT; if (I && !(opts && opts.quiet) && I.ITEMS[id]) { I.pickup(id, Object.assign({}, opts, { onTaken: () => { refresh(); flash(); if (opts && opts.onTaken) opts.onTaken(); } })); refresh(); return true; }
+    refresh(); flash(); return true;
+  }
+  function remove(id) {
+    const l = list(), i = l.indexOf(id); if (i < 0) return false; const s = S(); if (!s) return false;
+    const L = left(), cur = sel(); l.splice(i, 1); s.set('items', l.slice()); if (L === id) s.set('itemL', null);
+    if (cur && cur !== id) pointAt(cur); else { const n = rlist().length; s.set('itemSel', Math.max(0, Math.min(selIndex(), n - 1))); }
+    refresh(); return true;
+  }
+  function cycle(d) { const l = rlist(); if (l.length < 2) return; const s = S(); if (s) s.set('itemSel', (selIndex() + d + l.length) % l.length); refresh(); tick(); }
+  function setLeft(id) {   // put a thing in the left hand (null: empty it); what was in the right hand stays there if it can
+    const s = S(); if (!s) return false; const cur = sel();
+    if (id && (!ITEMS[id] || !ITEMS[id].left || !has(id))) return false;
+    s.set('itemL', id || null); if (cur && cur !== id) pointAt(cur); else pointAt(rlist()[0]);
+    refresh(); tick(); return true;
+  }
+  function setRight(id) { if (!has(id)) return false; if (left() === id) { const s = S(); if (s) s.set('itemL', null); } pointAt(id); refresh(); tick(); return true; }
 
   // the little cards in the corner, a line of words, and the E above whatever you are looking at
   let hud = null, toast = null, prompt = null, toastT = 0;
   function build() {
     if (hud || !document.body) return;
     const st = document.createElement('style');
-    st.textContent = "#equip{position:fixed;left:18px;bottom:18px;z-index:8;display:flex;align-items:flex-end;gap:8px;pointer-events:none;font:17px/1.2 'Gochi Hand','Comic Sans MS',cursive;color:#35424a}"
-      + "#equip[hidden]{display:none}#equip .it{width:52px;height:52px;border-radius:12px;background:rgba(255,248,220,.55);display:flex;align-items:center;justify-content:center;transition:transform .15s,background .15s,box-shadow .15s;opacity:.7}"
-      + "#equip .it.on{background:rgba(255,248,220,.92);box-shadow:0 0 0 3px #74e3a0,0 4px 0 #3fae72;transform:translateY(-4px);opacity:1}"
-      + "#equip .lab{padding:6px 10px;border-radius:10px;background:rgba(255,248,220,.88);margin-left:4px;white-space:nowrap}#equip .lab small{display:block;font-size:13px;opacity:.65}"
-      + "#equip.pop .it.on{animation:eq_pop .4s ease-out}@keyframes eq_pop{0%{transform:translateY(-4px) scale(1.5)}100%{transform:translateY(-4px) scale(1)}}"
-      + "#eqsay{position:fixed;left:50%;bottom:16%;transform:translateX(-50%);z-index:9;max-width:80vw;padding:8px 16px;border-radius:12px;background:rgba(255,248,220,.9);color:#35424a;font:21px/1.3 'Gochi Hand','Comic Sans MS',cursive;text-align:center;pointer-events:none;opacity:0;transition:opacity .3s}"
-      + "#eqp{position:fixed;left:0;top:0;z-index:8;display:none;pointer-events:none;transform:translate(-50%,-140%);font:700 22px/1 system-ui,sans-serif}"
-      + "#eqp b{display:block;min-width:30px;padding:7px 9px;text-align:center;border-radius:9px;background:#fff8dc;color:#17402b;box-shadow:0 4px 0 #c9a21c,0 0 18px 4px rgba(255,216,74,.6)}";
+    st.textContent = "#equip{position:fixed;right:28px;bottom:24px;z-index:8;display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none;user-select:none;font-family:'Segoe UI',system-ui,sans-serif;color:#e8dcd8;text-shadow:0 0 6px rgba(0,0,0,.9)}"
+      + "#equip[hidden]{display:none}#equip .row{display:flex;gap:8px;align-items:flex-end}"
+      + "#equip .it{position:relative;width:52px;height:52px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;border:1px solid rgba(255,230,220,.12);background:rgba(10,8,10,.35);color:#e8dcd8;transition:border-color .15s,box-shadow .15s}"
+      + "#equip .it svg{display:block;overflow:visible;opacity:.45;transition:opacity .15s}#equip .it.on{border-color:rgba(255,230,220,.6)}#equip .it.on svg{opacity:1}"
+      + "#equip .it.old svg{filter:grayscale(1) brightness(1.8) contrast(.8)}"
+      + "#equip .lab .kb{float:right;margin:0 0 0 10px;font:600 10px/1 'Segoe UI',system-ui,sans-serif;padding:2px 4px;border:1px solid currentColor;opacity:.7}"
+      + "#equip .it.lh{border-color:rgba(255,230,220,.35)}#equip .it.lh svg{opacity:.85}#equip .hk{position:absolute;left:3px;top:2px;font:600 10px/1 'Segoe UI',system-ui,sans-serif;opacity:.7}#equip .sep{display:block;width:1px;height:40px;margin:0 4px;background:rgba(255,230,220,.25)}"
+      + "#equip .lab{text-align:right;font:400 15px/1 'Times New Roman',Georgia,serif;letter-spacing:.22em;text-transform:uppercase;white-space:nowrap}"
+      + "#equip .lab small{display:block;margin-top:6px;font:400 11px/1.2 'Segoe UI',system-ui,sans-serif;letter-spacing:.14em;text-transform:none;opacity:.6}"
+      + "#equip.pop .it.on{animation:eq_pop .4s ease-out}@keyframes eq_pop{0%{border-color:#fff;box-shadow:0 0 16px rgba(255,235,230,.55)}100%{box-shadow:0 0 0 rgba(255,235,230,0)}}"
+      + "#eqsay{position:fixed;left:50%;bottom:22%;transform:translateX(-50%);z-index:9;max-width:80vw;padding:10px 56px;background:linear-gradient(90deg,transparent,rgba(0,0,0,.38) 25%,rgba(0,0,0,.38) 75%,transparent);color:#e8dcd8;font:400 15px/1.4 'Segoe UI',system-ui,sans-serif;letter-spacing:.12em;text-align:center;text-shadow:0 0 6px rgba(0,0,0,.9);pointer-events:none;opacity:0;transition:opacity .3s}"
+      + "#eqp{position:fixed;left:0;top:0;z-index:8;display:none;pointer-events:none;transform:translate(-50%,-140%);font:600 15px/1 'Segoe UI',system-ui,sans-serif}"
+      + "#eqp b{display:block;min-width:16px;padding:6px 8px;text-align:center;border:1px solid rgba(255,230,220,.6);background:rgba(10,8,10,.55);color:#fff;text-shadow:0 0 4px #000;box-shadow:0 0 12px rgba(255,235,230,.18);animation:eq_key 1.4s ease-in-out infinite}"
+      + "@keyframes eq_key{50%{border-color:rgba(255,240,235,.95);box-shadow:0 0 16px rgba(255,235,230,.35)}}";
     document.head.appendChild(st);
     hud = document.createElement('div'); hud.id = 'equip'; hud.hidden = true; document.body.appendChild(hud);
     toast = document.createElement('div'); toast.id = 'eqsay'; document.body.appendChild(toast);
@@ -50,14 +93,24 @@
   }
   function refresh() {
     build(); if (window.SizeGun && !refresh.inner) { refresh.inner = true; try { window.SizeGun.refresh(); } catch (e) {} refresh.inner = false; } if (!hud) return;
-    const l = list(), i = selIndex(); hud.hidden = !l.length; if (!l.length) { hud.innerHTML = ''; return; }
-    hud.innerHTML = l.map((id, k) => '<div class="it' + (k === i ? ' on' : '') + '"><svg width="42" height="40" viewBox="0 0 42 40" aria-hidden="true">' + ITEMS[id].svg + '</svg></div>').join('')
-      + '<div class="lab">' + ITEMS[l[i]].name + (l.length > 1 ? '<small>scroll to switch</small>' : '') + '</div>';
+    const all = list(), L = left(), l = rlist(), i = selIndex(); hud.hidden = !all.length; if (!all.length) { hud.innerHTML = ''; hud._h = ''; return; }
+    // (2026-12-10, user: no piles of words) just the name, and a key cap for looking closer; the slots show the rest
+    const it = l.length ? ITEMS[l[i]] : null, look = !!(window.SCF_INSPECT && it && window.SCF_INSPECT.ITEMS[l[i]]);
+    const h = '<div class="lab">' + (it ? it.name : '-') + (look ? '<b class="kb" title="Look closer">I</b>' : '') + '</div><div class="row">'
+      + (L ? '<div class="it lh' + (ITEMS[L].icon ? '' : ' old') + '"><b class="hk">L</b>' + iconSvg(ITEMS[L]) + '</div><i class="sep"></i>' : '')
+      + l.map((id, k) => '<div class="it' + (k === i ? ' on' : '') + (ITEMS[id].icon ? '' : ' old') + '">' + iconSvg(ITEMS[id]) + '</div>').join('') + '</div>';
+    if (hud._h !== h) { hud._h = h; hud.innerHTML = h; }
   }
+  function iconSvg(it) {
+    if (it.icon) return '<svg width="34" height="34" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + it.icon + '</svg>';
+    return '<svg width="40" height="38" viewBox="' + (it.vb || '0 0 42 40') + '" aria-hidden="true">' + (it.svg || '') + '</svg>';
+  }
+  function define(id, def) { if (!id || !def) return; ITEMS[id] = Object.assign(ITEMS[id] || {}, def); if (!ITEMS[id].name) ITEMS[id].name = id; refresh(); }
   function flash() { if (!hud) return; hud.classList.remove('pop'); void hud.offsetWidth; hud.classList.add('pop'); }
   let ac = null;
   function tick() { try { if (!ac) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return; ac = new C(); } if (ac.state === 'suspended') ac.resume(); const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(); o.type = 'triangle'; o.frequency.value = 660; g.gain.setValueAtTime(0.04, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.07); o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 0.08); } catch (e) { /* sound is optional */ } flash(); }
   function say(text, sec) {
+    if (text && window.SCF_INSPECT && window.SCF_INSPECT.busy()) { window.SCF_INSPECT.after(() => say(text, sec)); return; }   // after the look at a thing just picked up
     build(); if (!toast) return; toast.textContent = text; toast.style.opacity = text ? '1' : '0'; toastT = text ? (sec || 3) : 0;
     clearTimeout(say.t); if (text) say.t = setTimeout(() => { toast.style.opacity = '0'; }, toastT * 1000);
   }
@@ -65,6 +118,14 @@
 
   let wheelAt = 0;   // a trackpad sends a stream of small wheel events: one step per flick
   addEventListener('wheel', (e) => { if (e.ctrlKey || list().length < 2 || Math.abs(e.deltaY) < 4) return; const t = performance.now(); if (t - wheelAt < 220) { wheelAt = t; return; } wheelAt = t; cycle(e.deltaY > 0 ? 1 : -1); }, { passive: true });
-  window.Equip = { ITEMS, list, has, add, remove, sel, cycle, say, prompt: showPrompt, refresh };
+  window.Equip = { ITEMS, define, list, has, add, remove, sel, left, holding, setLeft, setRight, cycle, say, prompt: showPrompt, refresh };
+  // the grapple launcher's own script, beside this one (every page that carries things loads this file)
+  if (!document.querySelector('script[src$="js/grapple.js"]')) { const g = document.createElement('script'); g.src = (document.currentScript && document.currentScript.src ? document.currentScript.src.replace(/equip\.js(\?.*)?$/, 'grapple.js') : 'js/grapple.js'); document.head.appendChild(g); }
+  // the pocket watch's time stop and rewind (js/watch.js), beside this file too: scenes that join it show its two slots
+  if (!window.SCF_WATCH && !document.querySelector('script[src*="js/watch.js"]')) { const w = document.createElement('script'); w.src = (document.currentScript && document.currentScript.src ? document.currentScript.src.replace(/equip\.js(\?.*)?$/, 'watch.js') : 'js/watch.js'); document.head.appendChild(w); }
+  // looking at things up close, and the left hand (js/inspect.js), beside this file too
+  if (!window.SCF_INSPECT && !document.querySelector('script[src*="js/inspect.js"]')) { const n = document.createElement('script'); n.src = (document.currentScript && document.currentScript.src ? document.currentScript.src.replace(/equip\.js(\?.*)?$/, 'inspect.js') : 'js/inspect.js'); document.head.appendChild(n); }
+  // the shared look of every level's on-screen bits (js/hudtheme.js), beside this file too
+  if (!document.querySelector('script[src*="js/hudtheme.js"]')) { const h = document.createElement('script'); h.src = (document.currentScript && document.currentScript.src ? document.currentScript.src.replace(/equip\.js(\?.*)?$/, 'hudtheme.js') : 'js/hudtheme.js'); document.head.appendChild(h); }
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', refresh); else refresh();
 })();

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en" data-level="ending">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShaderCompilationFailed · Dawn</title>
+<!-- The Dawn ending (js/ending.js): after THE KERNEL, with all three breaches open. js/endingroute.js sends you here from finalboss.html. -->
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none}
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block}
+  #white,#black{position:fixed;inset:0;pointer-events:none}
+  #white{background:#fff;opacity:1}
+  #black{background:#000;opacity:0;transition:opacity 1.6s linear}
+  #black.on{opacity:1}
+  #title{position:fixed;left:0;right:0;top:46%;text-align:center;font:300 clamp(18px,2.4vw,34px)/1 "Segoe UI",Helvetica,Arial,sans-serif;letter-spacing:.42em;padding-left:.42em;color:#bfc3c8;opacity:0;transition:opacity 2.4s ease;pointer-events:none}
+  #title.on{opacity:1}
+  #back{position:fixed;left:0;right:0;bottom:9vh;text-align:center;font:12px/1 ui-monospace,Consolas,monospace;letter-spacing:.3em;color:#6d7176;opacity:0;transition:opacity 1.5s ease;pointer-events:none}
+  #back.on{opacity:1}
+</style>
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<script src="js/loading.js"></script>
+<canvas id="c" aria-label="Dawn"></canvas>
+<div id="white"></div>
+<div id="black"></div>
+<div id="title">ShaderCompilationFailed</div>
+<div id="back">E &nbsp; MAIN MENU</div>
+<script src="js/save.js"></script>
+<script src="js/achieve.js"></script>
+<script type="module" src="js/ending.js"></script>
+</body>
+</html>

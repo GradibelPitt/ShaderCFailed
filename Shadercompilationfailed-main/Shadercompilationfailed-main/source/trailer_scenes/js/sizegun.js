@@ -1,5 +1,5 @@
 // The size gun (伸缩枪): found at the end of the flooded passages behind the pool's round grate (js/playroom.js).
-// Once you have it (SCF_SAVE gun), it goes with you everywhere: left click makes you smaller, right click makes you bigger.
+// Once you have it (SCF_SAVE gun), it goes with you everywhere: right click changes your size: big turns small, small turns big (left click does nothing on it).
 // turnSmall() does nothing if you are already small, turnBig() nothing if you are already big (or there is no room to grow);
 // both return whether they worked. It is one of the things you carry (js/equip.js): the clicks work only while it is the one in your hand
 // (and only once the mouse is locked to the game, so the first click still just takes the mouse); in your hand, the clicks are the gun's alone.
@@ -26,9 +26,11 @@
   function build() {
     if (hud || !document.body) return;
     const st = document.createElement('style');
-    st.textContent = "#sizegun{position:fixed;right:18px;bottom:18px;z-index:8;display:flex;align-items:center;gap:10px;padding:8px 12px 8px 8px;border-radius:12px;background:rgba(255,248,220,.88);color:#35424a;font:17px/1.2 'Gochi Hand','Comic Sans MS',cursive;box-shadow:0 6px 20px rgba(0,0,0,.35);pointer-events:none;transition:transform .12s}"
-      + "#sizegun[hidden]{display:none}#sizegun kbd{font:inherit;padding:0 7px;border-radius:6px;background:#74e3a0;color:#17402b;box-shadow:0 2px 0 #3fae72}"
-      + "#sizegun .rows{display:flex;flex-direction:column;gap:4px}#sizegun .off{opacity:.38}"
+    // a quiet line over the carried-things bar (js/equip.js), lower right, in the final boss fight's look (js/hudtheme.js)
+    st.textContent = "#sizegun{position:fixed;right:28px;bottom:128px;z-index:8;display:flex;flex-direction:column;align-items:flex-end;gap:6px;pointer-events:none;user-select:none;font:400 12px/1 'Segoe UI',system-ui,sans-serif;letter-spacing:.1em;color:#e8dcd8;text-shadow:0 0 6px rgba(0,0,0,.9);transition:transform .12s}"
+      + "#sizegun[hidden]{display:none}#sizegun svg{display:none}#sizegun .rows{display:flex;flex-direction:column;align-items:flex-end;gap:6px}"
+      + "#sizegun kbd{display:inline-block;min-width:12px;margin:0 6px 0 0;padding:3px 5px;text-align:center;border:1px solid rgba(255,230,220,.45);background:rgba(10,8,10,.45);color:#fff;font:600 10px/1 'Segoe UI',system-ui,sans-serif;letter-spacing:0}"
+      + "#sizegun .off{opacity:.38}#sizegun.zap{animation:sg_zp .45s ease-out}@keyframes sg_zp{0%{color:#7fffd4}100%{color:#e8dcd8}}"
       + "#sizegun.zap svg .ring{animation:sg_zap .45s ease-out}@keyframes sg_zap{0%{opacity:1;transform:scale(.4)}100%{opacity:0;transform:scale(2.4)}}"
       + "#sizegun.no{animation:sg_no .3s}@keyframes sg_no{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}"
       + "#sizeflash{position:fixed;inset:0;pointer-events:none;z-index:7;opacity:0;transition:opacity .35s;background:radial-gradient(circle at 50% 55%,rgba(120,255,220,.0) 30%,rgba(120,255,220,.45) 100%)}";
@@ -41,15 +43,14 @@
       + '<path d="M40 11 L50 7 L50 27 L40 23 Z" fill="#d993c2" stroke="#7d3f68" stroke-width="1.5"/>'
       + '<circle class="ring" cx="52" cy="17" r="5" fill="none" stroke="#7fffd4" stroke-width="2" style="transform-origin:52px 17px;opacity:0"/>'
       + '<circle cx="51" cy="17" r="2.6" fill="#7fffd4"/></svg>'
-      + '<div class="rows"><span class="s"><kbd>L</kbd> click: smaller</span><span class="b"><kbd>R</kbd> click: bigger</span></div>';
+      + '<div class="rows"><span class="t"><kbd>RMB</kbd><b class="w" style="font-weight:400">Smaller</b></span></div>';
     document.body.appendChild(hud);
     const fl = document.createElement('div'); fl.id = 'sizeflash'; document.body.appendChild(fl);
   }
   function refresh() {
     build(); if (window.Equip && !refresh.inner) { refresh.inner = true; try { window.Equip.refresh(); } catch (e) {} refresh.inner = false; } if (!hud) return;
     hud.hidden = !inHand();
-    hud.querySelector('.s').classList.toggle('off', isSmall());
-    hud.querySelector('.b').classList.toggle('off', !isSmall());
+    hud.querySelector('.w').textContent = isSmall() ? 'Bigger' : 'Smaller';
   }
   function kick(cls) { if (!hud) return; hud.classList.remove(cls); void hud.offsetWidth; hud.classList.add(cls); }
   function change(toSmall) {
@@ -62,12 +63,13 @@
   }
   const turnSmall = () => change(true);   // already small: false
   const turnBig = () => change(false);    // already big: false
-  window.SizeGun = { turnSmall, turnBig, refresh, has, isSmall };
-  // in your hand: left click smaller, right click bigger. Caught on the way down (capture), before any scene's own click (throwing, picking).
+  const toggle = () => change(!isSmall()); // big becomes small, small becomes big
+  window.SizeGun = { turnSmall, turnBig, toggle, refresh, has, isSmall };
+  // in your hand: right click flips your size; left click is swallowed and does nothing. Caught on the way down (capture), before any scene's own click (throwing, picking).
   addEventListener('mousedown', (e) => {
     if (!inHand() || !document.pointerLockElement || (e.button !== 0 && e.button !== 2)) return;
     e.preventDefault(); e.stopImmediatePropagation();
-    if (e.button === 0) turnSmall(); else turnBig();
+    if (e.button === 2) toggle();
   }, true);
   addEventListener('contextmenu', (e) => { if (inHand()) e.preventDefault(); }, true);
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', refresh); else refresh();

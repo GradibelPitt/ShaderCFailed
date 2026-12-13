@@ -43,7 +43,7 @@ function pcBoot(instant){
     +"#hubpc .pc-desk .bar{position:absolute;left:0;right:0;bottom:0;height:9px;background:linear-gradient(#3a6fd8,#2552b8)}#hubpc .pc-desk .bar i{position:absolute;left:0;top:0;bottom:0;width:26px;background:linear-gradient(#4bb048,#2e8a2c);border-radius:0 5px 5px 0}"
     +"#hubpc .pc-desk .cl{position:absolute;left:50%;top:44%;width:30px;height:9px;border-radius:9px;background:rgba(255,255,255,.85);box-shadow:16px -5px 0 -1px rgba(255,255,255,.75)}"
     +"@keyframes pc_d{to{opacity:1}}";document.head.appendChild(st);}
-  const L=['PhoenixBIOS 4.0 Release 6.0','Memory Test: 65536K OK','','Detecting IDE drives ...','  Primary Master: WDC AC31000H','','Starting Windows ...'];
+  const L=['PhoenixBIOS 4.0 Release 6.0','Memory Test: 65536K OK','','Detecting IDE drives ...','  Primary Master: WDC AC31000H','','Starting Lucid 95 ...'];
   const boot=document.createElement('div');boot.className='pc-boot';boot.innerHTML=L.map((t,i)=>'<div style="animation-delay:'+(instant?0:0.25+i*0.42).toFixed(2)+'s">'+(t||'&nbsp;')+'</div>').join('');sc.appendChild(boot);
   const desk=document.createElement('div');desk.className='pc-desk';desk.style.animationDelay=(instant?0:4.2)+'s';desk.innerHTML='<i class="cl"></i><div class="bar"><i></i></div>';sc.appendChild(desk);
 }
@@ -52,7 +52,7 @@ function pcUse(){
   if(!PC.near)return false;
   const E=window.Equip,b=PC.el.querySelector('.power-btn-3d');if(b){b.classList.add('pressed');setTimeout(()=>b.classList.remove('pressed'),160);}
   if(window.SCF_SAVE&&SCF_SAVE.get('pcPower')){pcBoot(true);if(window.PCOS){pcSay('');PCOS.open();return true;}PC.msgT=3.2;pcSay(PC_HUM);return true;}
-  if(E&&E.sel()==='socket'){E.remove('socket');SCF_SAVE.set('pcPower',true);pcBoot(false);PC.msgT=4.5;pcSay(PC_PLUG);try{Snd.thud();}catch(e){}return true;}
+  if(E&&(E.holding?E.holding('socket'):E.sel()==='socket')){E.remove('socket');SCF_SAVE.set('pcPower',true);pcBoot(false);PC.msgT=4.5;pcSay(PC_PLUG);try{Snd.thud();}catch(e){}return true;}
   PC.msgT=3.2;pcSay(E&&E.has('socket')?PC_SCROLL:PC_MSG);try{Snd.thud();}catch(e){}
   return true;
 }

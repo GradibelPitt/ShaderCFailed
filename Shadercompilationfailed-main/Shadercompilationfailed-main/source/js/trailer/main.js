@@ -6,7 +6,7 @@ import { FX } from './fx.js';
 import { buildFuture } from './future.js';
 import { buildAlley, alleyUniforms } from './alley.js';
 import { BEAT, BAR, at, DURATION, HITS, buildScore, renderScore, wavOf } from './music.js';
-import { SHOTS, CAPTIONS, DEFS, EVENTS } from './shots.js';
+import { SHOTS, CAPTIONS, DEFS, EVENTS, GLITCHES } from './shots.js';
 
 const Q = new URLSearchParams(location.search);
 const fit = Math.min(innerWidth, innerHeight * 16 / 9) * (window.devicePixelRatio || 1);
@@ -17,7 +17,7 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), sm = (a, b, x) => { cons
 const master = $('film'); const fx = new FX(master); fx.size(FW, FH);
 const text = document.createElement('canvas'); text.width = FW; text.height = FH; const tc = text.getContext('2d');
 const host = $('stages'); host.style.width = FW + 'px'; host.style.height = FH + 'px';
-// The levels are the game's own pages, but a copy of them kept for the trailer (trailer_scenes/, taken 2026-12-03): the game itself can be in
+// The levels are the game's own pages, but a copy of them kept for the trailer (trailer_scenes/, taken 2026-12-10): the game itself can be in
 // the middle of being changed without the trailer breaking. To film the game as it is now instead, add ?live=1 to the address.
 const SCENES = Q.get('live') ? '' : 'trailer_scenes/';
 const stages = {}; let future = null, rk = null, alley = null;
@@ -27,9 +27,10 @@ const film = window.__film = { stages, fx, FW, FH, T: -1, shot: -1, ready: false
 async function loadAll(onProgress) {
   future = buildFuture(fx); alley = buildAlley(fx); fx.scene('fut', alley, alleyUniforms(0, { e: [0, 1, 1], a: [3, 1, 0], f: 60 }), 0.1);
   let i = 0;
-  for (const D of DEFS) {
-    onProgress(i++, DEFS.length, D.label);
-    const S = stages[D.id] = new Stage(D.id, D.url, { base: SCENES, level: D.level, seed: 1979 + i * 7, hash: D.hash }); S.def = D; S.bgUntil = -1; S.clock = 0;
+  const ONLY = Q.get('stages') ? Q.get('stages').split(',') : null, LIST = ONLY ? DEFS.filter((D) => ONLY.includes(D.id)) : DEFS;   // ?stages=hosp,hub: only these are built (for looking at a few shots; the others stay black)
+  for (const D of LIST) {
+    onProgress(i++, LIST.length, D.label);
+    const S = stages[D.id] = new Stage(D.id, D.url, { base: SCENES, level: D.level, seed: 1979 + i * 7, hash: D.hash, search: D.search, lock: D.lock }); S.def = D; S.bgUntil = -1; S.clock = 0;
     await S.load(host);
     const t0 = performance.now(); let ok = false;
     while (performance.now() - t0 < 300000) {   // its own start-up: built, lit, and through its loading screen
@@ -43,9 +44,11 @@ async function loadAll(onProgress) {
     await new Promise((r) => setTimeout(r, 0));
   }
   // the rocket's film: the game's own two shaders (js/rocketlaunch.js keeps them on window.__rk), compiled here
-  try { const R = stages.hub.w.__rk; rk = { ext: fx.program(R.EXT), fly: fx.program(R.FLY) }; for (const p of [rk.ext, rk.fly]) fx.scene('rk', p, { uT: 0 }, 0.1); } catch (e) { film.log.push('rocket film: ' + e.message); rk = null; }
+  try { const R = (stages.hub || stages.maze).w.__rk; rk = { ext: fx.program(R.EXT), fly: fx.program(R.FLY) }; for (const p of [rk.ext, rk.fly]) fx.scene('rk', p, { uT: 0 }, 0.1); } catch (e) { film.log.push('rocket film: ' + e.message); rk = null; }
   for (const k in future) fx.scene('fut', future[k], { uT: 0, uK: 0 }, 0.1);
   onProgress(DEFS.length, DEFS.length, '');
+  // (a browser tab keeps sixteen WebGL pictures alive at most: the levels' and the film's own are counted, so a seventeenth is noticed here and not as a black shot)
+  film.pictures = 1 + Object.values(stages).reduce((n, X) => n + (X.glc ? X.glc.size : 0), 0); if (film.pictures > 15) film.log.push('WebGL pictures open: ' + film.pictures);
   film.ready = true;
 }
 
@@ -74,22 +77,26 @@ function drawText(T) {
 }
 
 /* ---------------- one frame of the film ---------------- */
+// the game's own glitch (js/glitch.js), in the director's hands: how far the grey model reaches from the camera, how much of it is magenta
+const NOG = [0, 0, 0, 0];
+function setGB(X, v) { const g = X && X.w && X.w.SCF_GB; if (g) { g.r = v[0]; g.mag = v[1]; g.seed = v[2]; g.sky = v[3]; } }
 const SUB = 1 / 60;   // the levels are always stepped in sixtieths (some of them watch their own frame time and draw smaller if it runs long)
 function advance(S, dt, draw) { S.clock += dt; const n = Math.max(1, Math.round(dt / SUB - 1e-6)); for (let i = 0; i < n; i++) { const last = i === n - 1; if (!(draw && last)) S.blind(true); try { S.step(dt / n); } finally { S.blind(false); } } }
 let prevTex = null, lastA = null, evI = 0;
 function frame(T, dt, blind) {
   const T0 = film.T; film.T = T;
   // things set going ahead of the cut that shows them
-  while (evI < EVENTS.length && EVENTS[evI].t <= T) { const E = EVENTS[evI++]; try { E.run(stages[E.st], stages, film); } catch (e) { film.log.push('event ' + E.name + ': ' + e.message); } if (E.bg) stages[E.st].bgUntil = Math.max(stages[E.st].bgUntil, E.t + E.bg); }
+  while (evI < EVENTS.length && EVENTS[evI].t <= T) { const E = EVENTS[evI++]; if (!stages[E.st]) continue; try { E.run(stages[E.st], stages, film); } catch (e) { film.log.push('event ' + E.name + ': ' + e.message); } if (E.bg) stages[E.st].bgUntil = Math.max(stages[E.st].bgUntil, E.t + E.bg); }
   let si = film.shot; if (si < 0 || T < SHOTS[si].t0 || T >= SHOTS[si].t1) { si = SHOTS.findIndex((s) => T >= s.t0 && T < s.t1); if (si < 0) si = SHOTS.length - 1; }
-  const sh = SHOTS[si], cut = si !== film.shot; const S = sh.st ? stages[sh.st] : null;
-  if (cut) { prevTex = lastA; film.shot = si; film.cutT = sh.t0; if (sh.on) { try { sh.on(S, stages, film); } catch (e) { film.log.push('shot ' + si + ': ' + e.message); } } }
+  const sh = SHOTS[si], cut = si !== film.shot; const S = sh.st ? stages[sh.st] || null : null;
+  if (cut) { prevTex = lastA; film.shot = si; film.cutT = sh.t0; if (sh.on && (S || !sh.st)) { try { sh.on(S, stages, film); } catch (e) { film.log.push('shot ' + si + ': ' + e.message); } } }
   const local = T - sh.t0, u = clamp(local / (sh.t1 - sh.t0), 0, 1);
   // the levels: the one on screen is filmed; any other with something under way runs on unseen
   for (const id in stages) { const X = stages[id]; if (X === S) continue; if (T < X.bgUntil) { const k = X.bgSpeed || 1, n = Math.max(1, Math.ceil(dt * k / 0.05)); X.blind(true); try { for (let i = 0; i < n; i++) { if (X.bgTask) X.bgTask(X); X.step(dt * k / n); } } finally { X.blind(false); } } }
   let A = null;
   if (S) {
     if (sh.cam) { const c = sh.cam(u, local, S); if (c) S.shoot(c.e, c.a, c.f, c.r); else S.shoot(null); } else S.shoot(null);
+    setGB(S, sh.g ? sh.g(u, local) : NOG);
     if (sh.tick) sh.tick(S, local, dt, u, film);
     const sp = typeof sh.speed === 'function' ? sh.speed(u, local) : (sh.speed === undefined ? 1 : sh.speed);
     if (sp > 0 || cut) advance(S, Math.max(dt * sp, cut && sp === 0 ? SUB : 0), !blind);
@@ -98,7 +105,7 @@ function frame(T, dt, blind) {
     if (sh.src === 'ext' || sh.src === 'fly') { if (rk) A = fx.scene('rk', rk[sh.src], { uT: sh.time(u, local) }, sh.scale || 1); }
     else if (sh.src === 'alley') A = fx.scene('fut', alley, alleyUniforms(sh.time(u, local), sh.view(u, local)), sh.scale || 1);
     else if (future[sh.src]) A = fx.scene('fut', future[sh.src], { uT: sh.time ? sh.time(u, local) : local, uK: sh.k ? sh.k(u, local) : 0 }, sh.scale || 1);
-    else if (sh.src === 'title') { const w = stages.hub.w; w.ttlDraw(sh.time(u, local, T)); A = fx.fromCanvas('title', w.document.getElementById('ttl')); }
+    else if (sh.src === 'title' && stages.hub) { const w = stages.hub.w; w.ttlDraw(sh.time(u, local, T)); A = fx.fromCanvas('title', w.document.getElementById('ttl')); }
   }
   if (blind) return;
   lastA = A;
@@ -127,6 +134,25 @@ async function loadScore() {
   AC = new (window.AudioContext || window.webkitAudioContext)();
   if (!Q.get('synth')) { try { const r = await fetch('audio/trailer_score.ogg'); if (r.ok) scoreBuf = await AC.decodeAudioData(await r.arrayBuffer()); } catch (e) { scoreBuf = null; } }
   if (!scoreBuf) scoreBuf = await renderScore(AC.sampleRate);   // no rendered copy beside the page: play it from the notes (this takes a while)
+  if (!Q.get('nozap')) zaps(scoreBuf);
+}
+
+// Each time the picture fails to compile, the game's own sound for it (js/glitch.js noise(): a burst of static and a thump going down)
+// is laid over the score at that moment, written straight into the samples so the exported file carries it too.
+function zaps(buf) {
+  const sr = buf.sampleRate, n = buf.length, ch = [buf.getChannelData(0), buf.numberOfChannels > 1 ? buf.getChannelData(1) : null]; let seed = 4170417;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) | 0; return (seed >>> 0) / 4294967296 * 2 - 1; };
+  for (const z of GLITCHES) {
+    const k = Math.min(3, z.k || 1), g = 0.10 + 0.05 * k, o0 = Math.floor(z.t * sr), len = Math.floor(sr * (0.34 + 0.08 * k)), tl = Math.floor(sr * 0.62);
+    // the static: noise through a band-pass at 1800 Hz, sharp at the front, crackling
+    const w0 = 2 * Math.PI * 1800 / sr, al = Math.sin(w0) / (2 * 0.7), a0 = 1 + al, b0 = al / a0, b2 = -al / a0, a1 = -2 * Math.cos(w0) / a0, a2 = (1 - al) / a0;
+    for (let c = 0; c < 2; c++) { const d = ch[c]; if (!d) continue; let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+      for (let i = 0; i < len && o0 + i < n; i++) { const q = i / len, x = rnd() * (q < 0.08 ? 1 : (1 - q) * (1 - q)) * (rnd() > 0.96 ? 2.5 : 1), y = b0 * x + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; if (o0 + i >= 0) d[o0 + i] += y * g * 1.6; } }
+    // the thump: 110 Hz falling to 32
+    let ph = 0; for (let i = 0; i < tl && o0 + i < n; i++) { const t = i / sr, f = 110 * Math.pow(32 / 110, Math.min(1, t / 0.5)); ph += 2 * Math.PI * f / sr; const v = Math.sin(ph) * (0.18 + 0.07 * k) * Math.pow(0.001 / 0.35, t / 0.6) * Math.min(1, i / (sr * 0.004));
+      for (let c = 0; c < 2; c++) if (ch[c] && o0 + i >= 0) ch[c][o0 + i] += v; }
+  }
+  for (let c = 0; c < 2; c++) { const d = ch[c]; if (!d) continue; for (let i = 0; i < n; i++) { const x = d[i]; if (x > 0.9 || x < -0.9) d[i] = Math.sign(x) * (0.9 + 0.1 * Math.tanh((Math.abs(x) - 0.9) / 0.1)); } }
 }
 
 /* ---------------- playing it ---------------- */
@@ -189,7 +215,7 @@ async function exportVideo(fps = 60) {
     await loadScore();
     await loadAll((i, n, label) => { bar.style.width = (i / n * 100) + '%'; st.textContent = i < n ? `正在搭建真实场景 ${i + 1} / ${n}  ·  ${label}` : ''; });
     frame(0, 1 / 60, false);
-    $('load').hidden = true; $('go').hidden = false; $('exp').hidden = false; st.textContent = `${FW} × ${FH}  ·  F 全屏 fullscreen`;
+    $('load').hidden = true; $('go').hidden = false; $('exp').hidden = false; st.textContent = `${FW} × ${FH}  ·  F 全屏 fullscreen` + (film.pictures > 15 ? `  ·  注意：WebGL 画面 ${film.pictures} 个，超过浏览器上限，个别镜头可能变黑` : '');
     $('go').onclick = play; $('again').onclick = () => location.reload(); $('exp').onclick = () => exportVideo(+Q.get('fps') || 60);
     addEventListener('keydown', (e) => { if (e.code === 'KeyF') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); } if ((e.code === 'Space' || e.code === 'Enter') && !film.playing) { e.preventDefault(); play(); } });
     film.wav = async () => { const b = wavOf(scoreBuf); return new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(b); }); };

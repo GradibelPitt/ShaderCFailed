@@ -486,6 +486,15 @@ const EMPTY = (() => {
   pud.rotation.x = -Math.PI / 2; pud.scale.set(1.1, 1.1, 1); pud.position.copy(polar(pr, pa, helix(pa) + 0.012)); pud.rotation.z = -pa; pud.renderOrder = 1; scene.add(pud);
   return { a, y, group: g, lidPivot, uFill, hanging, pud };
 })();
+// the tag on its foot: the same number as on the case notes on the computer (S-0417). Never mentioned.
+{
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 96; const x = cv.getContext('2d');
+  x.fillStyle = '#1a1716'; x.fillRect(0, 0, 256, 96); x.strokeStyle = '#4a4440'; x.lineWidth = 4; x.strokeRect(6, 6, 244, 84);
+  x.fillStyle = '#d8ccc4'; x.font = 'bold 50px monospace'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('S-0417', 128, 50);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.1), new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(0.32, 0.27, 0.26), fog: false }));
+  tag.position.set(0, 0.24, 0.5); tag.rotation.x = -0.25; EMPTY.group.add(tag);
+}
 
 /* ---------------- outside: the field of towers, and the sky ---------------- */
 const FAR = { towers: null, sky: null };
@@ -546,6 +555,13 @@ const FAR = { towers: null, sky: null };
       gl_FragColor = vec4(c, 1.0);
     }` }));
   sky.renderOrder = -10; scene.add(sky); FAR.sky = sky;
+  // far out past the openings, a single red light that beats, higher than the rest: the Spire (the story map: seen again from the roof)
+  { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const x = cv.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,90,70,1)'); gr.addColorStop(0.18, 'rgba(255,40,30,0.55)'); gr.addColorStop(1, 'rgba(255,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+    const sm = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), blending: THREE.AdditiveBlending, depthWrite: false, fog: false, transparent: true });
+    const sp = new THREE.Sprite(sm); sp.position.set(-3000, 420, 140); sp.scale.setScalar(150); sp.renderOrder = -9; sp.frustumCulled = false;
+    sp.onBeforeRender = () => { const k = 0.5 + 0.5 * Math.sin(U.uTime.value * 1.3); sm.opacity = 0.35 + 0.65 * k * k; };
+    sky.add(sp); }
 }
 
 /* ---------------- rain ---------------- */
@@ -678,6 +694,7 @@ addEventListener('blur', () => { for (const k in keys) keys[k] = false; dragging
 function step(dt) {
   if (keys.ArrowLeft) P.yaw += 1.8 * dt; if (keys.ArrowRight) P.yaw -= 1.8 * dt;
   if (keys.ArrowUp) P.pitch = Math.min(1.5, P.pitch + 1.3 * dt); if (keys.ArrowDown) P.pitch = Math.max(-1.5, P.pitch - 1.3 * dt);
+  if (window.SCF_FLY && SCF_FLY(P.pos, P.yaw, P.pitch, dt, P.vel, RUN)) { P.ground = false; return; }   // Admin settings: Noclip / Free fly
   let fw = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), st = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0); const il = Math.hypot(fw, st); if (il > 1) { fw /= il; st /= il; }
   const spd = keys.ShiftLeft || keys.ShiftRight ? RUN : WALK, sy = Math.sin(P.yaw), cy = Math.cos(P.yaw);
   const wx = (-sy * fw + cy * st) * spd, wz = (-cy * fw - sy * st) * spd, k = 1 - Math.exp(-(P.ground ? 10 : 2) * dt);
@@ -980,8 +997,8 @@ function drawTube() {
 // "E": shown while the lid is to be pushed
 const EKEY = document.createElement('div');
 EKEY.innerHTML = '<b>E</b>';
-EKEY.style.cssText = "position:fixed;left:50%;bottom:17%;transform:translateX(-50%);display:none;pointer-events:none;z-index:6;font:700 24px/1 system-ui,sans-serif";
-EKEY.firstChild.style.cssText = 'display:block;min-width:34px;padding:8px 10px;text-align:center;border-radius:9px;background:rgba(255,236,230,.9);color:#3a0f0c;box-shadow:0 0 22px rgba(255,60,40,.45);transition:transform .08s';
+EKEY.style.cssText = "position:fixed;left:50%;bottom:17%;transform:translateX(-50%);display:none;pointer-events:none;z-index:6;font:600 15px/1 'Segoe UI',system-ui,sans-serif";
+EKEY.firstChild.style.cssText = 'display:block;min-width:16px;padding:6px 8px;text-align:center;border:1px solid rgba(255,230,220,.6);background:rgba(10,8,10,.55);color:#fff;text-shadow:0 0 4px #000;box-shadow:0 0 12px rgba(255,235,230,.18);transition:transform .08s';   // the framed key of the final boss fight
 document.body.appendChild(EKEY);
 const ease = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -1013,6 +1030,7 @@ function introTick(dt) {
   if (I.phase === 'wait') { if (window.SCF_LOADING && SCF_LOADING.active) { grade.uniforms.uLid.value = 1; } else { I.phase = 'film'; initAudio(); } }
   if (I.phase !== 'wait') I.t += dt;
   const t = I.t;
+  if (t > 4.8 && !I.ach) { I.ach = true; if (window.SCF_ACH) window.SCF_ACH.unlock('wake2'); }   // the eyes are open: Wake up (js/achieve.js)
   // where your head is: in the pod, drifting a little in the fluid
   const fl = I.phase === 'out' ? 0 : 1;
   camera.position.copy(G.localToWorld(_hp.copy(EYE_L)));
@@ -1093,7 +1111,8 @@ const NAME = { el: null, on: false, off: false };
   document.body.appendChild(el);
   const sm = el.querySelector('small'); sm.style.cssText = 'display:block;margin-top:10px;font-size:15px;letter-spacing:.6em;text-indent:.6em;color:#b39a98';
 }
-if (window.SCF_G) window.SCF_G.setPages(() => [{ t: 'The Black Tower', html: '<p>A tower full of sleepers. Thousands of them, all dreaming.</p><p>One of the pods is open, and empty.</p><p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to walk, hold <kbd>Shift</kbd> to run, <kbd>Space</kbd> to jump. The walkway goes up, and down, as far as you like.</p>' }]);
+// the G book: photos of what to look for, no instructions (user 2026-12-10)
+if (window.SCF_G) window.SCF_G.setPages(() => [{ img: 'img/help-bt-tower.jpg', cap: 'the black tower', t: 'The Black Tower', b: '' }]);
 
 /* ---------------- the fight (js/towercombat.js) ---------------- */
 const START = { th: P.th, pos: P.pos.clone(), yaw: P.yaw, pitch: P.pitch };
@@ -1101,7 +1120,7 @@ const COMBAT = initCombat({
   scene, camera, composer, renderer, U, metalMat, kindGeom, P, keys, canvas, INTRO, EMPTY, grade, modelPath: 'models/',
   C: { PITCH, R_IN, R_OUT, R_PLAT0, R_PLAT1, BR_W },
   ac: () => AC, out: () => out, verb: () => verb, time: () => U.uTime.value,
-  basePage: { t: 'The Black Tower', html: '<p>A tower full of sleepers. Thousands of them, all dreaming.</p><p>One of the pods is open, and empty.</p><p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to walk, hold <kbd>Shift</kbd> to run, <kbd>Space</kbd> to jump. The walkway goes up, and down, as far as you like.</p>' },
+  basePage: { img: 'img/help-bt-tower.jpg', cap: 'the black tower', t: 'The Black Tower', b: '' },
   respawn() { P.th = START.th; P.k = 0; P.pos.copy(START.pos); P.yaw = START.yaw; P.pitch = START.pitch; P.vel.set(0, 0, 0); P.ground = true; },
 });
 /* ---------------- the lift, and what is under the tower (js/towerdeep.js) ---------------- */
@@ -1110,10 +1129,20 @@ const DEEP = initDeep({
   ac: () => AC, out: () => out, verb: () => verb, footstep, setStand(fn) { EXTRA_STAND = fn; },
 });
 
+/* ---------------- the pocket watch (js/watch.js): the wheel swaps the pistol and the watch; with the watch in hand left click holds the
+   drones, the climbers, the deep and its shots still, right click runs you back 3 s ---------------- */
+if (window.SCF_WATCH) window.SCF_WATCH.join({ stop: true, ownHand: true,
+  snap: () => [P.pos.x, P.pos.y, P.pos.z, P.th, P.k],
+  load(a, end) { P.pos.set(a[0], a[1], a[2]); P.th = a[3]; P.k = Math.round(a[4]); P.vel.set(0, 0, 0); if (end) P.ground = false; },
+  canUse: () => !INTRO.on && !COMBAT.frozen && !DEEP.locked(),   // (not in the pod, the drone cutscene, dying, the lift ride, the Shepherd's entrance, between levels)
+  anchor: () => COMBAT.ammoEl,
+});
+
 /* ---------------- loop ---------------- */
 canvas.style.display = 'block';
 let last = -1, fadeT = 0, beatPrev = 0, dripT = 2, bubT = 1;
 const WOKE = INTRO.on;   // came in through the pod: no fade in, the eyes do that
+if (!INTRO.on) setTimeout(() => { if (window.SCF_ACH) window.SCF_ACH.unlock('wake2'); }, 3000);   // (#nointro: no pod, the achievement anyway)
 function frame(now) {
   requestAnimationFrame(frame);
   if (last < 0) last = now; const dt = clamp((now - last) / 1000, 0, 1 / 20); last = now; U.uTime.value += dt;
@@ -1121,12 +1150,13 @@ function frame(now) {
   const time = U.uTime.value;
   if (INTRO.on) { introTick(dt); if (INTRO.openT < 0 && INTRO.phase !== 'wait' && (bubT -= dt) < 0) { bubT = 0.15 + Math.random() * 0.9; bubble(); } }
   else {
-    const pz = !!(window.SCF_G && window.SCF_G.isOpen());
+    const pz = !!(window.SCF_G && window.SCF_G.isOpen()) || !!(window.SCF_INSPECT && window.SCF_INSPECT.busy());   // (the book open, or a thing held up close: js/inspect.js)
     if (!pz) DEEP.pre(dt);
-    if (!pz && !COMBAT.frozen && !DEEP.locked()) { if (DEEP.inDeep()) DEEP.step(dt); else step(dt); }
+    const rewound = !pz && !!window.SCF_WATCH && window.SCF_WATCH.frame(dt);   // (the watch carries you back; no walking meanwhile)
+    if (!pz && !rewound && !COMBAT.frozen && !DEEP.locked()) { if (DEEP.inDeep()) DEEP.step(dt); else step(dt); }
     placeCamera();
   }
-  if (!(window.SCF_G && window.SCF_G.isOpen())) { COMBAT.tick(dt, U.uTime.value); DEEP.tick(dt, U.uTime.value); }
+  if (!(window.SCF_G && window.SCF_G.isOpen()) && !(window.SCF_INSPECT && window.SCF_INSPECT.busy())) { COMBAT.tick(dt, U.uTime.value); DEEP.tick(dt, U.uTime.value); }
   const under = DEEP.under();   // (how far down you have gone: the tower's weather and sirens fade away above you)
   // the tower is drawn round you: thirteen turns, moved a whole turn at a time so nothing seems to move
   const kc = Math.floor(camera.position.y / PITCH); tower.position.y = kc * PITCH; U.uTurn.value = kc;

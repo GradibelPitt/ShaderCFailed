@@ -32,7 +32,7 @@ export function boothLayout(HALL, YD, DCOR) {
   // 2.6 m over it and the lenses look out a metre above that floor, through the glass. A stair climbs to it from the service corridor.
   const PY = YD + 3.6, BF = PY - 1.0;
   const BOOTH = { x0: SX - 6, x1: SX + 6, z0: ZF - 4.6, z1: ZF, c: BF + 3.2 };
-  const WIN = { x0: SX - 4, x1: SX + 4, y0: BF + 0.12, y1: BF + 1.55 };     // low sill (you are small); the ports' height is inside it
+  const WIN = { x0: SX - 4, x1: SX + 4, y0: BF + 0.62, y1: BF + 1.95 };     // at a grown-up's eye (you are full size in the cinema: js/store.js); the ports' height is inside it
   const DOOR = { z0: HALL.z0 - 3.0, z1: HALL.z0 - 1.8, y1: YD + 2.4 };      // in the service corridor's east wall, 2 m in from the exit door
   const PASS = { x0: DCOR.x1, x1: BOOTH.x0, z0: DOOR.z0, z1: DOOR.z1, c: BF + 2.6 };   // the stair up
   return { SX, ZF, BOOTH, WIN, DOOR, PASS, YD, PY, BF, rects: [BOOTH, PASS] };
@@ -61,7 +61,7 @@ export function buildBooth(C) {
   /* the pool hall, as seen from up here (its own little scene)        */
   /* ---------------------------------------------------------------- */
   // in the playroom's own measures (js/playroom.js): room x -7.2..7.2, z -5..25, 3.6 high; pool x -4.2..4.2, z 10..22; pit x -1.1..1.9, z 0.7..3.3
-  const S = 0.4, WB = new V3(SX, (WIN.y0 + WIN.y1) / 2, HALL.z0), WP = new V3(0.4, 3.0, -4.4);   // window centre here, and there; scale there/here
+  const S = 0.4, WB = new V3(SX, (WIN.y0 + WIN.y1) / 2, HALL.z0), WP = new V3(0.4, 3.28, -4.4);   // window centre here, and there (high, so you look down over the slide by the wall at him); scale there/here
   const clipPlane = new THREE.Plane(new V3(0, 0, 1), -WP.z);
   // the room itself is the playroom's own, built by the same code (js/poolview.js, copied from js/playroom.js)
   const PVB = buildPoolView(renderer), PV = PVB.scene, PIT = { ...PVB.PIT, h: PVB.PIT.rimH, t: PVB.PIT.rimT };
@@ -284,7 +284,9 @@ export function buildBooth(C) {
   /* ---------------------------------------------------------------- */
   // three rounds, always the same: steady, faster, then long-short-short
   const ROUNDS = [Array(8).fill(1.6), Array(8).fill(1.15), [1.5, 0.75, 0.75, 1.5, 0.75, 0.75, 1.5, 0.75, 0.75]];
-  const WINDOW = 0.24, ALLOW = 2, IMP = 0.78;   // IMP: flight time, release to the glass; a press on the release or on the hit both count
+  // Forgiving (the user: roughly in time is enough): a press anywhere from WINDOW before he lets go to WINDOW after the ball hits the glass
+  // takes the earliest throw still open; a press far from any throw (STRAY) is a mistake; more than ALLOW mistakes in a round and it is lost.
+  const WINDOW = 0.45, ALLOW = 4, IMP = 0.78, STRAY = 0.9;   // IMP: flight time, release to the glass
   const G = { state: 'idle', ch: 0, t0: 0, round: 0, throws: [], miss: 0, hitN: 0, stat: 0, portal: 0, tear: 0, flash: 0, flashC: new THREE.Color(), freeze: -1, look: 0 };
   let time = 0, perf0 = performance.now();
   const nowT = () => time + Math.min(0.05, (performance.now() - perf0) / 1000);
@@ -304,9 +306,9 @@ export function buildBooth(C) {
     roar(); capT = 0.18;
     if (G.state !== 'play') return;
     const t = nowT(); let best = null, bd = 1e9;
-    for (const th of G.throws) { if (th.judged) continue; const d = Math.min(Math.abs(t - th.t), Math.abs(t - th.t - IMP)); if (d < bd) { bd = d; best = th; } }
-    if (best && bd <= WINDOW) { best.judged = true; best.hit = true; G.hitN++; G.flash = 1; G.flashC.set(0x3aff6a); }
-    else judgeMiss();
+    for (const th of G.throws) { if (th.judged) continue; const d = t < th.t ? th.t - t : t > th.t + IMP ? t - th.t - IMP : 0; if (d <= WINDOW) { best = th; break; } bd = Math.min(bd, d); }
+    if (best) { best.judged = true; best.hit = true; G.hitN++; G.flash = 1; G.flashC.set(0x3aff6a); }
+    else if (bd > STRAY) judgeMiss();   // nowhere near a throw; just early or late for one, it is let go
   }
   function fail() { setState('fail'); G.freeze = time; }
   function win() { setState('win'); G.freeze = time; }

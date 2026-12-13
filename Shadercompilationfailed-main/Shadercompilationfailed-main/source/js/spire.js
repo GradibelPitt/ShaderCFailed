@@ -15,6 +15,9 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { buildSpireVault, VolumetricPass, CZ as VCZ } from './spirevault.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('c'), FADE = $('fade'), EP = $('ep'), HINT = $('hint'), TERM = $('term');
@@ -26,18 +29,39 @@ const EYE = 1.65;
 
 /* ---------------- renderer ---------------- */
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+const LITE = /[?&]lite\b/.test(location.search);   // ?lite: no ambient occlusion, smaller shadow map, one sample per pixel (for weak graphics cards)
+renderer.setPixelRatio(LITE ? 1 : Math.min(devicePixelRatio, 1.75));
 renderer.setSize(innerWidth, innerHeight, false);
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;   // nothing that throws a shadow moves: drawn once (needsUpdate)
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 2000);
 camera.rotation.order = 'YXZ';
 const room = new THREE.Scene(), hub = new THREE.Scene();
-const composer = new EffectComposer(renderer);
+const PR = renderer.getPixelRatio();
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(Math.round(innerWidth * PR), Math.round(innerHeight * PR), { type: THREE.HalfFloatType, samples: LITE ? 0 : 4 }));
 const rpass = new RenderPass(room, camera); composer.addPass(rpass);
 const bloom = new THREE.Vector2(innerWidth, innerHeight);
-const bloomPass = new UnrealBloomPass(bloom, 0.6, 0.45, 0.8); composer.addPass(bloomPass);
+const bloomPass = new UnrealBloomPass(bloom, 0.5, 0.62, 0.9); composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
+// the print: shadows pushed a little toward sea green, a touch of colour fringe at the corners, vignette, fine grain
+const GRADE = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 } },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime; varying vec2 vUv;
+  float hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+  void main(){
+    vec2 c = vUv - 0.5; float r2 = dot(c, c); vec2 d = c * (0.0004 + r2 * 0.0035);
+    vec3 col = vec3(texture2D(tDiffuse, vUv - d).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv + d).b);
+    float l = dot(col, vec3(0.299, 0.587, 0.114));
+    col = mix(col, col * vec3(0.90, 1.02, 1.0) + vec3(0.0, 0.004, 0.004), (1.0 - l) * 0.6);
+    col = mix(vec3(l), col, 1.06);
+    col *= 1.0 - 0.42 * smoothstep(0.12, 0.72, r2);
+    col += (hash(gl_FragCoord.xy + fract(uTime) * 311.0) - 0.5) * 0.022 * (1.0 - 0.6 * l);
+    gl_FragColor = vec4(col, 1.0);
+  }`,
+});
+composer.addPass(GRADE);
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight, false); composer.setSize(innerWidth, innerHeight);
@@ -73,6 +97,7 @@ function walk(dt) {
   if (!blocked(P.pos.x + dx, P.pos.z)) P.pos.x += dx;
   if (!blocked(P.pos.x, P.pos.z + dz)) P.pos.z += dz;
   P.bob += l * dt * 9; P.pos.y = 0;
+  if (cols === ROOM_COLS) V.clamp(P.pos);   // the vault is round: its glass, the racks along it, the spire's foot (js/spirevault.js)
 }
 
 /* ---------------- input ---------------- */
@@ -148,11 +173,14 @@ function swell(sec) {   // the link: a rising tone and a rush of noise, then cut
 /* =====================================================================================
    THE CONTROL ROOM
    ===================================================================================== */
-// x across (-13.4 .. 13.4), z along (+6 the door you came in by .. -30 the far wall), 9 m high
-const RX = 13.4, RZ0 = 6, RZ1 = -30, RH = 9;
+// The room is a round vault of glass and iron: its axis, and the spire of cable that stands on it, at (0, VCZ); 30 m from there to the glass.
+// The door you came in by is at z = +6. What the place looks like, and its light, is js/spirevault.js; here is what you do in it.
+const RZ0 = 6;
+const CHZ = VCZ + 13.4;                     // the link chair, in front of the spire and facing it
+const CUZ = VCZ - 8.9;                      // the Kernel's housing, round the back, half in the roots
+const CONX = 2.5, CONZ = VCZ + 10.5;        // the root terminal, at the mound's foot
 const MAT = {
   wall: std({ color: 0x1a1d22, roughness: 0.85, metalness: 0.1 }),
-  floor: null,
   ceil: std({ color: 0x0c0d10, roughness: 0.9 }),
   metal: std({ color: 0x2b2f35, roughness: 0.45, metalness: 0.8 }),
   dark: std({ color: 0x0d0f12, roughness: 0.5, metalness: 0.6 }),
@@ -166,36 +194,11 @@ const MAT = {
   pink: new THREE.MeshBasicMaterial({ color: 0xff5fb4 }),
   glass: new THREE.MeshBasicMaterial({ color: 0x9fb0c8, transparent: true, opacity: 0.05, depthWrite: false }),
 };
-{ // polished dark floor with a faint tile grid
-  const t = canvasTex(512, 512, (g, w, h) => { g.fillStyle = '#16181c'; g.fillRect(0, 0, w, h); g.strokeStyle = '#0a0b0d'; g.lineWidth = 4; g.strokeRect(0, 0, w, h);
-    for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(255,255,255,${Math.random() * 0.025})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); } });
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(RX * 2 / 1.2, (RZ0 - RZ1) / 1.2);
-  MAT.floor = std({ map: t, roughness: 0.28, metalness: 0.35 });
-}
 room.background = new THREE.Color(0x000000);
-room.fog = new THREE.Fog(0x05070b, 30, 90);
-room.add(new THREE.HemisphereLight(0x3a4a66, 0x14161a, 0.9));
-const RW = RX * 2, RL = RZ0 - RZ1, RCZ = (RZ0 + RZ1) / 2;
-{
-  const fl = new THREE.Mesh(new THREE.PlaneGeometry(RW, RL), MAT.floor); fl.rotation.x = -Math.PI / 2; fl.position.set(0, 0, RCZ); room.add(fl);
-  const ce = new THREE.Mesh(new THREE.PlaneGeometry(RW, RL), MAT.ceil); ce.rotation.x = Math.PI / 2; ce.position.set(0, RH, RCZ); room.add(ce);
-  // end walls
-  addBox(room, RW, RH, 0.4, MAT.wall, 0, RH / 2, RZ1 - 0.2);
-  addBox(room, RW / 2 - 1.8, RH, 0.4, MAT.wall, -(RW / 4 + 0.9), RH / 2, RZ0 + 0.2);
-  addBox(room, RW / 2 - 1.8, RH, 0.4, MAT.wall, RW / 4 + 0.9, RH / 2, RZ0 + 0.2);
-  addBox(room, 3.6, RH - 3.6, 0.4, MAT.wall, 0, 3.6 + (RH - 3.6) / 2, RZ0 + 0.2);
-  // side walls: solid up to 5 m, then a band of tall windows to 8.4, then wall to the ceiling
-  for (const s of [-1, 1]) {
-    addBox(room, 0.4, 5, RL, MAT.wall, s * (RX + 0.2), 2.5, RCZ);
-    addBox(room, 0.4, RH - 8.4, RL, MAT.wall, s * (RX + 0.2), 8.4 + (RH - 8.4) / 2, RCZ);
-    for (let z = RZ0; z >= RZ1; z -= 4) addBox(room, 0.5, 3.4, 0.35, MAT.metal, s * (RX + 0.2), 6.7, z);
-    const gl = new THREE.Mesh(new THREE.PlaneGeometry(RL, 3.4), MAT.glass); gl.rotation.y = -s * Math.PI / 2; gl.position.set(s * (RX + 0.05), 6.7, RCZ); room.add(gl);
-  }
-  // ceiling light strips (cold) and the few lamps that actually light the room
-  for (const x of [-5, 5]) { const st = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, RL - 4), MAT.strip); st.position.set(x, RH - 0.05, RCZ); room.add(st); }
-  for (const z of [3, -6, -15, -24]) { const l = new THREE.PointLight(0xaabfff, 26, 20, 1.6); l.position.set(0, RH - 1.2, z); room.add(l); }
-}
-cols.push([-RX - 1, RZ0, RX + 1, RZ0 + 2], [-RX - 1, RZ1 - 2, RX + 1, RZ1 + 0.4], [-RX - 2, RZ1, -10.4, RZ0], [10.4, RZ1, RX + 2, RZ0]);
+const LIST_TEX = canvasTex(1600, 600, () => {});   // the patient list (paintWall), shown on the wide monitor in the spire's foot
+const RACKS = [{ a: -Math.PI / 2, half: 0.62, r: 25.2 }, { a: Math.PI / 2, half: 0.62, r: 25.2 }];   // where the robots hang: two stretches of the wall
+const V = buildSpireVault({ scene: room, renderer, chairZ: CHZ, cubeZ: CUZ, console: { x: CONX, z: CONZ }, listTex: LIST_TEX, racks: RACKS, lite: LITE });
+const ROOM_COLS = cols;
 
 /* the door you came in by: two heavy leaves that slide shut behind you */
 const DOOR = { t: 0, l: null, r: null, done: false };
@@ -204,47 +207,9 @@ const DOOR = { t: 0, l: null, r: null, done: false };
   for (const d of [DOOR.l, DOOR.r]) addBox(d, 0.04, 3.2, 0.27, MAT.dark, 0, 0, 0);
   const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.05), new THREE.MeshBasicMaterial({ color: 0xff3a3a })); lamp.position.set(0, 3.85, RZ0 - 0.02); room.add(lamp); DOOR.lamp = lamp;
   // outside, behind the open leaves: wet black night, the bridge rail and the rain
-  const night = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ color: 0x020306 })); night.position.set(0, 2, RZ0 + 1.2); night.rotation.y = Math.PI; room.add(night);
+  const night = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ color: 0x020306 })); night.position.set(0, 2, RZ0 + 0.78); night.rotation.y = Math.PI; room.add(night);
 }
 
-/* the view through the windows: the tower field at night, far below, every tower covered in small lights, rain on everything */
-const OUT = new THREE.ShaderMaterial({
-  side: THREE.BackSide, depthWrite: false, fog: false,
-  uniforms: { uTime: { value: 0 } },
-  vertexShader: `varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-  fragmentShader: `varying vec3 vD; uniform float uTime;
-  float h1(float n){ return fract(sin(n * 127.1) * 43758.5453); }
-  float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-  void main(){
-    vec3 d = normalize(vD); float a = atan(d.x, d.z) / 6.2831853 + 0.5, e = d.y;
-    vec3 col = mix(vec3(0.012, 0.016, 0.03), vec3(0.004, 0.006, 0.014), smoothstep(0.3, 0.9, e));
-    float fl = pow(max(0.0, sin(uTime * 0.7) * sin(uTime * 2.3 + 1.0)), 12.0);   // the sky flashes (they come from here)
-    col += vec3(0.25, 0.28, 0.4) * fl * smoothstep(-0.1, 0.5, e);
-    for (int k = 0; k < 4; k++) {
-      float fk = float(k), N = 70.0 * (fk + 1.0) * (fk + 1.0) * 0.7 + 50.0;
-      float u = a * N, c = floor(u), fx = fract(u);
-      float top = 0.52 - fk * 0.11 - h1(c + fk * 31.0) * 0.16, w = 0.55 + h1(c * 3.1 + fk) * 0.35;
-      if (e < top && abs(fx - 0.5) < w * 0.5) {
-        float shade = 0.012 + 0.01 * (3.0 - fk) / 3.0;
-        vec3 tc = vec3(shade * 0.8, shade * 0.85, shade * 1.1);
-        vec2 g = vec2(fx * 6.0, (top - e) * (180.0 / (fk + 1.0)));
-        vec2 gi = floor(g), gf = fract(g);
-        float lit = step(0.62, h2(gi + c * 7.0 + fk)) * smoothstep(0.35, 0.0, length(gf - 0.5));
-        float blink = 0.6 + 0.4 * sin(uTime * (1.0 + h2(gi + c) * 3.0) + h2(gi * 1.3 + c) * 6.0);
-        vec3 lc = mix(vec3(1.0, 0.75, 0.45), vec3(0.6, 0.85, 1.0), h2(gi + c * 0.7));
-        tc += lc * lit * blink * (0.9 / (1.0 + fk * 0.6));
-        float pink = step(0.995, h2(gi * 0.37 + c * 1.9 + fk)) * smoothstep(0.45, 0.0, length(gf - 0.5));   // a pod, beating
-        tc += vec3(1.0, 0.3, 0.65) * pink * (0.5 + 0.5 * sin(uTime * 3.0 + c));
-        col = mix(col, tc, 1.0 - fk * 0.12);
-      }
-    }
-    col = mix(col, vec3(0.03, 0.035, 0.05), smoothstep(0.0, -0.4, e) * 0.6);   // haze down in the gaps
-    float r = h2(vec2(floor(a * 900.0), floor(e * 30.0 + uTime * 9.0 + h1(floor(a * 900.0)) * 30.0)));
-    col += vec3(0.5, 0.55, 0.65) * step(0.985, r) * 0.08;   // rain
-    gl_FragColor = vec4(col, 1.0);
-  }`,
-});
-{ const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 48, 24), OUT); sky.position.set(0, 0, RCZ); room.add(sky); }
 
 /* Dr. Lin, switched off: one robot baked to three merged geometries, then hung by the dozen on the racks (instanced) */
 function linParts() {
@@ -277,55 +242,64 @@ function linParts() {
 const LIN = linParts();
 const RACK = { mats: [], eyeMat: null };
 {
-  const slots = [];
-  for (const s of [-1, 1]) for (const tier of [0.25, 3.75]) for (let z = 3.4; z >= -27.2; z -= 1.7) slots.push([s * 11.7, tier, z, s]);
+  // they hang in two long curves against the glass, left and right, two high, every one turned to face the spire
+  const slots = [], RR = 27.0, DA = 1.7 / RR;
+  for (const s of [-1, 1]) for (const tier of [0.25, 3.75]) for (let j = 0; j < 18; j++) { const a = s * Math.PI / 2 + (j - 8.5) * DA; slots.push([Math.sin(a) * RR, tier, VCZ + Math.cos(a) * RR, a]); }
   const n = slots.length;
-  const inst = (geo, mat) => { const m = new THREE.InstancedMesh(geo, mat, n); room.add(m); return m; };
+  const inst = (geo, mat) => { const m = new THREE.InstancedMesh(geo, mat, n); m.castShadow = true; m.receiveShadow = true; room.add(m); return m; };
   const iS = inst(LIN.shell, MAT.shell), iJ = inst(LIN.joint, MAT.joint), iL = inst(LIN.lens, MAT.lens), iE = inst(LIN.eye, MAT.ringOff);
   const m = new THREE.Matrix4();
-  slots.forEach(([x, y, z, s], i) => { m.copy(M4(x, y, z, 0, s < 0 ? Math.PI / 2 : -Math.PI / 2, 0)); for (const im of [iS, iJ, iL, iE]) im.setMatrixAt(i, m); });
+  slots.forEach(([x, y, z, a], i) => { m.copy(M4(x, y, z, 0, a + Math.PI, 0)); for (const im of [iS, iJ, iL, iE]) im.setMatrixAt(i, m); });
   // the racks: posts, the rail each one hangs from, the upper catwalk with its rail, and a standby lamp per slot
-  const parts = [], box = (w, h, d, x, y, z) => parts.push([new THREE.BoxGeometry(w, h, d), M4(x, y, z)]);
-  for (const s of [-1, 1]) {
-    for (let z = 4.25; z >= -28.2; z -= 1.7 * 2) { box(0.12, 7.2, 0.12, s * 10.6, 3.6, z); box(0.12, 7.2, 0.12, s * 12.9, 3.6, z); }
-    for (const tier of [0.25, 3.75]) { box(0.1, 0.1, 32.6, s * 11.75, tier + 2.15, -11.9); box(2.4, 0.08, 0.08, s * 11.75, tier + 2.15, 4.25); }
-    box(2.6, 0.06, 32.6, s * 11.75, 3.55, -11.9);   // catwalk floor
-    box(0.05, 0.05, 32.6, s * 10.5, 4.6, -11.9); box(0.05, 0.05, 32.6, s * 10.5, 4.1, -11.9);   // its rail
-    box(2.6, 0.12, 32.6, s * 11.75, 0.06, -11.9);   // floor plinth
+  // (a piece of rack at radius r, height y, angle a round the vault: w across the curve, d along it)
+  const parts = [], arc = (w, h, d, r, y, a) => parts.push([new THREE.BoxGeometry(w, h, d), M4(Math.sin(a) * r, y, VCZ + Math.cos(a) * r, 0, a - Math.PI / 2, 0)]);
+  for (const s of [-1, 1]) for (let j = 0; j <= 18; j++) {
+    const a = s * Math.PI / 2 + (j - 9) * DA;                                   // the gap before slot j
+    if (j % 2 === 0) { arc(0.12, 7.2, 0.12, RR - 1.1, 3.6, a); arc(0.12, 7.2, 0.12, RR + 1.2, 3.6, a); }
+    if (j === 18) break;
+    const am = a + DA / 2, seg = 1.76;
+    for (const tier of [0.25, 3.75]) arc(0.1, 0.1, seg, RR + 0.05, tier + 2.15, am);   // the rail each one hangs from
+    arc(2.6, 0.06, seg, RR + 0.05, 3.55, am);                                           // catwalk floor
+    arc(0.05, 0.05, seg, RR - 1.2, 4.6, am); arc(0.05, 0.05, seg, RR - 1.2, 4.1, am);   // its rail
+    arc(2.6, 0.12, seg, RR + 0.05, 0.06, am);                                           // floor plinth
   }
-  room.add(new THREE.Mesh(bake(parts), MAT.metal));
+  { const rk = new THREE.Mesh(bake(parts), MAT.metal); rk.castShadow = true; rk.receiveShadow = true; room.add(rk); }
   const led = new THREE.InstancedMesh(new THREE.BoxGeometry(0.06, 0.03, 0.03), new THREE.MeshBasicMaterial({ color: 0xffffff }), n), c = new THREE.Color();
-  slots.forEach(([x, y, z, s], i) => { led.setMatrixAt(i, M4(s * 10.62, y + 2.0, z, 0, 0, 0)); led.setColorAt(i, c.setHex(Math.random() < 0.08 ? 0xff3030 : 0x2dff7a).multiplyScalar(0.8)); });
-  room.add(led);
+  slots.forEach(([x, y, z, a], i) => { led.setMatrixAt(i, M4(Math.sin(a) * (RR - 1.08), y + 2.0, VCZ + Math.cos(a) * (RR - 1.08), 0, a, 0)); led.setColorAt(i, c.setHex(Math.random() < 0.08 ? 0xff3030 : 0x2dff7a).multiplyScalar(0.8)); });
+  led.userData.noAO = true; room.add(led);
+  // a low work light before each rack, so that the lower row is not lost in the dark
+  for (const s of [-1, 1]) { const L = new THREE.PointLight(0x86ffd2, 42, 24, 2); L.position.set(s * (RR - 5.2), 1.5, VCZ); room.add(L); }
 }
 // one more, by itself, hanging by the chair: the one whose eye comes on when you go in
 const LIN1 = new THREE.Group();
 {
   const eyeMat = std({ color: 0x0a1414, emissive: 0x52f0e0, emissiveIntensity: 0, roughness: 0.4 });
   LIN1.add(new THREE.Mesh(LIN.shell, MAT.shell), new THREE.Mesh(LIN.joint, MAT.joint), new THREE.Mesh(LIN.lens, MAT.lens), new THREE.Mesh(LIN.eye, eyeMat));
-  LIN1.position.set(-4.2, 0.2, -25.6); LIN1.rotation.y = 0.75; room.add(LIN1); LIN1.userData.eye = eyeMat;
-  addBox(room, 0.08, 7, 0.08, MAT.metal, -4.2, 5.5, -25.62);
-  cols.push([-4.55, -25.95, -3.85, -25.25]);
+  LIN1.position.set(-4.2, 0.2, CHZ - 2.6); LIN1.rotation.y = 0.75; room.add(LIN1); LIN1.userData.eye = eyeMat;
+  LIN1.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  addBox(room, 0.08, 7, 0.08, MAT.metal, -4.2, 5.5, CHZ - 2.62).castShadow = true;
+  cols.push([-4.55, CHZ - 2.95, -3.85, CHZ - 2.25]);
 }
 
-/* the Kernel's housing: a black sealed cube on a low plinth, red seams, cables up into the ceiling. Nothing here opens it. */
+/* the Kernel's housing: a black sealed cube on a low plinth, red seams, round the back of the spire with the roots grown over its foot and
+   heavy lines from its top up into the trunk (js/spirevault.js). Nothing here opens it. */
 const CORE = { g: new THREE.Group(), light: null };
 {
-  const g = CORE.g; g.position.set(0, 0, -12); room.add(g);
+  const g = CORE.g; g.position.set(0, 0, CUZ); room.add(g);
   addBox(g, 4.6, 0.4, 4.6, MAT.dark, 0, 0.2, 0);
   const cube = addBox(g, 3.2, 3.2, 3.2, MAT.core, 0, 2.0, 0);
   const seams = [];
   for (const y of [1.0, 2.0, 3.0]) seams.push([new THREE.BoxGeometry(3.23, 0.02, 3.23), M4(0, y, 0)]);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) seams.push([new THREE.BoxGeometry(0.025, 3.2, 0.025), M4(sx * 1.605, 2, sz * 1.605)]);
   CORE.seam = new THREE.Mesh(bake(seams), MAT.seam); g.add(CORE.seam);
-  for (const [x, z] of [[-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, RH - 3.6, 10), MAT.dark); c.position.set(x, 3.6 + (RH - 3.6) / 2, z); g.add(c); }
-  CORE.light = new THREE.PointLight(0xff2222, 4, 9, 1.8); CORE.light.position.set(0, 2, 3); g.add(CORE.light);
+  CORE.light = new THREE.PointLight(0xff2222, 4, 11, 1.8); CORE.light.position.set(0, 2, -3); g.add(CORE.light);   // on its outer face, the side you can walk up to
+  cube.castShadow = true; cube.receiveShadow = true;
   cube.userData.act = { label: 'Kernel housing', run: () => say('Sealed. No seam gives. It does not answer from out here.') };
   CORE.hit = cube;
 }
-cols.push([-2.4, -14.4, 2.4, -9.6]);
+cols.push([-2.4, CUZ - 2.4, 2.4, CUZ + 2.4]);
 
-/* the far wall: LUCID CARE, and the patient screen under it */
+/* LUCID CARE, in pale letters on the door's bulkhead behind you; and the patient screen: the wide monitor low in the spire's face */
 const WALL = {};
 {
   const t = canvasTex(2048, 360, (g, w, h) => {
@@ -333,12 +307,11 @@ const WALL = {};
     g.font = '300 210px "Segoe UI","Helvetica Neue",Arial,sans-serif'; if (g.letterSpacing !== undefined) g.letterSpacing = '40px'; g.fillText('LUCID CARE', w / 2, h * 0.42);
     g.font = '400 46px "Segoe UI",Arial,sans-serif'; if (g.letterSpacing !== undefined) g.letterSpacing = '18px'; g.fillStyle = '#8b96a6'; g.fillText('KERNEL HEALTH SYSTEMS  ·  SPIRE NODE 01', w / 2, h * 0.86);
   });
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(12, 12 * 360 / 2048), new THREE.MeshBasicMaterial({ map: t, transparent: true, toneMapped: false, color: 0xbfc6d0 }));
-  sign.position.set(0, 7.75, RZ1 + 0.02); room.add(sign);
-  const scr = canvasTex(1600, 600, () => {}); WALL.tex = scr;
-  const frame = addBox(room, 9.4, 3.6, 0.2, MAT.dark, 0, 4.4, RZ1 + 0.1);
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(9, 3.375), new THREE.MeshBasicMaterial({ map: scr, toneMapped: false })); m.position.set(0, 4.4, RZ1 + 0.21); room.add(m);
-  m.userData.act = { label: 'Patient list', run: () => say(T.granted ? 'S-0417. ROOT SESSION. LINK CHAIR READY.' : 'S-0417. RE-ADMIT SCHEDULED.') }; WALL.hit = m; frame.userData.act = m.userData.act;
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(7.4, 7.4 * 360 / 2048), new THREE.MeshBasicMaterial({ map: t, transparent: true, color: 0x4f7a72 }));
+  sign.position.set(0, 4.62, RZ0 + 0.19); sign.rotation.y = Math.PI; room.add(sign);
+  WALL.tex = LIST_TEX;
+  const m = V.list.userData.glass;
+  m.userData.act = { label: 'Patient list', reach: 9, run: () => say(T.granted ? 'S-0417. ROOT SESSION. LINK CHAIR READY.' : 'S-0417. RE-ADMIT SCHEDULED.') }; WALL.hit = m;
   WALL.ids = []; for (let i = 0; i < 400; i++) WALL.ids.push('S-' + String(1000 + Math.floor(Math.random() * 8999)).padStart(4, '0'));
 }
 function paintWall(time) {
@@ -364,7 +337,7 @@ function paintWall(time) {
 /* the chair under the cable, lit pink like the pods, and the terminal beside it */
 const CHAIR = { g: new THREE.Group(), plug: null, light: null };
 {
-  const g = CHAIR.g; g.position.set(0, 0, -23); room.add(g);   // it faces the far wall (-z)
+  const g = CHAIR.g; g.position.set(0, 0, CHZ); room.add(g);   // it faces the spire (-z)
   const pad = std({ color: 0x1b1c20, roughness: 0.7 });
   addBox(g, 0.5, 0.45, 0.5, MAT.metal, 0, 0.225, 0);
   const seat = addBox(g, 0.7, 0.14, 0.75, pad, 0, 0.55, -0.05);
@@ -375,39 +348,41 @@ const CHAIR = { g: new THREE.Group(), plug: null, light: null };
   for (const s of [-1, 1]) { const st = addBox(g, 0.025, 1.0, 0.03, MAT.pink, s * 0.36, 1.05, 0.48); st.rotation.x = -0.32; }
   const ring = new THREE.Mesh(new THREE.RingGeometry(1.15, 1.22, 64), MAT.pink); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.01; g.add(ring);
   CHAIR.light = new THREE.PointLight(0xff4fa8, 5, 7, 1.6); CHAIR.light.position.set(0, 1.2, 0.2); g.add(CHAIR.light);
-  // the cable: down from the ceiling on a boom, ending in the link that goes in behind the head
-  const boom = addBox(room, 0.16, 0.16, 2.4, MAT.metal, 0, RH - 2.4, -22.1);
-  addBox(room, 0.16, 2.3, 0.16, MAT.metal, 0, RH - 1.2, -20.9);
-  const plug = new THREE.Group(); plug.position.set(0, 3.4, -23.2); room.add(plug); CHAIR.plug = plug;
+  g.traverse((o) => { if (o.isMesh && o.material !== MAT.pink) { o.castShadow = true; o.receiveShadow = true; } });
+  // the cable: one heavy line reaches out of the spire over the chair (js/spirevault.js); from its end hangs the link that goes in behind the head
+  addBox(room, 0.3, 0.26, 0.3, MAT.metal, V.boomEnd.x, V.boomEnd.y, V.boomEnd.z);
+  const plug = new THREE.Group(); plug.position.set(0, 3.4, CHZ - 0.2); room.add(plug); CHAIR.plug = plug;
   const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1, 8), MAT.dark); cable.geometry.translate(0, 0.5, 0); plug.add(cable); CHAIR.cable = cable;
   addBox(plug, 0.12, 0.16, 0.12, MAT.metal, 0, 0, 0);
   const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.012, 0.12, 10), MAT.pink); tip.position.y = -0.13; plug.add(tip);
-  CHAIR.boomEnd = new THREE.Vector3(0, RH - 2.4, -23.2); boom.visible = true;
+  CHAIR.boomEnd = V.boomEnd.clone(); cable.scale.y = CHAIR.boomEnd.y - plug.position.y;
   seat.userData.act = back.userData.act = leg.userData.act = { label: () => (T.granted ? 'Sit down' : 'Link chair'), run: () => (T.granted ? sitDown() : say('It will not take you without root.')) };
   CHAIR.hits = [seat, back, leg];
 }
-cols.push([-0.6, -24.0, 0.6, -22.45]);
+cols.push([-0.6, CHZ - 1.0, 0.6, CHZ + 0.55]);
 const CONSOLE = {};
 {
-  const g = new THREE.Group(); g.position.set(2.3, 0, -21.6); room.add(g);
+  const g = new THREE.Group(); g.position.set(CONX, 0, CONZ); g.rotation.y = -0.14; room.add(g);
   addBox(g, 1.3, 0.9, 0.6, MAT.dark, 0, 0.45, 0);
-  const desk = addBox(g, 1.4, 0.05, 0.7, MAT.metal, 0, 0.92, 0.02);
-  const mon = addBox(g, 0.9, 0.62, 0.08, MAT.dark, 0, 1.36, -0.12); mon.rotation.x = -0.12;
-  addBox(g, 0.08, 0.3, 0.08, MAT.metal, 0, 1.06, -0.15);
-  const kb = addBox(g, 0.62, 0.025, 0.2, MAT.joint, 0, 0.96, 0.15);
+  const desk = addBox(g, 1.4, 0.05, 0.9, MAT.metal, 0, 0.92, 0.06);
   const tex = canvasTex(512, 340, () => {}); CONSOLE.tex = tex;
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(0.82, 0.545), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false })); face.position.set(0, 1.36, -0.075); face.rotation.x = -0.12; g.add(face);
-  const l = new THREE.PointLight(0x7dffb0, 0.8, 2.5, 2); l.position.set(0, 1.4, 0.3); g.add(l);
+  const tube = V.crt(0.82, 0.545, tex, { gain: 1.6, depth: 0.5 }); tube.position.set(0, 1.37, 0.06); tube.rotation.x = -0.1; g.add(tube);   // an old tube monitor, like the ones in the spire
+  const mon = tube.userData.body, face = tube.userData.glass;
+  addBox(g, 0.5, 0.1, 0.36, MAT.dark, 0, 0.995, -0.1);
+  const kb = addBox(g, 0.62, 0.025, 0.2, MAT.joint, 0, 0.96, 0.33);
+  const l = new THREE.PointLight(0x7dffb0, 1.6, 3.5, 2); l.position.set(0, 1.4, 0.5); g.add(l);
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   const act = { label: () => (T.granted ? 'Root terminal' : 'Use terminal'), run: openTerm };
   for (const m of [desk, mon, kb, face]) m.userData.act = act;
   CONSOLE.hits = [desk, mon, kb, face];
 }
-cols.push([1.6, -21.95, 3.0, -21.25]);
+cols.push([CONX - 0.8, CONZ - 0.5, CONX + 0.8, CONZ + 0.6]);
 function paintConsole(time) {
   const g = CONSOLE.tex.userData.g, W = 512, H = 340; g.fillStyle = '#020604'; g.fillRect(0, 0, W, H);
   g.fillStyle = '#7dffb0'; g.textBaseline = 'top';
   const lines = T.granted ? ['LUCID CARE // SPIRE NODE 01', '', 'ROOT SESSION OPEN', 'KERNEL: NEURAL LINK ONLY', '', 'LINK CHAIR READY'] : ['LUCID CARE // SPIRE NODE 01', '', 'SUBJECT  S-0417', 'ACTION   RE-ADMIT', '', 'ROOT LOGIN: ' + (Math.sin(time * 5) > 0 ? '_' : '')];
   lines.forEach((s, i) => fitText(g, s, 26, 26 + i * 44, 30, W - 52, MONO));
+  V.scan(g, W, H);
   CONSOLE.tex.needsUpdate = true;
 }
 
@@ -461,10 +436,9 @@ let aimed = null;
 function aim() {
   aimed = null;
   if (MODE !== 'room' || SEAT.on || T.open) { EP.style.display = 'none'; return; }
-  ray.setFromCamera(new THREE.Vector2(0, 0), camera); ray.far = 3.2;
+  ray.setFromCamera(new THREE.Vector2(0, 0), camera); ray.far = 9;
   const hit = ray.intersectObjects(ACTS(), false)[0];
-  if (hit && hit.object.userData.act) aimed = hit.object.userData.act;
-  if (aimed && WALL.hit === hit?.object && hit.distance > 3.2) aimed = null;
+  if (hit && hit.object.userData.act && hit.distance <= (hit.object.userData.act.reach || 3.2)) aimed = hit.object.userData.act;   // (the patient list is read from where you stand; everything else from arm's length)
   if (aimed) { const l = aimed.label; EP.querySelector('span').textContent = typeof l === 'function' ? l() : l; EP.style.display = 'block'; } else EP.style.display = 'none';
 }
 function use() { if (paused()) return; if (MODE === 'room') { if (aimed) aimed.run(); } else if (MODE === 'hub') choose(); }
@@ -475,7 +449,7 @@ function objective(s) { try { if (window.SCF_OBJ) window.SCF_OBJ(s); } catch (e)
 
 /* ---------------- sitting down: the link ---------------- */
 const SEAT = { on: false, t: 0, from: null, fromYaw: 0, fromPitch: 0, done: false };
-const SEAT_POS = new THREE.Vector3(0, 1.28, -22.72);
+const SEAT_POS = new THREE.Vector3(0, 1.28, CHZ + 0.28);
 function sitDown() {
   if (SEAT.on) return; SEAT.on = true; SEAT.t = 0; SEAT.from = camera.position.clone(); SEAT.fromYaw = P.yaw; SEAT.fromPitch = P.pitch;
   EP.style.display = 'none'; objective(null);
@@ -487,15 +461,16 @@ function seatTick(dt) {
   const k = ease(t / 1.6);
   const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
   camera.position.lerpVectors(SEAT.from, SEAT_POS, k);
-  if (t < 1.6) { P.yaw = SEAT.fromYaw + wrap(0 - SEAT.fromYaw) * k; P.pitch = SEAT.fromPitch + (0.18 - SEAT.fromPitch) * k; }
+  if (t < 1.6) { P.yaw = SEAT.fromYaw + wrap(0 - SEAT.fromYaw) * k; P.pitch = SEAT.fromPitch + (0.3 - SEAT.fromPitch) * k; }
   const pl = CHAIR.plug;
-  if (t > 2.0 && t < 3.6) { const u = ease((t - 2.0) / 1.6); pl.position.set(0, 3.4 - u * 1.9, -23.2); }   // down in front of your eyes
-  else if (t >= 3.6 && t < 4.3) { const u = ease((t - 3.6) / 0.7); pl.position.set(0, 1.5 + Math.sin(u * Math.PI) * 0.35 - u * 0.08, -23.2 + u * 0.66); }   // over, and in behind your head
+  if (t > 2.0 && t < 3.6) { const u = ease((t - 2.0) / 1.6); pl.position.set(0, 3.4 - u * 1.9, CHZ - 0.2); }   // down in front of your eyes
+  else if (t >= 3.6 && t < 4.3) { const u = ease((t - 3.6) / 0.7); pl.position.set(0, 1.5 + Math.sin(u * Math.PI) * 0.35 - u * 0.08, CHZ - 0.2 + u * 0.66); }   // over, and in behind your head
   CHAIR.cable.scale.y = Math.max(0.01, CHAIR.boomEnd.y - pl.position.y);
   if (t >= 4.3 && !SEAT.click) { SEAT.click = true; thud(0.4); blip(80, 0.6, 0.12, 'sine', 0.4); swell(3.2); }
   if (t > 4.3) {
     CHAIR.light.intensity = 5 + (t - 4.3) * 30; MAT.pink.color.setHex(0xff5fb4).multiplyScalar(1 + (t - 4.3) * 2);
     LIN1.userData.eye.emissiveIntensity = Math.min(2.4, (t - 4.6) * 2);   // across the room, one of them looks up
+    V.state.link = clamp((t - 4.4) / 2.4, 0, 1); VOL.strength = 1 + V.state.link * 1.3;   // the round window answers; on the big screen the dial closes and fills with light
     const w = clamp((t - 4.6) / 2.6, 0, 1); FADE.style.background = '#fff'; FADE.style.opacity = String(w * w);
   }
   if (t > 7.7 && !SEAT.done) { SEAT.done = true; toHub(true); }
@@ -614,12 +589,35 @@ function hubTick(dt) {
   }
 }
 
+/* ---------------- the vault's air ---------------- */
+// ambient occlusion (corners, contact, the gaps between cables), then the haze with the round window's shafts in it; both only in the room
+let GTAO = null;
+if (!LITE) {
+  GTAO = new GTAOPass(room, camera, Math.round(innerWidth * PR), Math.round(innerHeight * PR));
+  GTAO.output = GTAOPass.OUTPUT.Default; GTAO.blendIntensity = 0.95;
+  GTAO.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.3, thickness: 1.2, scale: 1.0, samples: 16, distanceFallOff: 1.0 });
+  GTAO.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, radiusExponent: 1, rings: 2, samples: 16 });
+  // sparks, motes, lamps and anything see-through stay out of it
+  const ov = GTAO.overrideVisibility.bind(GTAO);
+  GTAO.overrideVisibility = function () { ov(); room.traverse((o) => { if (o.userData.noAO || (o.isMesh && o.material && o.material.transparent)) o.visible = false; }); };
+  composer.insertPass(GTAO, 1);
+}
+const VOL = new VolumetricPass({ camera, scene: room, spot: V.lights.spot, cookie: V.rose, points: V.points, depth: GTAO ? () => GTAO.depthTexture : null });
+composer.insertPass(VOL, GTAO ? 2 : 1);
+V.onSpark = (pos) => {   // a dry crackle, quieter the further off
+  if (!AC || MODE !== 'room') return; const d = pos.distanceTo(camera.position), vol = 0.05 / (1 + d * d * 0.004), t = AC.currentTime;
+  const s = AC.createBufferSource(); s.buffer = SND.nb; const f = AC.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 2600; const g = AC.createGain(); g.gain.setValueAtTime(0, t);
+  for (let i = 0; i < 7; i++) { const k = t + i * 0.03 + Math.random() * 0.02; g.gain.setValueAtTime(vol * (0.4 + Math.random() * 0.6), k); g.gain.setValueAtTime(0, k + 0.012); }
+  s.connect(f); f.connect(g); g.connect(AC.destination); s.start(t, Math.random(), 0.35);
+};
+
 /* ---------------- moving between the two ---------------- */
 let MODE = 'room';
 function toHub(fromSeat) {
   MODE = 'hub'; rpass.scene = hub; cols = HUB_COLS; SEAT.on = false;
   P.pos.set(0, 0, HUB_Z); P.yaw = 0; P.pitch = 0.08; P.vy = 0;
   bloomPass.enabled = false;   // the white screen would bloom over its own black line
+  if (GTAO) GTAO.enabled = false; VOL.enabled = false; GRADE.enabled = false;   // and none of the vault's air or print: the broken hub is drawn bare
   EP.style.display = 'none'; closeTerm(); objective(null);
   try { SV() && SV().set('spireHub', true); } catch (e) {}
   FADE.style.background = '#fff'; FADE.style.opacity = '1'; HUB.fadeIn = fromSeat ? 2.4 : 1.2; HUB.fadeT = 0;
@@ -628,7 +626,7 @@ function toHub(fromSeat) {
 const HUB = { fadeIn: 0, fadeT: 0 };
 
 /* ---------------- the loop ---------------- */
-let last = performance.now(), time = 0, wallT = 0, started = false, intro = 0;
+let last = performance.now(), time = 0, wallT = 0, started = false, intro = 0, DBG = null;
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -648,7 +646,7 @@ function frame(now) {
       if (SEAT.on) seatTick(dt);
       else if (!T.open) walk(dt);
       if (!SEAT.on) camera.position.set(P.pos.x, P.pos.y + EYE + Math.sin(P.bob) * 0.025, P.pos.z);
-      OUT.uniforms.uTime.value = time;
+      V.state.granted = T.granted; V.tick(dt, time, camera); GRADE.uniforms.uTime.value = time;
       const pulse = 0.55 + 0.45 * Math.sin(time * 1.3);
       MAT.seam.color.setRGB(1.0 * pulse + 0.2, 0.1 * pulse, 0.1 * pulse); CORE.light.intensity = 2 + pulse * 3;
       wallT -= dt; if (wallT <= 0) { wallT = 0.12; paintWall(time); paintConsole(time); }
@@ -661,6 +659,7 @@ function frame(now) {
       wallT -= dt; if (wallT <= 0) { wallT = 0.06; paintHub(time); }
     }
   }
+  if (DBG) { camera.position.set(DBG.x, DBG.y, DBG.z); P.yaw = DBG.yaw; P.pitch = DBG.pitch; }
   camera.rotation.set(P.pitch, P.yaw, 0);
   aim();
   composer.render(dt);
@@ -671,9 +670,52 @@ function objectiveLater() { setTimeout(() => { if (MODE === 'room' && !T.granted
 try { sessionStorage.removeItem('scfFrom'); } catch (e) {}
 paintWall(0); paintConsole(0); paintHub(0);
 if (/^#hub\b/.test(location.hash)) toHub(false);
+try { SV() && SV().set('scene', 'spire'); } catch (e) {}   // Continue on the main menu comes back here
+// Picking up where you left off (js/resume.js): noted only as you leave the page. In the vault, anywhere you walked (never in the chair:
+// sitting down is the way out, so a note taken in it is the floor just in front of the chair); in the broken hub, where you stood, but
+// only while the save says you got there (spireHub), and never once the Kernel's line was chosen. A #hub start never restores.
+if (window.SCF_RESUME) {
+  const R = window.SCF_RESUME, num = (v) => typeof v === 'number' && isFinite(v);
+  R.provide(() => {
+    if (MODE === 'hub') return H.pick || H.fall ? null : { key: 'spire', x: P.pos.x, y: 0, z: P.pos.z, yaw: P.yaw, pitch: P.pitch, hub: 1 };
+    if (SEAT.on) return { key: 'spire', x: 0, y: 0, z: CHZ + 1.6, yaw: 0, pitch: 0.1, hub: 0 };
+    return { key: 'spire', x: P.pos.x, y: 0, z: P.pos.z, yaw: P.yaw, pitch: P.pitch, hub: 0 };
+  });
+  const got = location.hash ? null : R.take(['spire']), r = got && got.rec;
+  if (r && num(r.x) && num(r.z)) {
+    const toHubOk = r.hub && !!(SV() && SV().get('spireHub'));
+    if (r.hub && !toHubOk) r.x = r.z = NaN;   // (a hub note the save does not back: the vault's usual start)
+    if (toHubOk) toHub(false);
+    if (num(r.x)) {
+      P.pos.set(r.x, 0, r.z); P.yaw = num(r.yaw) ? r.yaw : 0; P.pitch = num(r.pitch) ? clamp(r.pitch, -1.5, 1.5) : 0; P.vy = 0;
+      if (MODE === 'room') V.clamp(P.pos);
+      if (blocked(P.pos.x, P.pos.z) || Math.hypot(P.pos.x, P.pos.z) > 600) { P.pos.set(0, 0, MODE === 'room' ? 4.2 : HUB_Z); P.yaw = 0; }
+    }
+  }
+}
 document.fonts && document.fonts.load && document.fonts.load('40px "VT323"').then(() => { paintWall(time); paintHub(time); }).catch(() => {});
-// compile both scenes behind the loading screen, so going in does not stutter
-try { renderer.compile(room, camera); renderer.compile(hub, camera); } catch (e) {}
+// the reflections every surface carries: the vault as it looks from beside the chair, taken once
+try {
+  const rt = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType }), cc = new THREE.CubeCamera(0.1, 400, rt); cc.position.set(0, 2.2, CHZ + 3); room.add(cc);
+  renderer.shadowMap.needsUpdate = true; cc.update(renderer, room); room.remove(cc);
+  const pm = new THREE.PMREMGenerator(renderer); room.environment = pm.fromCubemap(rt.texture).texture; pm.dispose(); rt.dispose(); renderer.setRenderTarget(null);
+} catch (e) { window.__showErr && window.__showErr('spire env: ' + (e && e.message)); }
+renderer.shadowMap.needsUpdate = true;
+// build every shader of both scenes behind the loading screen (the sparks shown once so theirs are built too), then draw one whole frame
+// through every pass, so that walking in does not stutter
+{
+  const jobs = [], target = renderer.getRenderTarget(); V.showAll(true);
+  try {
+    renderer.setRenderTarget(composer.readBuffer);   // (the scenes are drawn into the composer's buffer: no tone mapping in their shaders)
+    for (const sc of [room, hub]) jobs.push(renderer.compileAsync ? renderer.compileAsync(sc, camera) : Promise.resolve(renderer.compile(sc, camera)));
+  } catch (e) {} finally { renderer.setRenderTarget(target); }
+  const warm = Promise.race([Promise.all(jobs), new Promise((r) => setTimeout(r, 15000))]).catch(() => {}).then(() => {
+    V.showAll(false); camera.position.set(0, EYE, 4.2); camera.rotation.set(0.3, 0, 0); camera.updateMatrixWorld();
+    try { V.tick(0.016, 0, camera); composer.render(0.016); } catch (e) { window.__showErr && window.__showErr('spire warm: ' + (e && e.message)); }
+  });
+  if (window.SCF_LOADING) window.SCF_LOADING.hold(warm); window.__warm = warm;
+}
 requestAnimationFrame(frame);
 
-window.__spire = { P, T, SEAT, H, camera, room, hub, grant, sitDown, toHub, openTerm, get mode() { return MODE; } };
+window.__spire = { P, T, SEAT, H, V, VOL, camera, room, hub, renderer, composer, grant, sitDown, toHub, openTerm, get mode() { return MODE; },
+  view(x, y, z, yaw, pitch) { DBG = x === undefined ? null : { x, y, z, yaw: yaw || 0, pitch: pitch || 0 }; } };   // view(): hold the camera somewhere (testing); view() lets go

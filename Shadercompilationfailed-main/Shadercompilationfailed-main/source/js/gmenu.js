@@ -5,7 +5,8 @@
 // always shown but locked until this save has been there once (SCF_SAVE hubSeen). Top right: settings (mouse sensitivity, volume), kept for all saves,
 // and under them Admin settings, which act on the save being played only: Unlock all levels (SCF_SAVE allLevels), and Unlock all items:
 // every thing there is to carry put in your hands (SCF_SAVE allItems; adminItems: the ones it gave, taken back again when it is turned off),
-// Unlimited health (infHP), Noclip / Free fly (noclip), and Jump to: Black Tower (blacktower.html#nointro, no opening) and Final boss.
+// Unlimited health (infHP), Noclip / Free fly (noclip), and Jump to: Hospital, Black Tower (blacktower.html#nointro, no opening),
+// Tower top (towertop.html#roof, the lift already up), Spire, Final boss and Sewer (sewer.html).
 // Admin settings open in a panel of their own, bigger than the book (#gmAdmin; root class 'adm' while it is up).
 // While the book is open the game gets no keys and no clicks, and the pointer is let go so the buttons can be clicked.
 // Also here: the settings themselves (window.SCF_SETTINGS), and the volume, applied to every sound the page makes by putting a gain
@@ -35,73 +36,96 @@
   }
 
   // the G key, wherever it is shown: in the handwriting it reads as a 6, so it gets a plain printed face of its own
-  { const s = document.createElement('style'); s.textContent = "kbd.gk{font-family:Verdana,Tahoma,'Segoe UI',Arial,sans-serif!important;font-weight:bold!important;font-style:normal!important;font-size:.82em!important;letter-spacing:0}"; (document.head || document.documentElement).appendChild(s); }
+  { const s = document.createElement('style'); s.textContent = "kbd.gk{font-family:Verdana,Tahoma,'Segoe UI',Arial,sans-serif!important;font-weight:600!important;font-style:normal!important;font-size:.82em!important;letter-spacing:0}"; (document.head || document.documentElement).appendChild(s); }
   /* ---------- the book ---------- */
   let pagesFn = () => [], pages = [], page = 0, open = false, view = 'pages', leaveArmed = 0;
   const hasGun = () => !!(window.SCF_SAVE && SCF_SAVE.get('gun'));
   function controlsPage() {
     const li = (k, t) => '<li><kbd>' + k + '</kbd> ' + t + '</li>';
     return { t: 'Controls', html: '<ul class="keys">' + li('W A S D', 'walk') + li('Shift', 'run') + li('Space', 'jump') + li('C', 'crouch')
-      + li('E', 'pick up, use') + li('Mouse', 'look (click the picture first)') + (hasGun() ? li('Left click', 'size gun in hand: smaller') + li('Right click', 'size gun in hand: bigger') : '') + li('Wheel', 'switch what is in your hand')
+      + li('E', 'pick up, use') + li('Mouse', 'look (click the picture first)') + (hasGun() ? li('Right click', 'size gun in hand: change size (big / small)') : '') + li('Wheel', 'switch what is in your right hand') + li('I', 'look at what is in your hand, up close')
       + '<li><kbd class="gk">G</kbd> this book, any time</li></ul>' };
   }
-  const CSS = `#gmenu{position:fixed;inset:0;z-index:30;display:flex;flex-wrap:wrap;gap:26px;align-items:center;justify-content:center;align-content:center;background:rgba(0,0,0,.35)}
+  // The look (2026-12-09, user: the book's own UI in the Windows style, one art for the whole game): the hub computer's Windows 95
+  // windows (js/pcos.js): silver bevelled frames, a navy title bar, Tahoma, a white inset page, pressed-in buttons.
+  const CSS = `@font-face{font-family:'SCF Pixel';src:url('css/fonts/PixelifySans-400.woff2') format('woff2');font-weight:400;font-display:swap}@font-face{font-family:'SCF Pixel';src:url('css/fonts/PixelifySans-600.woff2') format('woff2');font-weight:600;font-display:swap}
+#gmenu{position:fixed;inset:0;z-index:30;display:flex;flex-wrap:wrap;gap:22px;align-items:center;justify-content:center;align-content:center;background:rgba(0,0,0,.42);font:15px/1.35 'SCF Pixel',Tahoma,Arial,sans-serif;color:#000;cursor:default}
 #gmenu[hidden]{display:none}
-#gmenu .book{position:relative;width:min(480px,86vw);max-height:92vh;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#e0b84a transparent;box-sizing:border-box;transform:rotate(-2deg);padding:52px 30px 20px;border-radius:10px;
-  background:#fff8dc;color:#35424a;font:21px/1.35 'Gochi Hand','Comic Sans MS','Segoe Print',cursive;box-shadow:0 18px 60px rgba(0,0,0,.55),inset 0 0 0 6px #ffd84a;text-wrap:pretty}
-#gmenu .top{position:absolute;left:18px;right:18px;top:14px;display:flex;justify-content:space-between;gap:10px}
-#gmenu .top button{font:inherit;font-size:18px;line-height:1.1;padding:4px 12px 5px;border:0;border-radius:9px;cursor:pointer;background:#ffe9a8;color:#5a4318;box-shadow:0 3px 0 #d8b24a}
-#gmenu .top button:hover{background:#ffdf86}#gmenu .top button.locked{background:#e6e0cc;color:#9a9480;box-shadow:0 3px 0 #c4bca4;cursor:not-allowed}
-#gmenu .top button.no{animation:gm_no .3s}@keyframes gm_no{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}#gmenu .top button.armed{background:#e0692a;color:#fff;box-shadow:0 3px 0 #9b3a12}
-#gmenu h1{margin:0 0 4px;font-size:34px;line-height:1;font-weight:400;color:#e0692a;text-align:center}
-#gmenu .pg p{margin:6px 0 0;text-align:center}
-#gmenu .photo{position:relative;width:min(300px,64vw);margin:6px auto 14px;padding:10px 10px 34px;background:#fff;box-shadow:0 6px 16px rgba(0,0,0,.28),0 1px 3px rgba(0,0,0,.2);transform:rotate(var(--r,-3deg))}
-#gmenu .photo img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:#222}
-#gmenu .photo figcaption{position:absolute;left:0;right:0;bottom:6px;text-align:center;font-size:19px;color:#5b6269}
-#gmenu .photo .tape{position:absolute;top:-13px;left:50%;width:96px;height:28px;transform:translateX(-50%) rotate(-4deg);background:rgba(255,234,150,.72);box-shadow:0 1px 2px rgba(0,0,0,.18);z-index:1}
-#gmenu ul.keys{list-style:none;margin:10px 0 0;padding:0}#gmenu ul.keys li{margin:7px 0;display:flex;align-items:center;gap:10px}
-#gmenu kbd{font:inherit;padding:0 8px;border-radius:7px;background:#74e3a0;color:#17402b;box-shadow:0 3px 0 #3fae72;white-space:nowrap}
-#gmenu .turn{display:flex;align-items:center;justify-content:center;gap:16px;margin:14px 0 0}
-#gmenu .arr{cursor:pointer;color:#e0692a;font-size:22px;line-height:1;user-select:none}
-#gmenu .dots{display:flex;gap:8px}#gmenu .dots i{display:block;width:11px;height:11px;border-radius:50%;background:#e2d7b3}#gmenu .dots i.on{background:#e0692a}
-#gmenu .close{margin:14px 0 0;text-align:right;font-size:17px;color:#7a8a8f}
-#gmenu .set label{display:block;margin:14px 0 2px}#gmenu .set input[type=range]{width:100%;accent-color:#e0692a}
-#gmenu .set .v{float:right;color:#e0692a}
-#gmenu .adm{display:block;margin:20px 0 0;padding:6px 12px;font:inherit;font-size:19px;border:2px dashed #c9b98a;border-radius:9px;background:none;color:#35424a;cursor:pointer}
-#gmenu .adm:hover{border-color:#e0692a;color:#e0692a}
-#gmenu .tog{display:flex;align-items:center;gap:12px;margin:16px 0 2px;cursor:pointer}
-#gmenu .tog input{width:22px;height:22px;accent-color:#e0692a;cursor:pointer;flex:none}
-#gmenu .note{margin:2px 0 0 34px;font-size:16px;color:#7a8a8f}
+#gmenu .win,#gmenu .book,#gmAdmin{background:#c0c0c0;border:2px solid;border-color:#dfdfdf #000 #000 #dfdfdf;box-shadow:inset -1px -1px #808080,inset 1px 1px #fff,0 18px 50px rgba(0,0,0,.55);padding:3px;box-sizing:border-box}
+#gmenu .book{position:relative;width:min(520px,90vw);max-height:94vh;display:flex;flex-direction:column}
+#gmenu .tt{height:22px;flex:none;display:flex;align-items:center;gap:5px;padding:0 3px 0 6px;color:#fff;font-weight:600;background:linear-gradient(90deg,#000080,#1084d0);user-select:none}
+#gmenu .tt span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#gmenu .tt i{width:13px;height:13px;flex:none;box-sizing:border-box;background:#fff;border:1px solid #000;color:#000080;font:600 12px/11px 'SCF Pixel',Tahoma,Arial,sans-serif;font-style:normal;text-align:center}#gmenu .tt i::before{content:'?'}
+#gmenu button{font:inherit;color:#000;background:#c0c0c0;border:2px solid;border-color:#fff #000 #000 #fff;box-shadow:inset -1px -1px #808080,inset 1px 1px #dfdfdf;padding:2px 10px;min-height:24px;border-radius:0;cursor:default}
+#gmenu button:active,#gmenu button.dn{border-color:#000 #fff #fff #000;box-shadow:inset 1px 1px #808080;padding:3px 9px 1px 11px}
+#gmenu button:focus-visible{outline:1px dotted #000;outline-offset:-5px}
+#gmenu .tt button{width:18px;height:16px;min-height:0;padding:0;font:600 14px/10px 'SCF Pixel',Tahoma,Arial,sans-serif}
+#gmenu .top{display:flex;justify-content:space-between;gap:6px;padding:4px 2px}
+#gmenu .top button.locked{color:#808080;text-shadow:1px 1px #fff}
+#gmenu .top button.no{animation:gm_no .3s}@keyframes gm_no{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+#gmenu .top button.armed{background:#000080;color:#fff}
+#gmenu .inset,#gmBody{border:2px solid;border-color:#808080 #fff #fff #808080;box-shadow:inset 1px 1px #000;background:#fff}
+#gmBody{margin:0;padding:14px 18px 12px;max-height:44vh;overflow-y:auto;overscroll-behavior:contain;min-height:120px;flex:0 1 auto;scrollbar-color:#c0c0c0 #e8e8e8}
+#gmenu h1{margin:0 0 8px;font:600 19px/1.2 'SCF Pixel',Tahoma,Arial,sans-serif;color:#000080;text-align:left}
+#gmenu .pg p{margin:6px 0 0;line-height:1.45}
+#gmenu .photo{position:relative;margin:2px 0 12px;padding:3px;background:#c0c0c0;border:2px solid;border-color:#808080 #fff #fff #808080}
+#gmenu .photo img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:#000;image-rendering:auto}
+#gmenu .photo figcaption{padding:4px 2px 1px;font-size:12px;color:#000}
+#gmenu .photo .tape{display:none}
+#gmenu ul.keys{list-style:none;margin:6px 0 0;padding:0}#gmenu ul.keys li{margin:6px 0;display:flex;align-items:center;gap:10px}
+#gmenu kbd{display:inline-block;min-width:14px;padding:1px 6px;font:600 13px/16px 'SCF Pixel',Tahoma,Arial,sans-serif;text-align:center;color:#000;background:#c0c0c0;border:2px solid;border-color:#fff #000 #000 #fff;box-shadow:inset -1px -1px #808080;white-space:nowrap}
+#gmenu .turn{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:4px 2px 0}
+#gmenu .turn .pgn{flex:1;text-align:center;font-size:12px}
+#gmenu .close{margin:4px 4px 1px;text-align:left;font-size:13px;color:#000}
+#gmenu .pane{position:relative;margin:10px 3px 3px;padding:12px 7px 7px;border:2px solid;border-color:#808080 #fff #fff #808080;box-shadow:inset 1px 1px #fff,1px 1px #808080 inset}
+#gmenu .pane[hidden]{display:none}#gmenu .pane>.pl{position:absolute;top:-10px;left:8px;padding:0 4px;background:#c0c0c0;font-weight:600;line-height:18px}
+#gmenu .book>.status{margin:4px 1px 0}#gmNav:empty{display:none}#gmNav{margin:7px 0 0}
+#gmenu .status{display:flex;gap:2px;margin:3px 0 0}#gmenu .status div{flex:1;padding:1px 6px;border:1px solid;border-color:#808080 #fff #fff #808080;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#gmenu .set label{display:block;margin:12px 0 2px}#gmenu .set input[type=range]{width:100%;accent-color:#000080}
+#gmenu .set .v{float:right;color:#000080;font-weight:600}
+#gmenu .adm{display:block;margin:16px 0 0}
+#gmEq .hands{margin-top:2px}#gmenu fieldset{margin:6px 2px 2px;padding:6px 8px 8px;border:2px groove #fff;border-color:#808080 #fff #fff #808080}
+#gmenu legend{padding:0 4px;font-weight:600}
+#gmEq .hands{display:flex;gap:10px;margin:0 0 8px}
+#gmEq .hand{flex:1;display:flex;align-items:center;gap:8px;padding:4px 6px;background:#fff;border:2px solid;border-color:#808080 #fff #fff #808080;min-width:0}
+#gmEq .hand .sl{width:40px;height:40px;flex:none;display:flex;align-items:center;justify-content:center;background:#e8e8e8;border:1px solid #808080;color:#000}
+#gmEq .hand small{display:block;font-size:11px;color:#808080}#gmEq .hand b{display:block;font-weight:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#gmEq .grid{display:flex;flex-wrap:wrap;gap:6px;max-height:190px;overflow-y:auto}
+#gmEq .it{width:86px;display:flex;flex-direction:column;align-items:center;gap:3px;padding:5px 2px 4px;text-align:center;border:1px solid transparent}
+#gmEq .it svg{color:#000}#gmEq .it span{font-size:11px;line-height:1.2;padding:0 2px;min-height:26px}
+#gmEq .it.r span,#gmEq .it.l span{background:#000080;color:#fff}
+#gmEq .it .lr{display:flex;gap:3px}#gmEq .it .lr button{min-height:18px;padding:0 7px;font-size:11px;font-weight:600}
+#gmEq .it .lr button:disabled{color:#808080;text-shadow:1px 1px #fff}
+#gmEq .none{padding:8px 4px;color:#808080}
+#gmEq .hint{margin:6px 0 0;font-size:11px;color:#000}
 #gmenu.adm .book,#gmenu.adm #gmProg{display:none!important}#gmenu:not(.adm) #gmAdmin{display:none}
-#gmAdmin{position:relative;width:min(1040px,94vw);max-height:92vh;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#e0b84a transparent;box-sizing:border-box;padding:22px 30px 18px;border-radius:12px;
-  background:#fff8dc;color:#35424a;font:20px/1.3 'Gochi Hand','Comic Sans MS','Segoe Print',cursive;box-shadow:0 18px 60px rgba(0,0,0,.6),inset 0 0 0 6px #ffd84a}
-#gmAdmin .ahead{display:flex;align-items:center;gap:16px;margin:0 0 6px}
-#gmAdmin .ahead h1{flex:1;margin:0;text-align:center}
-#gmAdmin .ahead button,#gmAdmin .ahead .sp{min-width:170px}
-#gmAdmin .ahead button{font:inherit;font-size:18px;padding:4px 12px 5px;border:0;border-radius:9px;cursor:pointer;background:#ffe9a8;color:#5a4318;box-shadow:0 3px 0 #d8b24a;text-align:left}
-#gmAdmin .ahead button:hover{background:#ffdf86}
-#gmAdmin .sub{margin:0 0 10px;text-align:center;font-size:16px;color:#7a8a8f}
-#gmAdmin h2{margin:16px 0 8px;font-size:22px;font-weight:400;color:#b8572a;border-bottom:2px dashed #e6d6a6;padding-bottom:2px}
-#gmAdmin .agrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}
-#gmAdmin .card{display:block;margin:0;padding:12px 14px;border-radius:10px;background:#fffdf0;box-shadow:0 2px 0 #e6d6a6,inset 0 0 0 2px #f0e3b8;cursor:pointer;text-align:left;font:inherit;color:inherit;border:0}
-#gmAdmin .card:hover{box-shadow:0 2px 0 #e0692a,inset 0 0 0 2px #e0692a}
-#gmAdmin .card .t{display:flex;align-items:center;gap:10px;font-size:21px}
-#gmAdmin .card input{width:22px;height:22px;accent-color:#e0692a;cursor:pointer;flex:none;margin:0}
-#gmAdmin .card .d{display:block;margin:4px 0 0;font-size:15.5px;line-height:1.3;color:#7a8a8f}
-#gmAdmin .card.go .t::after{content:'\\203A';margin-left:auto;color:#e0692a;font-size:26px;line-height:1}
-#gmAdmin .card.go{background:#fff3df}
-#gmAdmin .seg{display:flex;gap:6px;margin:8px 0 0}#gmAdmin .seg button{font:inherit;font-size:18px;padding:2px 10px 3px;border:0;border-radius:8px;cursor:pointer;background:#f3e6bf;color:#5a4318;box-shadow:0 2px 0 #d8c48a}#gmAdmin .seg button.on{background:#e0692a;color:#fff;box-shadow:0 2px 0 #9b3a12}
-#gmAdmin .close{margin:16px 0 0;text-align:right;font-size:17px;color:#7a8a8f}`;
+#gmAdmin{position:relative;width:min(1040px,95vw);max-height:94vh;display:flex;flex-direction:column}
+#gmAdmin .ahead{display:flex;align-items:center;gap:10px;padding:4px 2px}
+#gmAdmin .ahead .sub{flex:1;text-align:right;font-size:12px}
+#gmAdmin .abody{margin:2px;padding:6px 12px 10px;overflow-y:auto;overscroll-behavior:contain;background:#c0c0c0;border:2px solid;border-color:#808080 #fff #fff #808080}
+#gmAdmin h2{margin:10px 0 6px;font:600 15px/1.2 'SCF Pixel',Tahoma,Arial,sans-serif;color:#000080;border-bottom:1px solid #808080;box-shadow:0 1px #fff;padding-bottom:3px}
+#gmAdmin .agrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:6px}#gmAdmin{width:min(820px,95vw)!important}
+#gmAdmin .card{display:block;margin:0;padding:6px 8px;background:#c0c0c0;border:1px solid;border-color:#fff #808080 #808080 #fff;text-align:left;font:inherit;color:inherit;min-height:0;box-shadow:none}
+#gmAdmin .card:hover{background:#d4d0c8}
+#gmAdmin button.card:active{border-color:#808080 #fff #fff #808080;padding:7px 7px 5px 9px}
+#gmAdmin .card .t{display:flex;align-items:center;gap:8px;font-weight:600}
+#gmAdmin .card input{width:13px;height:13px;accent-color:#000080;margin:0;flex:none}
+#gmAdmin .card .d{display:none}
+#gmAdmin .card.go .t::after{content:'\\25B6';margin-left:auto;color:#000080;font-size:10px}
+#gmAdmin .card.go .d{margin-left:0}
+#gmAdmin .seg{display:flex;gap:3px;margin:4px 0 0 0}#gmAdmin .seg button{min-height:20px;padding:0 8px;font-size:12px}#gmAdmin .seg button.on{border-color:#000 #fff #fff #000;box-shadow:inset 1px 1px #808080;background:#dfdfdf;font-weight:600}
+#gmAdmin .close{margin:4px 4px 1px;font-size:11px}
+#gmenu #gmProg{transform:none;border-radius:0;font-family:'SCF Pixel',Tahoma,Arial,sans-serif;background:#c0c0c0;color:#000;border:2px solid;border-color:#dfdfdf #000 #000 #dfdfdf;box-shadow:inset -1px -1px #808080,inset 1px 1px #fff,0 18px 50px rgba(0,0,0,.5);padding:28px 10px 10px}
+#gmenu #gmProg::before{content:'Progress';position:absolute;left:3px;right:3px;top:3px;height:20px;padding:0 6px;color:#fff;font:600 15px/20px 'SCF Pixel',Tahoma,Arial,sans-serif;background:linear-gradient(90deg,#000080,#1084d0)}
+#gmenu #gmProg .tape{display:none}#gmenu #gmProg .lab{color:#000;letter-spacing:0;font-size:11px}#gmenu #gmProg .nm{color:#000080;font-size:16px;font-weight:600}#gmenu #gmProg .ct{color:#000;font-size:18px}
+#gmenu #gmProg .bar{border-radius:0;height:14px;background:#fff;border:2px solid;border-color:#808080 #fff #fff #808080;box-shadow:none}#gmenu #gmProg .bar i{background:repeating-linear-gradient(90deg,#000080 0 10px,transparent 10px 12px)}
+#gmenu #gmProg li{font-size:12px}#gmenu #gmProg li .m{color:#000080}`;
   let root = null;
   function build() {
     if (root) return;
     const s = document.createElement('style'); s.textContent = CSS; document.head.appendChild(s);
-    // the book's handwriting (Gochi Hand), fetched here too for pages that do not already load it (bounce.html)
-    if (![...document.querySelectorAll('link[href*="fonts.googleapis.com"]')].some((l) => l.href.includes('Gochi'))) {
-      const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Gochi+Hand&display=swap'; document.head.appendChild(l);
-    }
     root = document.createElement('div'); root.id = 'gmenu'; root.hidden = true;
-    root.innerHTML = '<div class="book" role="dialog" aria-label="Instruction book"><div class="top"><button id="gmMain">&larr; Main menu</button><button id="gmHub"></button><button id="gmSet">Settings &#9881;</button></div><div id="gmBody"></div></div><div id="gmAdmin" role="dialog" aria-label="Admin settings"></div><aside id="gmProg" hidden></aside>';
+    root.innerHTML = '<div class="book" role="dialog" aria-label="Instruction book"><div class="tt"><i></i><span id="gmTitle">Help</span><button id="gmX" title="Close" aria-label="Close">&#x2715;</button></div><div class="top"><button id="gmMain">&larr; Main menu</button><button id="gmHub"></button><button id="gmSet">Settings</button></div><div class="pane" id="gmPane"><div class="pl" id="gmPl">Pages</div><div id="gmBody"></div><div id="gmNav"></div></div><div class="pane" id="gmEq" hidden></div><div class="status"><div id="gmSt"></div><div id="gmSt2" style="flex:none"></div></div></div><div id="gmAdmin" role="dialog" aria-label="Admin settings"></div><aside id="gmProg" hidden></aside>';
     document.body.appendChild(root);
     root.addEventListener('mousedown', (e) => { e.stopPropagation(); if (e.target === root) setOpen(false); });
     root.addEventListener('click', (e) => e.stopPropagation());
@@ -112,18 +136,20 @@
       leaveArmed = performance.now(); b.classList.add('armed'); b.textContent = 'Click again to leave';
       setTimeout(() => { if (performance.now() - leaveArmed >= 2900) { b.classList.remove('armed'); b.innerHTML = '&larr; Main menu'; } }, 3000);
     };
+    root.querySelector('#gmX').onclick = () => setOpen(false);
     root.querySelector('#gmSet').onclick = () => { view = view === 'admin' ? 'settings' : view === 'settings' ? 'pages' : 'settings'; render(); };
     root.querySelector('#gmHub').onclick = () => {
       const b = root.querySelector('#gmHub');
       if (!hubSeen()) { b.classList.remove('no'); void b.offsetWidth; b.classList.add('no'); return; }
       if (typeof G !== 'undefined' && G.mode === 'hub') { setOpen(false); return; }   // already there
+      if (window.SCF_RESUME) SCF_RESUME.note();   // where you are, so coming back here from the hall puts you back (js/resume.js)
       (window.scfGo?scfGo('hub.html'):(location.href='hub.html'));
     };
   }
   const hubSeen = () => !!(window.SCF_SAVE && (SCF_SAVE.get('hubSeen') || SCF_SAVE.get('pcPower') || SCF_SAVE.get('allLevels')));
   function hubButton() {
     const b = root.querySelector('#gmHub'), ok = hubSeen();
-    b.classList.toggle('locked', !ok); b.innerHTML = ok ? 'Level select' : '&#x1F512; Level select';
+    b.classList.toggle('locked', !ok); b.innerHTML = ok ? 'Level select' : 'Level select (locked)';
     b.title = ok ? 'Go straight to the level-select hall' : 'Locked: you have not found the level-select hall yet';
   }
   // Admin: every thing there is to carry, put in your hands; turned off, only what this gave is taken back (what you had found stays)
@@ -132,7 +158,7 @@
     if (on) {
       const gave = [];
       if (!SV.get('gun')) { SV.set('gun', true); gave.push('gun'); }   // the size gun is carried once the save says it has been found
-      for (const id of ['socket', 'pump', 'rocket', 'grapple']) if (E.add(id)) gave.push(id);
+      for (const id of ['socket', 'pump', 'rocket', 'grapple', 'watch']) if (E.add(id, { quiet: true })) gave.push(id);
       E.list(); SV.set('adminItems', gave); SV.set('allItems', true);
     } else {
       const gave = Array.isArray(SV.get('adminItems')) ? SV.get('adminItems') : [];
@@ -141,19 +167,51 @@
     }
     E.refresh(); if (window.SizeGun) try { window.SizeGun.refresh(); } catch (e) {}
   }
+  // Equipment (2026-12-09, user: a proper equipment box in the G book, under the pages): what you carry, and which hand holds what.
+  // R puts a thing in the right hand (the one the wheel switches), L in the left hand (only things you seldom use: Equip.ITEMS[id].left).
+  // A double click looks at it up close (js/inspect.js).
+  const svgOf = (it) => it.icon ? '<svg width="32" height="32" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + it.icon + '</svg>'
+    : '<svg width="34" height="32" viewBox="' + (it.vb || '0 0 42 40') + '" aria-hidden="true">' + (it.svg || '') + '</svg>';
+  function eqRender(show) {
+    const box = root.querySelector('#gmEq'), E = window.Equip; if (!box) return;
+    if (!show || !E) { box.innerHTML = ''; box.hidden = true; return; }
+    const l = E.list(), R = E.sel(), L = E.left ? E.left() : null, IT = E.ITEMS;
+    const hand = (lab, id) => '<div class="hand"><div class="sl">' + (id ? svgOf(IT[id]) : '') + '</div><div style="min-width:0"><small>' + lab + '</small><b>' + (id ? IT[id].name : 'Empty') + '</b></div></div>';
+    box.hidden = false; box.innerHTML = '<div class="pl">Equipment</div><div class="hands">' + hand('Left hand', L) + hand('Right hand', R) + '</div>'
+      + (l.length ? '<div class="grid">' + l.map((id) => '<div class="it' + (id === R ? ' r' : '') + (id === L ? ' l' : '') + '" data-id="' + id + '" title="' + IT[id].name + '">' + svgOf(IT[id]) + '<span>' + IT[id].name + '</span><div class="lr">'
+        + '<button data-h="L"' + (IT[id].left && E.setLeft ? '' : ' disabled title="This one needs your right hand"') + (id === L ? ' class="dn"' : '') + '>L</button>'
+        + '<button data-h="R"' + (id === R ? ' class="dn"' : '') + '>R</button></div></div>').join('') + '</div>'
+        : '<div class="none">You are not carrying anything.</div>')
+      + '';
+    box.querySelectorAll('.it').forEach((el) => {
+      const id = el.dataset.id;
+      el.querySelectorAll('button').forEach((b) => { b.onclick = () => { if (b.dataset.h === 'L') E.setLeft(E.left() === id ? null : id); else E.setRight(id); eqRender(true); }; });
+      el.ondblclick = (e) => { if (e.target.closest('button')) return; if (window.SCF_INSPECT && window.SCF_INSPECT.ITEMS[id]) { setOpen(false); window.SCF_INSPECT.view(id); } };
+    });
+  }
+  // (user 2026-12-10: guidance comes from what you see, not from piles of words) a scene's page keeps its picture, its title and its
+  // lines of story; every line that spells out keys (a <kbd> in it) is left out. The keys are all on the Controls page.
+  function terse(pg) {
+    if (pg && pg.img) return Object.assign({}, pg, { b: '' });   // a photo page: the picture and its name
+    if (!pg || pg.html == null) return pg;
+    const d = document.createElement('div'); d.innerHTML = pg.html;
+    d.querySelectorAll('p,li').forEach((el) => { if (el.querySelector('kbd')) el.remove(); });
+    return Object.assign({}, pg, { html: d.innerHTML });
+  }
   function render() {
-    const body = root.querySelector('#gmBody'); root.querySelector('#gmSet').innerHTML = view === 'admin' ? '&larr; Back to settings' : view === 'settings' ? '&larr; Back to the book' : 'Settings &#9881;';
-    root.classList.toggle('adm', view === 'admin');
+    const body = root.querySelector('#gmBody'); root.querySelector('#gmSet').innerHTML = view === 'admin' ? '&larr; Back to settings' : view === 'settings' ? '&larr; Back to the book' : 'Settings';
+    root.classList.toggle('adm', view === 'admin'); root.querySelector('#gmSet').classList.toggle('dn', view !== 'pages');
+    eqRender(view === 'pages');
     if (view === 'admin') {   // its own, bigger panel (the book has no room for all of it); acts on the save being played, not on every save
       const SV = window.SCF_SAVE, g = (k) => !!(SV && SV.get(k)), P = root.querySelector('#gmAdmin');
       const BR = (id) => !!(window.SCF_BREACH && SCF_BREACH.has(id));
       const tog = (id, on, t, d) => '<label class="card"><span class="t"><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '> ' + t + '</span><span class="d">' + d + '</span></label>';
       const go = (id, t, d) => '<button class="card go" id="' + id + '"><span class="t">' + t + '</span><span class="d">' + d + '</span></button>';
-      P.innerHTML = '<div class="ahead"><button id="gmABack">&larr; Back to settings</button><h1>Admin settings</h1><span class="sp"></span></div>'
-        + '<p class="sub">Everything here acts on this save only.</p>'
+      P.innerHTML = '<div class="tt"><i></i><span>Admin settings</span><button id="gmAX" title="Close" aria-label="Close">&#x2715;</button></div>'
+        + '<div class="ahead"><button id="gmABack">&larr; Back to settings</button><span class="sub">Everything here acts on this save only.</span></div><div class="abody">'
         + '<h2>Unlocks</h2><div class="agrid">'
         + tog('gmAll', g('allLevels'), 'Unlock all levels', 'The level-select hall shows every place, and Level select opens.')
-        + tog('gmItems', g('allItems'), 'Unlock all items', 'The size gun, the power strip, the air pump and the inflatable rocket, all in your hands (scroll to switch). Turned off, it takes back only what it gave.')
+        + tog('gmItems', g('allItems'), 'Unlock all items', 'The size gun, the power strip, the air pump, the inflatable rocket, the grapple launcher and the pocket watch, all carried (scroll to switch). Turned off, it takes back only what it gave.')
         + '</div><h2>Breaches</h2><div class="agrid">'
         + tog('gmBrC', BR('cinema'), 'Breach: Cinema', 'As if the projection booth was won. The hub computer uploads only with all three breaches open.')
         + tog('gmBrS', BR('sat'), 'Breach: Satellite', 'As if relay 0417 above the moon station was broken.')
@@ -164,14 +222,19 @@
         + '<div class="card"><span class="t">Damage</span><span class="seg" id="gmDmg">' + [1, 2, 5, 10, 100].map((m) => '<button data-m="' + m + '"' + ((+(SV && SV.get('dmgMul')) || 1) === m ? ' class="on"' : '') + '>&times;' + m + '</button>').join('') + '</span><span class="d">How hard your shots hit, in every fight.</span></div>'
         + tog('gmOne', g('oneHit'), 'One-hit kill', 'Anything you hit goes down at once. The final boss still takes you through each of its planes.')
         + '</div><h2>Jump to</h2><div class="agrid">'
+        + go('gmTV', 'TV maze', '')
         + go('gmHosp', 'Hospital', 'Straight to the hospital, past its opening.')
         + go('gmBT', 'Black Tower', 'Straight into the Black Tower, past the opening (you are already out of the pod).')
+        + go('gmDP', 'The Deep', '')
+        + go('gmTT', 'Tower top', 'Straight onto the roof of the Black Tower, the lift already up: the city, and the cable car to the Spire.')
         + go('gmSP', 'Spire', 'Straight into the Spire control room (root login, the link chair, the broken hub).')
         + go('gmFB', 'Final boss', 'Straight to the final boss fight.')
-        + '</div><p class="close"><kbd class="gk">G</kbd> close &middot; <kbd>Esc</kbd> close</p>';
+        + go('gmSW', 'Sewer', 'Straight into the brick sewer tunnel.')
+        + '</div></div><p class="close"><kbd class="gk">G</kbd> or <kbd>Esc</kbd> close</p>';
       const used = () => { if (SV) SV.set('adminUsed', true); };   // (adminUsed stays: some achievements do not count after it)
       const goTo = (url) => { used(); (window.scfGo ? scfGo(url) : (location.href = url)); };
       P.querySelector('#gmABack').onclick = () => { view = 'settings'; render(); };
+      P.querySelector('#gmAX').onclick = () => setOpen(false);
       P.querySelector('#gmAll').onchange = (e) => {
         if (SV) { SV.set('allLevels', !!e.target.checked); if (e.target.checked) used(); }
         hubButton(); if (typeof hubRows === 'function') hubRows();   // standing in the hall: the screen changes now
@@ -184,16 +247,22 @@
       P.querySelector('#gmFly').onchange = (e) => { if (SV) { SV.set('noclip', !!e.target.checked); if (e.target.checked) used(); } };
       P.querySelector('#gmHosp').onclick = () => goTo('hospital.html#nointro');
       P.querySelector('#gmBT').onclick = () => goTo('blacktower.html#nointro');   // #nointro: no pod, no lid to push (js/blacktower.js INTRO)
+      P.querySelector('#gmDP').onclick = () => goTo('blacktower.html?deep#nointro');   // (a ?query, so it loads afresh even from inside the tower) the lift setting down at the start of The Deep's hall (js/towerdeep.js)
+      P.querySelector('#gmTV').onclick = () => goTo('tvmaze.html');   // the maze of old televisions out of the backstage's top door (js/tvmaze.js; ?deep = beside the hall's set)
+      P.querySelector('#gmTT').onclick = () => goTo('towertop.html#roof');   // #roof: on the roof, the lift already up (js/towertop.js; #ride = in the car, #door = on the Spire's deck)
       P.querySelector('#gmSP').onclick = () => goTo('spire.html');   // the Spire control room (js/spire.js); spire.html#hub = the broken hub
       P.querySelector('#gmFB').onclick = () => goTo('finalboss.html');
+      P.querySelector('#gmSW').onclick = () => goTo('sewer.html');   // the brick sewer (js/sewer.js); sewer.html#fork, #bridge, #back, #branch = other places to start
       return;
     }
     if (view === 'settings') {
+      root.querySelector('#gmTitle').textContent = 'Settings';
       body.innerHTML = '<h1>Settings</h1><div class="set">'
         + '<label>Mouse sensitivity <span class="v" id="gmSv"></span></label><input type="range" id="gmS" min="0.2" max="3" step="0.05">'
         + '<label>Volume <span class="v" id="gmVv"></span></label><input type="range" id="gmV" min="0" max="1" step="0.01"></div>'
-        + '<button class="adm" id="gmAdm">Admin settings &rsaquo;</button>'
-        + '<p class="close">Kept for every save &middot; <kbd class="gk">G</kbd> close</p>';
+        + '<button class="adm" id="gmAdm">Admin settings...</button>';
+      root.querySelector('#gmPl').textContent = 'Settings'; root.querySelector('#gmNav').innerHTML = '';
+      root.querySelector('#gmSt').textContent = 'Kept for every save'; root.querySelector('#gmSt2').textContent = 'G: close';
       body.querySelector('#gmAdm').onclick = () => { view = 'admin'; render(); };
       const S = body.querySelector('#gmS'), V = body.querySelector('#gmV');
       const show = () => { body.querySelector('#gmSv').textContent = (+S.value).toFixed(2) + '×'; body.querySelector('#gmVv').textContent = Math.round(V.value * 100) + '%'; };
@@ -204,10 +273,12 @@
     const p = pages[page] || { t: '', html: '' };
     const inner = p.html != null ? '<h1>' + p.t + '</h1>' + p.html
       : '<figure class="photo" style="--r:' + [-4, 3, -2, 4, -3][page % 5] + 'deg"><i class="tape"></i><img src="' + p.img + '" alt="" draggable="false"><figcaption>' + p.cap + '</figcaption></figure><h1>' + p.t + '</h1><p>' + p.b + '</p>';
-    body.innerHTML = '<section class="pg">' + inner + '</section>'
-      + (pages.length > 1 ? '<nav class="turn"><span class="arr" id="gmL">&#9664;</span><span class="dots">' + pages.map((_, i) => '<i' + (i === page ? ' class="on"' : '') + '></i>').join('') + '</span><span class="arr" id="gmR">&#9654;</span></nav>' : '')
-      + '<p class="close">' + (pages.length > 1 ? '<kbd>&larr;</kbd> <kbd>&rarr;</kbd> turn the page &middot; ' : '') + '<kbd class="gk">G</kbd> close</p>';
-    const L = body.querySelector('#gmL'), R = body.querySelector('#gmR');
+    root.querySelector('#gmTitle').textContent = 'Help' + (p.t ? ' - ' + String(p.t).replace(/<[^>]*>/g, '') : '');
+    body.innerHTML = '<section class="pg">' + inner + '</section>'; body.scrollTop = 0;
+    const nav = root.querySelector('#gmNav'); root.querySelector('#gmPl').textContent = 'Pages';
+    nav.innerHTML = pages.length > 1 ? '<nav class="turn"><button id="gmL">&#9664; Back</button><span class="pgn">Page ' + (page + 1) + ' of ' + pages.length + '</span><button id="gmR">Next &#9654;</button></nav>' : '';
+    root.querySelector('#gmSt').textContent = pages.length > 1 ? 'Arrow keys: turn the page' : 'Help'; root.querySelector('#gmSt2').textContent = 'G: close';
+    const L = nav.querySelector('#gmL'), R = nav.querySelector('#gmR');
     if (L) L.onclick = () => turn(-1); if (R) R.onclick = () => turn(1);
   }
   function turn(d) { if (view !== 'pages' || pages.length < 2) return; page = (page + d + pages.length) % pages.length; render(); }
@@ -215,7 +286,7 @@
     build(); if (on === open) return; open = on;
     if (on) {
       let own = []; try { own = pagesFn() || []; } catch (e) { own = []; }
-      pages = own.concat([controlsPage()]); if (page >= pages.length) page = 0; view = 'pages';
+      pages = own.map(terse).concat([controlsPage()]); if (page >= pages.length) page = 0; view = 'pages';
       try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) {}
       window.dispatchEvent(new Event('blur'));   // every scene lets go of held keys on blur: nobody keeps walking while the book is open
       hubButton(); render();

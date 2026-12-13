@@ -14,6 +14,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { initExplore } from './moonexplore.js';   // the hut, the light wall, the grapple, the gantry and the pod
+import { initPod } from './podflight.js';   // the ejection pod out to RELAY 0417, flown by hand (js/podflight.js)
 
 const V3 = THREE.Vector3;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -43,7 +45,7 @@ const pickPR = () => Math.min(window.devicePixelRatio || 1, Math.sqrt(2.6e6 / Ma
 renderer.setPixelRatio(pickPR()); renderer.setSize(innerWidth, innerHeight, false);
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0);
-const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.08, 90000); camera.rotation.order = 'YXZ';
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.08, 2.6e6); camera.rotation.order = 'YXZ';   // far enough for the Moon's whole curve, out to its horizon, from up where the pod flies
 
 /* ---------------- shared shader pieces ---------------- */
 const uTime = { value: 0 }, uCam = { value: new V3() };
@@ -406,6 +408,7 @@ function n2(x, y) { const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy =
   const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy); return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v; }
 function rfbm(x, y) { let a = 0.5, s = 0; for (let k = 0; k < 6; k++) { const r = 1 - Math.abs(n2(x, y) * 2 - 1); s += a * r * r; x = x * 2.02 + 3.1; y = y * 2.02 + 7.3; a *= 0.5; } return s; }
 const cliffOut = (y, z) => 80 + 620 * rfbm(z / 2600, y / 2600) + 260 * Math.sin(z / 1900 + 1.3) * Math.sin(y / 2300) + 500 * Math.pow(clamp((y - 6000) / 7000, 0, 1), 2);
+let CLIFF_FACE = null;   // the cliff's face (js/moonexplore.js cuts the hut's crack into it, on the screen)
 const CZ1 = ZE - 1700;   // the rock runs on past the end of the floor, out into the light
 {
   const NZ = 230, NY = 200, W = ZB + 300 - CZ1, Hh = 13600;
@@ -429,7 +432,7 @@ const CZ1 = ZE - 1700;   // the rock runs on past the end of the floor, out into
     for (let i = 0; i < p.count; i++) ao[i] = clamp((H0[i] - b1[i]) / 38 * 0.55 + (H0[i] - b2[i]) / 170 * 0.6, -1, 1);
     g.setAttribute('aAO', new THREE.BufferAttribute(ao, 1)); }
   g.computeVertexNormals();
-  add(g, new THREE.ShaderMaterial({ uniforms: { uCam, uTime, uMirrorVP, uBase: { value: new V3() } }, defines: { KIND: 2 }, side: THREE.DoubleSide, fragmentShader: FRAG,
+  CLIFF_FACE = add(g, new THREE.ShaderMaterial({ uniforms: { uCam, uTime, uMirrorVP, uBase: { value: new V3() } }, defines: { KIND: 2 }, side: THREE.DoubleSide, fragmentShader: FRAG,
     vertexShader: VERT.replace('uniform mat4 uMirrorVP;', 'uniform mat4 uMirrorVP; attribute float aAO; varying float vAO;').replace('void main(){', 'void main(){ vAO = aAO;') }));
 }
 
@@ -753,7 +756,7 @@ function renderMirror() {
 
 /* ---------------- post ---------------- */
 const pr0 = renderer.getPixelRatio();
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(Math.round(innerWidth * pr0), Math.round(innerHeight * pr0), { type: THREE.HalfFloatType, samples: 4 }));
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(Math.round(innerWidth * pr0), Math.round(innerHeight * pr0), { type: THREE.HalfFloatType, samples: 4, stencilBuffer: true }));
 composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.4, 0.55, 0.9); composer.addPass(bloom);
 composer.addPass(new OutputPass());
@@ -809,15 +812,17 @@ addEventListener('blur', () => { for (const k in keys) keys[k] = false; dragging
 function step(dt) {
   if (keys.ArrowLeft) P.yaw += 1.8 * dt; if (keys.ArrowRight) P.yaw -= 1.8 * dt;
   if (keys.ArrowUp) P.pitch = Math.min(1.5, P.pitch + 1.3 * dt); if (keys.ArrowDown) P.pitch = Math.max(-1.5, P.pitch - 1.3 * dt);
+  if (window.SCF_FLY && SCF_FLY(P.pos, P.yaw, P.pitch, dt, P.vel, CAR_MAX * 3)) { P.ground = false; return; }   // Admin settings: Noclip / Free fly, three times the car's top speed here (3 x CAR_MAX; Shift x3 more)
+  if (MX.pull(dt)) { P.ground = false; return; }   // the grapple launcher's line has you (js/grapple.js)
   let fw = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), st = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0); const il = Math.hypot(fw, st); if (il > 1) { fw /= il; st /= il; }
   const spd = keys.ShiftLeft || keys.ShiftRight ? RUN : WALK, sy = Math.sin(P.yaw), cy = Math.cos(P.yaw);
   const wx = (-sy * fw + cy * st) * spd, wz = (-cy * fw - sy * st) * spd, k = 1 - Math.exp(-(P.ground ? 10 : 2) * dt);
   P.vel.x += (wx - P.vel.x) * k; P.vel.z += (wz - P.vel.z) * k;
   if (keys.Space && P.ground) { P.vel.y = JUMP; P.ground = false; }
-  P.vel.y -= GRAV * dt; P.pos.addScaledVector(P.vel, dt);
-  if (P.pos.y <= 0) { if (!P.ground && P.vel.y < -3) footstep(1.4); P.pos.y = 0; P.vel.y = 0; P.ground = true; }
+  P.vel.y -= MX.grav(P.pos) * dt; P.pos.addScaledVector(P.vel, dt);   // (the Moon's gravity past the light wall)
+  { const gy = MX.ground(P.pos); if (P.pos.y <= gy) { if (!P.ground && P.vel.y < -3) footstep(1.4); P.pos.y = gy; P.vel.y = 0; P.ground = true; } else P.ground = false; }
   // the walls of the hall
-  walkClamp(P.pos, 0);
+  MX.clamp(P.pos);   // (the hall's walls, and the hut and the gantry: js/moonexplore.js)
   const hs = Math.hypot(P.vel.x, P.vel.z);
   if (P.ground && hs > 0.3) { const b0 = P.bob; P.bob += hs * dt; if (Math.floor(b0 / 0.78) !== Math.floor(P.bob / 0.78)) footstep(hs > 3 ? 1.0 : 0.6); }
 }
@@ -870,14 +875,22 @@ const MNAME = { el: null, on: false, off: false };
   document.body.appendChild(el);
   const sm = el.querySelector('small'); sm.style.cssText = 'display:block;margin-top:10px;font-size:15px;letter-spacing:.6em;text-indent:.6em;color:#9fb0c2';
 }
-if (window.SCF_G) window.SCF_G.setPages(() => [{ t: 'Moon Station', html: '<p>A hall of the station over the Moon.</p><p>Walk to the light at the far end. It is a long way.</p><p>Hold <kbd>Shift</kbd> to run, or take the little tug by the door: <kbd>E</kbd> to get in.</p>' }]);
+// the G book: photos of what to look for, no instructions (user 2026-12-10)
+if (window.SCF_G) window.SCF_G.setPages(() => [
+  { img: 'img/help-moon-hall.jpg', cap: 'the light at the end', t: 'The light at the end', b: '' },
+  { img: 'img/help-moon-tug.jpg', cap: 'the tug', t: 'The tug', b: '' },
+  { img: 'img/help-moon-hut.jpg', cap: 'the crack in the cliff', t: 'The crack in the cliff', b: '' },
+  { img: 'img/help-moon-wall.jpg', cap: 'the light wall', t: 'The light wall', b: '' },
+  { img: 'img/help-moon-gantry.jpg', cap: 'the gantry', t: 'The gantry', b: '' },
+]);
 
 /* ---------------- the platform, and the Moon below ---------------- */
 // Past the end of the hall the floor runs on as a white platform: across the open end, and on out to the left, under the foot of the
 // cliff and along the outside of the station for five kilometres. Walk to its far end and look down: the Moon, a long way below, grey-white
 // and cratered as far as you can see, and in the nearest crater a settlement dug into it: a wall of metal panels round the crater floor,
 // long stairs going down to it, a lit doorway, buildings cut into the slope; and more of the same, smaller and smaller, on into the distance.
-const OUT = { y: -700, sx: -10500, sz: -11000, cr: 1700 };   // the ground far below, and the crater with the settlement in it
+const OUT = { y: -700, sx: -10500, sz: -11000, cr: 1700 };
+const MOON_R = 1737000;   // the Moon's radius (m)   // the ground far below, and the crater with the settlement in it
 const SUN = new V3(-0.45, 0.62, 0.62).normalize();
 const outMat = (kind, base = [0, 0, 0]) => new THREE.ShaderMaterial({
   uniforms: { uCam, uBase: { value: new V3(...base) }, uSun: { value: SUN } }, side: THREE.DoubleSide, defines: { KIND: kind },
@@ -924,6 +937,7 @@ const outMat = (kind, base = [0, 0, 0]) => new THREE.ShaderMaterial({
     vec3 pn = normalize(n + vec3(-grad.x, 0.0, -grad.y));
     float g = noise3(vec3(xz * 0.004, 0.0)) * 0.55 + noise3(vec3(xz * 0.03, 9.0)) * 0.3 + noise3(vec3(xz * 0.2, 5.0)) * 0.15 * f1;
     vec3 alb = mix(vec3(0.40, 0.42, 0.46), vec3(0.76, 0.79, 0.84), g) * (1.0 - 0.25 * cav) + rk * 0.15;
+    alb *= mix(1.0, 0.6 + 0.55 * fbm3(vec3(xz / 70000.0, 2.0)), smoothstep(20000.0, 120000.0, d));   // far off, the great dark and light patches you only see from high up
     float sl = max(dot(pn, uSun), 0.0);
     col = alb * (vec3(1.0, 0.98, 0.95) * 1.15 * sl + vec3(0.025, 0.035, 0.06));
   #elif KIND == 1
@@ -949,7 +963,11 @@ const outMat = (kind, base = [0, 0, 0]) => new THREE.ShaderMaterial({
     col = uBase; glow = 1.0;
   #endif
     // a very little blue in the distance, nothing like air: just enough that far things sit back
-    col = mix(col, vec3(0.03, 0.045, 0.07), (1.0 - exp(-d / 60000.0)) * (1.0 - glow * 0.7));
+    float fogK = 1.0 - exp(-d / 60000.0);
+  #if KIND == 0
+    fogK = min(fogK, 0.4);   // the ground: no air on the Moon, so even its far edge stays grey (from high up you see hundreds of kilometres of it)
+  #endif
+    col = mix(col, vec3(0.03, 0.045, 0.07), fogK * (1.0 - glow * 0.7));
     gl_FragColor = vec4(col, 1.0);
   }`,
 });
@@ -974,10 +992,16 @@ function groundH(x, z) {
 {
   const N = 340, L = 115000, P = [], I = [];
   const at = (s) => Math.sign(s) * s * s * L;
-  for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) { const x = OUT.sx + at(i / N * 2 - 1), z = OUT.sz + at(j / N * 2 - 1); P.push(x, groundH(x, z), z); }
+  for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) { const x = OUT.sx + at(i / N * 2 - 1), z = OUT.sz + at(j / N * 2 - 1), dd = Math.hypot(x - OUT.sx, z - OUT.sz);
+    // out toward the grid's edge the ground eases onto the Moon's true sphere, where the sphere below takes over (no ragged edge)
+    P.push(x, groundH(x, z) + (OUT.y - (MOON_R - Math.sqrt(MOON_R * MOON_R - dd * dd)) - groundH(x, z)) * clamp((dd - 80000) / 20000, 0, 1), z); }
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i; I.push(a, a + 1, a + N + 1, a + 1, a + N + 2, a + N + 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals();
   const m = new THREE.Mesh(g, outMat(0)); m.frustumCulled = false; scene.add(m);
+  // and past the grid, the rest of the Moon: the true sphere (radius 1737 km), from 100 km out to well past the horizon seen from the relay,
+  // a little under the grid so the two never fight where they overlap. From high up the Moon now curves away to a clean round edge.
+  const sg = new THREE.SphereGeometry(MOON_R - 40, 512, 96, 0, Math.PI * 2, 100000 / MOON_R, 0.75);
+  const ms = new THREE.Mesh(sg, outMat(0)); ms.position.set(OUT.sx, OUT.y - MOON_R, OUT.sz); ms.frustumCulled = false; scene.add(ms);
 }
 // the settlement, and the smaller ones scattered on into the distance
 {
@@ -1301,6 +1325,7 @@ function walkClamp(pos, m) {
   if (pos.z <= ZE - m) { pos.x = clamp(pos.x, XLP + 1 + m, XR - 700 - m); pos.z = clamp(pos.z, PZ1 + 1.2 + m, ZE - m); }
   else pos.x = Math.min(pos.x, XR - 700 - m);
   pos.z = Math.min(pos.z, ZB - 0.5 - m);
+  if (window.__mxWall) window.__mxWall(pos, m);   // the light wall at the open end, without the grapple launcher (js/moonexplore.js)
 }
 
 /* ---------------- the car ---------------- */
@@ -1403,7 +1428,7 @@ function carE() {
 }
 function carBare(b) { CAR.bare = b; CAR.pT = b ? -0.02 : -0.22; CAR.tipT = 0; }
 addEventListener('keydown', (e) => { if (e.repeat || (window.SCF_G && window.SCF_G.isOpen())) return;
-  if (e.code === 'KeyE') carE(); else if (e.code === 'KeyF' && CAR.on) carBare(!CAR.bare); });
+  if (e.code === 'KeyE') { if (!MX.e()) carE(); } else if (e.code === 'KeyF' && CAR.on) carBare(!CAR.bare); });
 let eng = null;
 function drive(dt) {
   if (keys.ArrowLeft) P.yaw += 1.8 * dt; if (keys.ArrowRight) P.yaw -= 1.8 * dt;
@@ -1467,16 +1492,59 @@ function carFrame(dt) {
   }
 }
 
+/* ---------------- the ejection pod ---------------- */
+// flown by hand from the gantry under the platform out to RELAY 0417 (the tower with the broken ring); see js/podflight.js
+const POD = initPod({ scene, camera, canvas, megas, keys, sun: SUN, bounds: { x0: XLP, x1: XR + 900, z0: PZ1, z1: ZB } });
+
+// exploring the station (js/moonexplore.js): the watchman's hut, the light wall, the grapple, the gantry, the pod
+const MX = initExplore({ THREE, scene, camera, P, keys, CAR, SAVE, EYE, GRAV, XL, XR, ZE, PZ1, XLP, cliffOut, cliffFace: CLIFF_FACE, walkClamp });
+
+/* ---------------- back where you left off (js/resume.js) ---------------- */
+// Noted once, as you leave the page (G book > Level select, the menu, closing the tab), never while you play. Coming back from the level-select
+// hall (or Continue) puts you there again: on foot, or in the tug where you left it, the tug parked where it was either way.
+// Mid-air in the hall counts as the floor below you; under the platform (on the grapple's line, falling) as the gantry; in the pod, as the
+// gantry's far end beside it. Coming back without the grapple launcher (Admin took it back), you are put on this side of the light wall.
+if (window.SCF_RESUME) {
+  const R = window.SCF_RESUME, D = MX.api.deck;
+  R.provide(() => {
+    const r = { key: 'moon', x: P.pos.x, y: P.pos.y, z: P.pos.z, yaw: P.yaw, pitch: P.pitch, cx: CAR.x, cz: CAR.z, cyaw: CAR.yaw, car: CAR.on ? 1 : 0 };
+    if (POD.active) { r.x = D.x1 + 0.6; r.y = D.y; r.z = D.z; r.yaw = Math.PI / 2; r.pitch = -0.1; r.car = 0; }
+    else if (CAR.on || r.y > -4) r.y = 0;
+    else if (MX.api.onDeck(P.pos)) r.y = D.y;
+    else { r.x = D.x0 - 1.2; r.y = D.y; r.z = D.z; r.yaw = Math.PI / 2; r.pitch = 0; }
+    return r;
+  });
+  const got = R.take(['moon']), r = got && got.rec, num = (v) => typeof v === 'number' && isFinite(v);
+  if (r && num(r.x) && num(r.y) && num(r.z)) {
+    const grapple = MX.api.hasGrapple();
+    if (num(r.cx) && num(r.cz)) {
+      CAR.x = r.cx; CAR.z = r.cz; CAR.yaw = num(r.cyaw) ? r.cyaw : CAR.yaw;
+      if (!grapple && CAR.z < ZE + 8) CAR.z = ZE + 8;
+      const q = { x: CAR.x, z: CAR.z }; walkClamp(q, 2.5); CAR.x = q.x; CAR.z = q.z;
+    }
+    P.yaw = num(r.yaw) ? r.yaw : P.yaw; P.pitch = num(r.pitch) ? clamp(r.pitch, -1.5, 1.5) : P.pitch; P.vel.set(0, 0, 0);
+    if (r.car) { CAR.on = true; CAR.hintT = 0; CAR.tipT = 0; CAR.bare = false; CAR.pT = null; CAR.steer = CAR.sv = CAR.yr = CAR.roll = 0; CAR.v = 0; P.pos.set(CAR.x, 0, CAR.z); }
+    else {
+      P.pos.set(r.x, r.y, r.z);
+      if (!grapple && (P.pos.z < ZE + 0.6 || P.pos.y < -4)) P.pos.set(clamp(P.pos.x, XL + 30, XR - 30), 0, ZE + 3);   // (the light wall holds)
+      if (P.pos.y < -4) { if (!MX.api.onDeck(P.pos)) P.pos.set(D.x0 - 1.2, D.y, D.z); MX.api.setSafe(P.pos); }
+      else { P.pos.y = 0; MX.clamp(P.pos); }
+      P.ground = true;
+    }
+  }
+}
+
 /* ---------------- loop ---------------- */
 canvas.style.display = 'block';
 let last = -1, fadeT = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   if (last < 0) last = now; const dt = clamp((now - last) / 1000, 0, 1 / 20); last = now; uTime.value += dt; if (!(window.SCF_LOADING && SCF_LOADING.active)) fadeT += dt;   // the arrival (fade, the name) waits for the loading screen to go
-  if (!(window.SCF_G && window.SCF_G.isOpen())) { if (CAR.on) drive(dt); else step(dt); }
-  carFrame(dt); megaFrame(uTime.value);
+  if (!(window.SCF_G && window.SCF_G.isOpen())) { if (POD.active) POD.tick(dt); else if (CAR.on) drive(dt); else step(dt); }
+  carFrame(dt); megaFrame(uTime.value); MX.frame(dt);
   if (window.SCF_PROG && P.pos.z <= ZE && P.pos.x < XLP + 600) window.SCF_PROG.mark('moon.edge');   // out at the platform's far left end, over the settlement
-  placeCamera(uTime.value); uCam.value.copy(camera.position);
+  if (POD.active) POD.place(); else placeCamera(uTime.value);
+  uCam.value.copy(camera.position);
   // speed: no dust in the air any more; what tells you how fast you go is the floor and the walls streaming past, smeared out from the middle
   spdK += ((CAR.on ? clamp(Math.abs(CAR.v) / CAR_MAX, 0, 1) : 0) - spdK) * Math.min(1, dt * 2.5);
   if (!MNAME.on && fadeT > 2.2) { MNAME.on = true; MNAME.el.style.opacity = '1'; }
@@ -1488,4 +1556,6 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 // a handle for testing from the console
-window.__moon = { P, camera, CAR, carE, skipFade() { fadeT = 99; } };
+window.__moon = { P, camera, CAR, carE, pod: POD, skipFade() { fadeT = 99; } };
+// moonstation.html?pod: straight into the pod (from the gantry, if it is there), for testing
+if (/[?&]pod(&|$)/.test(location.search)) setTimeout(() => { fadeT = 99; const g = window.__moon.mx && window.__moon.mx.pod; POD.start(g ? { pos: g.pos, dir: g.dir, group: g.group } : {}); }, 1200);

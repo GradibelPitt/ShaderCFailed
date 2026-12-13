@@ -55,7 +55,7 @@ export class Stage {
     const base = this.opts.base ? '<base href="' + new URL(this.opts.base, location.href).href + '">' : '';
     html = html.replace(/<head>/i, '<head>' + base + boot);
     window.__cineInstall = (win) => this.install(win);
-    if (this.opts.hash) { this._url = location.href; history.replaceState(null, '', location.pathname + location.search + this.opts.hash); }   // some pages read the address for a way in (#nointro, #collapse); put back by unhash() once the level is up
+    if (this.opts.hash || this.opts.search) { this._url = location.href; history.replaceState(null, '', location.pathname + (this.opts.search ? (location.search ? location.search + '&' : '?') + this.opts.search : location.search) + (this.opts.hash || '')); }   // some pages read the address for a way in (#nointro, #collapse); put back by unhash() once the level is up
     const d = w.document; d.open(); d.write(html); d.close();
     f.addEventListener('load', () => { if (this.w.__stage !== this) this.errors.push('the page left for ' + (() => { try { return this.frame.contentWindow.location.href; } catch (e) { return '?'; } })()); });
     return this;
@@ -68,7 +68,8 @@ export class Stage {
     try { w.performance.now = () => S.now; } catch (e) {}
     const D0 = 1796000000000; w.Date.now = () => D0 + S.now;
     w.setTimeout = (fn, ms, ...a) => { const id = S.timerId++; S.timers.set(id, { t: S.now + Math.max(0, +ms || 0), fn, a }); return id; };
-    w.setInterval = (fn, ms, ...a) => { const id = S.timerId++; S.timers.set(id, { t: S.now + Math.max(1, +ms || 0), fn, a, every: Math.max(1, +ms || 0) }); return id; };
+    // (js/glitch.js decides for itself when the world fails to compile, on a timer: not in the film. The director sets window.SCF_GB.)
+    w.setInterval = (fn, ms, ...a) => { const id = S.timerId++; if (typeof fn === 'function' && /menuFlicker/.test(String(fn))) return id; S.timers.set(id, { t: S.now + Math.max(1, +ms || 0), fn, a, every: Math.max(1, +ms || 0) }); return id; };
     w.clearTimeout = w.clearInterval = (id) => { S.timers.delete(id); };
     w.Math.random = mulberry(this.opts.seed || 20261203);
     const def = (o, k, v) => { try { Object.defineProperty(o, k, { configurable: true, get: () => v }); } catch (e) {} };
@@ -79,6 +80,13 @@ export class Stage {
       w[k] = class extends R { constructor(o) { super(o); try { super.suspend(); } catch (e) {} } resume() { return Promise.resolve(); } get state() { return S.opts.audioState || 'suspended'; } }; }
     try { w.HTMLMediaElement.prototype.play = function () { return Promise.resolve(); }; } catch (e) {}
     try { w.Element.prototype.requestPointerLock = function () { return Promise.resolve(); }; } catch (e) {}
+    // some pages pause while the mouse is not theirs (opts.lock: they are told it is, by their own main canvas; set on the prototype, where js/mouse.js reads it)
+    if (this.opts.lock) { try { Object.defineProperty(w.Document.prototype, 'pointerLockElement', { configurable: true, get: () => w.document.getElementById(S.opts.lock === true ? 'c' : S.opts.lock) || w.document.querySelector('canvas') }); } catch (e) {} }
+    // every WebGL canvas the page opens is counted (a browser keeps only so many alive at once: see tidy())
+    { const g0 = w.HTMLCanvasElement.prototype.getContext; S.glc = new Set(); w.HTMLCanvasElement.prototype.getContext = function (t, ...r) { if (this.id === 'scfInspCv' && /webgl/.test(String(t))) return null;   // (js/inspect.js, the thing held up to your face: not in the film, so it gets no picture of its own and steps aside, and what is picked up is simply taken)
+      const c = g0.call(this, t, ...r); if (c && /webgl/.test(String(t))) S.glc.add(this); return c; }; }
+    // js/inspect.js again: with it out of the film nothing may wait on it. What a level picks up is taken at once, and nothing is ever "held up close".
+    { let insp; try { Object.defineProperty(w, 'SCF_INSPECT', { configurable: true, get: () => insp, set: (v) => { if (v) { v.pickup = (id, o) => { if (o && o.onTaken) o.onTaken(); }; v.view = () => {}; v.busy = () => false; v.after = (fn) => { fn(); }; } insp = v; } }); } catch (e) {} }
     w.addEventListener('error', (e) => { S.errors.push(String(e.message || (e.target && e.target.src) || 'error')); }, true);
     w.addEventListener('unhandledrejection', (e) => { S.errors.push(String(e.reason && e.reason.message || e.reason)); });
     // (the copy carries no sound files: nothing is heard from the levels anyway; anything that asks for one gets the game's)
@@ -87,6 +95,11 @@ export class Stage {
     if (this.opts.onInstall) this.opts.onInstall(w, this);
   }
   unhash() { if (this._url) { history.replaceState(null, '', this._url); this._url = null; } }
+  // Chrome keeps sixteen WebGL pictures alive in one tab and drops the oldest when a seventeenth opens. The film needs one each for a dozen
+  // levels and one for itself, so anything a level opened only to ask a question (a canvas that never went into its page) is closed again.
+  tidy() { let n = 0; for (const c of this.glc || []) { if (c.isConnected) { n++; continue; } try { const g = c.getContext('webgl2') || c.getContext('webgl'); const x = g && g.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); } catch (e) {} this.glc.delete(c); } return n; }
+  // the level is finished with: its pictures are given back
+  close() { for (const c of this.glc || []) { try { const g = c.getContext('webgl2') || c.getContext('webgl'); const x = g && g.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); } catch (e) {} } this.raf.clear(); this.timers.clear(); try { this.frame.remove(); } catch (e) {} this.closed = true; }
   // one frame of the level, dt seconds on
   step(dt) {
     this.now += dt * 1000; const w = this.w;

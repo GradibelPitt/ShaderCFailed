@@ -16,7 +16,6 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { initCombat } from './towercombat.js';
-import { makeIntroHand } from './towergun.js';
 import { initDeep } from './towerdeep.js';
 
 const V3 = THREE.Vector3, TAU = Math.PI * 2;
@@ -183,6 +182,7 @@ function kindGeom(g, k) { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute(
 /* ---------------- one turn of the tower's steel ---------------- */
 {
   const inBridgeGap = (a) => Math.abs(wrapPi(a)) < 0.034, inWin = (a) => Math.abs(a - WIN_A) < 0.33;
+  const RAIL_GAP = Math.asin((BR_W - 0.02) / (R_IN + 0.06));   // the inside rail stops where the bridge's rails meet it
   for (let s = 0; s < SEG; s++) {
     const a0 = s / SEG * TAU, a1 = (s + 1) / SEG * TAU, y0 = helix(a0), y1 = helix(a1);
     // the deck
@@ -194,15 +194,21 @@ function kindGeom(g, k) { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute(
       quad(polar(rb, a0, y0 - 0.05), polar(rb, a1, y1 - 0.05), polar(rb, a1, y1 - 0.42), polar(rb, a0, y0 - 0.42), polar(1, a0, 0), 1);
       quad(polar(ra, a0, y0 - 0.42), polar(rb, a0, y0 - 0.42), polar(rb, a1, y1 - 0.42), polar(ra, a1, y1 - 0.42), new V3(0, -1, 0), 1);
     }
-    // the toe plate and the two rails on the inside edge (not across the bridge)
-    if (!inBridgeGap(a0) && !inBridgeGap(a1)) {
-      quad(polar(R_IN + 0.02, a0, y0), polar(R_IN + 0.02, a1, y1), polar(R_IN + 0.02, a1, y1 + 0.12), polar(R_IN + 0.02, a0, y0 + 0.12), polar(1, a0, 0), 1);
-      for (const [h, t] of [[1.05, 0.05], [0.55, 0.03]]) {
-        const r = R_IN + 0.06;
-        quad(polar(r - t, a0, y0 + h + t), polar(r + t, a0, y0 + h + t), polar(r + t, a1, y1 + h + t), polar(r - t, a1, y1 + h + t), UP, 1);
-        quad(polar(r + t, a0, y0 + h - t), polar(r + t, a1, y1 + h - t), polar(r + t, a1, y1 + h + t), polar(r + t, a0, y0 + h + t), polar(1, a0, 0), 1);
-        quad(polar(r - t, a0, y0 + h - t), polar(r - t, a1, y1 + h - t), polar(r - t, a1, y1 + h + t), polar(r - t, a0, y0 + h + t), polar(-1, a0, 0), 1);
-        quad(polar(r - t, a0, y0 + h - t), polar(r + t, a0, y0 + h - t), polar(r + t, a1, y1 + h - t), polar(r - t, a1, y1 + h - t), new V3(0, -1, 0), 1);
+    // the toe plate and the two rails on the inside edge (not across the bridge: they run right up to the bridge's own rails, and end on a post)
+    {
+      const ra = Math.max(a0, RAIL_GAP), rb = Math.min(a1, TAU - RAIL_GAP);
+      if (rb > ra + 1e-5) {
+        const ya = helix(ra), yb = helix(rb);
+        quad(polar(R_IN + 0.02, ra, ya), polar(R_IN + 0.02, rb, yb), polar(R_IN + 0.02, rb, yb + 0.12), polar(R_IN + 0.02, ra, ya + 0.12), polar(1, ra, 0), 1);
+        for (const [h, t] of [[1.05, 0.05], [0.55, 0.03]]) {
+          const r = R_IN + 0.06;
+          quad(polar(r - t, ra, ya + h + t), polar(r + t, ra, ya + h + t), polar(r + t, rb, yb + h + t), polar(r - t, rb, yb + h + t), UP, 1);
+          quad(polar(r + t, ra, ya + h - t), polar(r + t, rb, yb + h - t), polar(r + t, rb, yb + h + t), polar(r + t, ra, ya + h + t), polar(1, ra, 0), 1);
+          quad(polar(r - t, ra, ya + h - t), polar(r - t, rb, yb + h - t), polar(r - t, rb, yb + h + t), polar(r - t, ra, ya + h + t), polar(-1, ra, 0), 1);
+          quad(polar(r - t, ra, ya + h - t), polar(r + t, ra, ya + h - t), polar(r + t, rb, yb + h - t), polar(r - t, rb, yb + h - t), new V3(0, -1, 0), 1);
+        }
+        if (ra > a0) beam(polar(R_IN + 0.06, ra, ya), polar(R_IN + 0.06, ra, ya + 1.12), 0.06, 0.06, 1);
+        if (rb < a1) beam(polar(R_IN + 0.06, rb, yb), polar(R_IN + 0.06, rb, yb + 1.12), 0.06, 0.06, 1);
       }
     }
     // by the openings the outside edge gets a rail too
@@ -212,6 +218,11 @@ function kindGeom(g, k) { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute(
       quad(polar(r - t, a0, y0 + h - t), polar(r - t, a1, y1 + h - t), polar(r - t, a1, y1 + h + t), polar(r - t, a0, y0 + h + t), polar(-1, a0, 0), 1);
       quad(polar(r + t, a0, y0 + h - t), polar(r + t, a1, y1 + h - t), polar(r + t, a1, y1 + h + t), polar(r + t, a0, y0 + h + t), polar(1, a0, 0), 1);
       if (s % 4 === 0) beam(polar(r, a0, y0), polar(r, a0, y0 + h), 0.05, 0.05, 1);
+      quad(polar(r - 0.03, a0, y0 + 0.55), polar(r - 0.03, a1, y1 + 0.55), polar(r - 0.03, a1, y1 + 0.6), polar(r - 0.03, a0, y0 + 0.6), polar(-1, a0, 0), 1);
+      quad(polar(r - 0.03, a0, y0 + 0.6), polar(r + 0.03, a0, y0 + 0.6), polar(r + 0.03, a1, y1 + 0.6), polar(r - 0.03, a1, y1 + 0.6), UP, 1);
+      quad(polar(r + 0.03, a0, y0 + 0.55), polar(r + 0.03, a1, y1 + 0.55), polar(r + 0.03, a1, y1 + 0.6), polar(r + 0.03, a0, y0 + 0.6), polar(1, a0, 0), 1);
+      if (!inWin(a1)) beam(polar(r, a1, y1), polar(r, a1, y1 + h + 0.05), 0.06, 0.06, 1);
+      if (!inWin(a0 - (a1 - a0))) beam(polar(r, a0, y0), polar(r, a0, y0 + h + 0.05), 0.06, 0.06, 1);
     }
     if (s % 4 === 0) {
       const mid = (a0 + a1) / 2;
@@ -252,7 +263,18 @@ function kindGeom(g, k) { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute(
       quad(polar(R_PLAT1, a0, 0), polar(R_PLAT1, a1, 0), polar(R_PLAT1, a1, -0.35), polar(R_PLAT1, a0, -0.35), polar(1, a0, 0), 1);
       quad(polar(R_PLAT0, a0, 0), polar(R_PLAT0, a1, 0), polar(R_PLAT0, a1, -0.35), polar(R_PLAT0, a0, -0.35), polar(-1, a0, 0), 1);
       const gap = Math.abs(wrapPi(a0)) < 0.14 || Math.abs(wrapPi(a1)) < 0.14;
-      if (!gap) { beam(polar(R_PLAT1 - 0.06, a0, 1.05), polar(R_PLAT1 - 0.06, a1, 1.05), 0.05, 0.05, 1); beam(polar(R_PLAT1 - 0.06, a0, 0.55), polar(R_PLAT1 - 0.06, a1, 0.55), 0.03, 0.03, 1); }
+      {
+        const PG = Math.asin((BR_W * 0.97) / (R_PLAT1 - 0.06)), w0 = wrapPi(a0), w1 = wrapPi(a1);
+        let c0 = a0, c1 = a1;
+        if (w0 >= 0 && w0 < PG) c0 = a0 + (PG - w0);
+        if (w1 <= 0 && w1 > -PG) c1 = a1 - (PG + w1);
+        if (a1 >= TAU - 1e-6) c1 = TAU - PG;
+        if (c1 > c0 + 1e-5) {
+          beam(polar(R_PLAT1 - 0.06, c0, 1.05), polar(R_PLAT1 - 0.06, c1, 1.05), 0.05, 0.05, 1); beam(polar(R_PLAT1 - 0.06, c0, 0.55), polar(R_PLAT1 - 0.06, c1, 0.55), 0.03, 0.03, 1);
+          if (c0 > a0) beam(polar(R_PLAT1 - 0.06, c0, 0), polar(R_PLAT1 - 0.06, c0, 1.1), 0.06, 0.06, 1);
+          if (c1 < a1 || a1 >= TAU - 1e-6) beam(polar(R_PLAT1 - 0.06, c1, 0), polar(R_PLAT1 - 0.06, c1, 1.1), 0.06, 0.06, 1);
+        }
+      }
       if (Math.abs(wrapPi(a0)) > 0.17 && Math.abs(wrapPi(a1)) > 0.17) beam(polar(R_PLAT0 + 0.05, a0, 0.6), polar(R_PLAT0 + 0.05, a1, 0.6), 0.04, 0.04, 1);   // (open in front of the lift)
       if (i % 2 === 0 && !gap) beam(polar(R_PLAT1 - 0.06, a0, 0), polar(R_PLAT1 - 0.06, a0, 1.1), 0.05, 0.05, 1);
       if (i % 8 === 4) box(polar(R_PLAT1 - 0.1, a0, 0.95), new V3(-Math.sin(a0), 0, Math.cos(a0)), UP, 0.07, 0.025, 0.03, 2);
@@ -905,73 +927,78 @@ function storm(dt, time) {
 // behind your head to the black tube plugged in there and pulls it out. Then you push at the lid, again and again (E, as many times as
 // it takes), until it gives; it swings open, the fluid goes out with you onto the walkway, and you get up. (blacktower.html#nointro
 // starts you standing beside the open pod instead.)
-const INTRO = { on: !/nointro/.test(location.hash), t: 0, phase: 'wait', push: 0, pushAnim: 0, openT: -1, done: false };
+const INTRO = { on: !/nointro/.test(location.hash), t: 0, phase: 'wait', push: 0, pushAnim: 0, openT: -1, done: false, hits: [] };
 const EYE_L = new V3(0, 1.42, 0.08), LOOK_L = new V3(0, 1.3, 2.0);
 scene.add(camera);
 // the skin of your own hands, lit red through the glass
 const skinMat = new THREE.ShaderMaterial({ uniforms: Object.assign({ uOut: { value: 0 } }, U), side: THREE.DoubleSide,
   vertexShader: `#include <common>
 #include <skinning_pars_vertex>
-varying vec3 vN, vV, vW;
+varying vec3 vN, vV, vW; varying vec2 vD;
 void main(){
+  vD = uv;
   #include <beginnormal_vertex>
   #include <skinbase_vertex>
   #include <skinnormal_vertex>
   #include <begin_vertex>
   #include <skinning_vertex>
   vec4 mv = modelViewMatrix * vec4(transformed, 1.0); vV = -mv.xyz; vN = normalize(normalMatrix * objectNormal); vW = (modelMatrix * vec4(transformed, 1.0)).xyz; gl_Position = projectionMatrix * mv; }`,
-  fragmentShader: COMMON + `uniform float uOut; varying vec3 vN, vV, vW;
+  fragmentShader: COMMON + `uniform float uOut; varying vec3 vN, vV, vW; varying vec2 vD;
   void main(){
+    float nail = smoothstep(0.3, 0.7, vD.x), crease = vD.y;   // (from the model: where the nails are, and the folds of the skin)
     vec3 n = normalize(vN), v = normalize(vV); if (dot(n, v) < 0.0) n = -n;
     vec3 L = normalize(vec3(0.15, -0.35, 1.0));   // (view space: the glow comes in through the glass in front of you, a little from below)
     float dif = max(dot(n, L), 0.0), wrap = max(dot(n, L) * 0.5 + 0.5, 0.0), rim = pow(1.0 - max(dot(n, v), 0.0), 3.0), spec = pow(max(dot(reflect(-L, n), v), 0.0), 28.0);
     vec3 skin = vec3(0.5, 0.36, 0.31) * (0.8 + 0.35 * vnoise(vW * 90.0)) * (0.85 + 0.15 * vnoise(vW * 300.0));
+    skin = mix(skin, vec3(0.66, 0.5, 0.47), nail * 0.75) * (1.0 - 0.6 * crease); spec *= 1.0 + 2.0 * nail;
     // lit from the glass in front, dark behind; the light coming through at the thin edges; wet
-    vec3 c = skin * vec3(1.0, 0.32, 0.25) * (0.025 + 0.12 * wrap * wrap + 0.42 * dif) * pulseAt(vW.y, 0.0) + vec3(0.9, 0.15, 0.1) * rim * 0.16 + vec3(1.0, 0.85, 0.8) * spec * 0.5;
+    vec3 c = skin * vec3(1.0, 0.32, 0.25) * (0.05 + 0.14 * wrap * wrap + 0.42 * dif) * pulseAt(vW.y, 0.0) + vec3(0.9, 0.15, 0.1) * rim * 0.2 + vec3(1.0, 0.85, 0.8) * spec * 0.5;
     gl_FragColor = vec4(c, 1.0);
   }` });
 const plugMat = new THREE.ShaderMaterial({ uniforms: U, vertexShader: VERT, fragmentShader: metalMat.fragmentShader }); plugMat.extensions.derivatives = true;
-function makeHand(left) {
-  const H = new THREE.Group(), F = [];
-  const cap = (r, len) => { const g = new THREE.CapsuleGeometry(r, len, 3, 8); g.rotateX(Math.PI / 2); g.translate(0, 0, -len / 2 - r); return g; };
-  const add = (parent, geo, x, y, z) => { const m = new THREE.Mesh(geo, skinMat); m.position.set(x, y, z); parent.add(m); return m; };
-  { const g = new THREE.SphereGeometry(1, 12, 8); g.scale(0.046, 0.016, 0.054); add(H, g, 0, 0, -0.05); }                 // the palm
-  { const g = new THREE.SphereGeometry(1, 10, 6); g.scale(0.034, 0.022, 0.04); add(H, g, 0, 0.002, -0.012); }             // the heel of the hand
-  { const g = cap(0.029, 0.32); g.rotateY(Math.PI); add(H, g, 0, 0, -0.005); }                                             // the forearm
-  [[-0.03, 0.046], [-0.01, 0.052], [0.01, 0.049], [0.029, 0.039]].forEach(([x, L]) => {
-    const p1 = new THREE.Group(); p1.position.set(x, 0.002, -0.094); H.add(p1); add(p1, cap(0.0098, L), 0, 0, 0);
-    const p2 = new THREE.Group(); p2.position.set(0, 0, -L - 0.016); p1.add(p2); add(p2, cap(0.009, L * 0.78), 0, 0, 0);
-    F.push([p1, p2]);
-  });
-  const th = new THREE.Group(); th.position.set(-0.038, -0.01, -0.03); th.rotation.set(0, 0.5, 0.55); H.add(th); add(th, cap(0.0115, 0.034), 0, 0, 0);
-  const th2 = new THREE.Group(); th2.position.set(0, 0, -0.054); th.add(th2); add(th2, cap(0.0105, 0.026), 0, 0, 0);
-  if (left) H.scale.x = -1;
-  H.visible = false; camera.add(H);
-  const old = H.children.slice(), me = { H, real: null, c: 0, s: 0,
-    curl(c, spread) { me.c = c; me.s = spread || 0; for (const [p1, p2] of F) { p1.rotation.x = -c * 1.25; p2.rotation.x = -c * 1.45; } th.rotation.x = -c * 0.6; th2.rotation.x = -c * 0.9; for (let i = 0; i < 4; i++) F[i][0].rotation.y = (i - 1.5) * 0.035 * (spread || 0); if (me.real) me.real.curl(c, spread); } };
-  // the realistic hand (models/right.glb, mirrored for the left as the old one was): it replaces the old one in this same group
-  new GLTFLoader().loadAsync('models/right.glb').then((g) => { const R = makeIntroHand(g, skinMat, false); for (const o of old) o.visible = false; H.add(R.holder); me.real = R; R.curl(me.c, me.s); me.arm.visible = H.visible; }).catch(() => {});
-  // the forearm: from the wrist to an elbow kept out of sight (off to the side, or below), so it never crosses your face
-  { const g = new THREE.CylinderGeometry(0.034, 0.0245, 1, 16, 1, true); g.translate(0, 0.5, 0); me.arm = new THREE.Mesh(g, skinMat); me.arm.visible = false; camera.add(me.arm); me.side = left ? -1 : 1; }
-  return me;
+// Your arms: modelled and animated in Blender (models/pod_arms.glb; its sources are kept in Claude outputs/pod_cutscene/blender). One
+// skeleton with both arms, shoulder to fingertips, riding on the camera, and its takes: 'pull' (the hand looked at, the reach behind
+// your head, the tube pulled out and held up, let go; the other hand braced on the glass), 'idle0/1' (both palms on the glass, the lid
+// shut / given all it will give), 'slapL0/1' (that hand taken off the glass and brought down flat on it), 'shove' (the lid going). For
+// the beating on the glass you lean in close to it (LEAN: the camera moves that far forward, and those takes are posed for it), and
+// only the one hand is on the glass: the other is down at your side.
+const T_ARMS = 6.0, T_GLASS = 12.3, LEAN = 0.21;   // the pull's take starts / ends here in the cutscene's time; after it the hands go to the glass
+const ARMS = { root: null, mixer: null, all: [], grip: null, done: false, slapT: { R: -1, L: -1 }, slapDur: 0.42, slapHit: 0.14, idleDur: 3 };
+new GLTFLoader().loadAsync('models/pod_arms.glb').then((g) => {
+  const root = g.scene, A = ARMS;
+  root.traverse((o) => { if (o.isSkinnedMesh) { o.material = skinMat; o.frustumCulled = false; } if (o.name === 'R_grip') A.grip = o; });
+  // the plug comes with them: steel, the rubber boot where the hose joins, and a ring of red light round its collar
+  const parts = [];
+  for (const [n, k] of [['PlugSteel', 1], ['PlugRubber', 3], ['PlugGlow', 6]]) { const o = root.getObjectByName(n); if (o) { o.parent.remove(o); parts.push(kindGeom(o.geometry, k)); } }
+  if (parts.length === 3) { PLUG.clear(); PLUG.add(new THREE.Mesh(mergeGeometries(parts), plugMat)); PLUG_TAIL = 0.096; }
+  A.mixer = new THREE.AnimationMixer(root);
+  const clip = (n, side) => { const c = g.animations.find((x) => x.name === n); if (!c) return null;
+    const a = A.mixer.clipAction(new THREE.AnimationClip(n + (side || ''), c.duration, c.tracks.filter((tr) => !/\.scale$/.test(tr.name) && (!side || tr.name.startsWith(side + '_')))));
+    a.play(); a.weight = 0; A.all.push(a); return a; };
+  A.pull = clip('pull'); A.shove = clip('shove');
+  for (const s of ['R', 'L']) for (const k of ['0', '1']) { A['idle' + s + k] = clip('idle' + k, s); A['slap' + s + k] = clip('slap' + s + k, s); }
+  A.idleDur = A.idleL0.getClip().duration; A.slapDur = A.slapL0.getClip().duration;
+  root.visible = false; camera.add(root); A.root = root; A.done = true;
+}).catch((e) => { console.warn('pod_arms.glb', e); ARMS.done = true; });
+const _gs = new V3(), _gq = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0));   // (the grip bone's +Y is the needle's way; the plug's needle is its -Z)
+// pose the arms for this moment of the cutscene (t), from their takes
+function armsTick(dt, t) {
+  const A = ARMS, I = INTRO; if (!A.root) return;
+  for (const s of ['R', 'L']) if (A.slapT[s] >= 0) { A.slapT[s] += dt; if (A.slapT[s] >= A.slapDur) A.slapT[s] = -1; }
+  const on = t >= T_ARMS && I.phase !== 'out' && !(I.openT > 0.45);
+  A.root.visible = on; if (!on) return;
+  for (const a of A.all) a.weight = 0;
+  const set = (a, time, w) => { if (!a || w <= 0) return; a.time = clamp(time, 0, a.getClip().duration - 1e-4); a.weight = w; };
+  const g = ease((t - T_GLASS) / (T_PUSH - T_GLASS)), p = clamp(I.push, 0, 1), sh = I.openT >= 0 ? ease(I.openT / 0.06) : 0, gw = g * (1 - sh), it = t % A.idleDur;
+  set(A.pull, t - T_ARMS, 1 - g);
+  for (const s of ['R', 'L']) {
+    const k = A.slapT[s] >= 0 && A['slap' + s + '0'] ? 'slap' : 'idle', at = k === 'slap' ? A.slapT[s] : it;
+    set(A[k + s + '0'], at, gw * (1 - p)); set(A[k + s + '1'], at, gw * p);
+  }
+  set(A.shove, I.openT, g * sh);
+  A.mixer.update(0);
 }
-// lay a hand's forearm from its wrist (in the camera's space) toward elbow, its own length
-const _ae = new V3(), _aw = new V3(), _aq = new THREE.Quaternion(), ARM_L = 0.28;
-function layArm(h, elbow) {
-  const A = h.arm; if (!A) return; A.visible = h.H.visible && !!h.real; if (!A.visible) return;
-  _aw.set(0, 0.0, 0.004).applyQuaternion(h.H.quaternion).add(h.H.position);   // the wrist
-  _ae.copy(elbow).sub(_aw).normalize(); _aq.setFromUnitVectors(new V3(0, 1, 0), _ae);
-  A.position.copy(_aw); A.quaternion.copy(_aq); A.scale.set(1, ARM_L, 1);
-}
-// where the elbow is: with the hand low, down and out to its side; with it up behind your head, raised out to the side
-function elbowFor(h, push) {
-  const p = h.H.position, sx = h.side;
-  if (push) return new V3(p.x + sx * 0.05, p.y - 0.3, p.z + 0.14);
-  const k = clamp((p.y + 0.05) / 0.2, 0, 1), kk = k * k * (3 - 2 * k);
-  return new V3(sx * lerp(Math.abs(p.x) + 0.14, 0.3, kk), lerp(p.y - 0.36, 0.1, kk), lerp(p.z + 0.12, 0.02, kk));
-}
-const HR = makeHand(false), HL = makeHand(true);
-// the plug at the end of the tube: a steel barrel and a long needle
+// the plug at the end of the tube: a steel barrel and a long needle (this plain one only until the modelled one has loaded)
 const PLUG = new THREE.Group();
 {
   const parts = [];
@@ -981,18 +1008,42 @@ const PLUG = new THREE.Group();
   PLUG.add(new THREE.Mesh(mergeGeometries(parts), plugMat)); scene.add(PLUG); PLUG.visible = false;
 }
 const PLUGV = new V3(), plugTail = new V3(), _q = new THREE.Quaternion(), _m4 = new THREE.Matrix4();
-let tubeMesh = null, plugFree = false;
+let tubeMesh = null, plugFree = false, PLUG_TAIL = 0.04;
 function drawTube() {
   // from the top of the pod down to the back of the plug, hanging slack
   // (by way of the right-hand side of the pod, so that it does not hang across your face)
-  const A = EMPTY.group.localToWorld(new V3(0.12, 2.28, -0.2)), B = PLUG.localToWorld(plugTail.set(0, 0, 0.04)), dir = PLUG.localToWorld(new V3(0, 0, 0.14)).sub(B);
+  const A = EMPTY.group.localToWorld(new V3(0.12, 2.28, -0.2)), B = PLUG.localToWorld(plugTail.set(0, 0, PLUG_TAIL)), dir = PLUG.localToWorld(new V3(0, 0, PLUG_TAIL + 0.1)).sub(B);
   // once the plug is out in front of you, the tube comes down past the right of your head, beside your cheek, and in from the side
   // below: never across your face
   const front = EMPTY.group.worldToLocal(B.clone()).z > 0.08, side = EMPTY.group.localToWorld(new V3(front ? -0.4 : 0.38, 1.9, -0.12));   // (the pod's -x is your right)
   const beside = EMPTY.group.localToWorld(new V3(-0.5, 1.12, 0.02)), mid = (front ? beside : side).clone().lerp(B.clone().add(dir), 0.5);
   const curve = new THREE.CatmullRomCurve3(front ? [A, A.clone().lerp(side, 0.5).add(new V3(0, 0.05, 0)), side, beside, mid, B.clone().add(dir), B] : [A, A.clone().lerp(side, 0.5).add(new V3(0, 0.05, 0)), side, mid, B.clone().add(dir), B]);
-  const g = kindGeom(new THREE.TubeGeometry(curve, 40, 0.026, 6), 3);
-  if (!tubeMesh) { tubeMesh = new THREE.Mesh(g, metalMat); scene.add(tubeMesh); } else { tubeMesh.geometry.dispose(); tubeMesh.geometry = g; }
+  hoseTo(curve);
+}
+// a ribbed hose along a curve: one mesh, its rings moved each frame
+const HOSE = { N: 220, M: 10, R: 0.0165 };
+function hoseTo(curve) {
+  const { N, M, R } = HOSE;
+  if (!tubeMesh) {
+    const g = new THREE.BufferGeometry(), n = (N + 1) * M, idx = [];
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    g.setAttribute('aKind', new THREE.BufferAttribute(new Float32Array(n).fill(3), 1));
+    for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) { const a = i * M + j, b = i * M + (j + 1) % M, c = a + M, d = b + M; idx.push(a, c, b, b, c, d); }
+    g.setIndex(idx); tubeMesh = new THREE.Mesh(g, metalMat); tubeMesh.frustumCulled = false; scene.add(tubeMesh);
+  }
+  const pts = curve.getSpacedPoints(N), P = tubeMesh.geometry.attributes.position.array, Nn = tubeMesh.geometry.attributes.normal.array;
+  const tan = new V3(), nor = new V3(), bin = new V3(), v = new V3();
+  for (let i = 0; i <= N; i++) {
+    tan.subVectors(pts[Math.min(N, i + 1)], pts[Math.max(0, i - 1)]).normalize();
+    if (i === 0) { nor.set(1, 0, 0); if (Math.abs(tan.x) > 0.9) nor.set(0, 1, 0); }
+    nor.addScaledVector(tan, -nor.dot(tan)).normalize(); bin.crossVectors(tan, nor);   // (the frame carried along the hose: no sudden turns of it)
+    const r = R * (i % 2 ? 1.14 : 0.93);
+    for (let j = 0; j < M; j++) {
+      const a = j / M * TAU, o = (i * M + j) * 3; v.copy(nor).multiplyScalar(Math.cos(a)).addScaledVector(bin, Math.sin(a));
+      Nn[o] = v.x; Nn[o + 1] = v.y; Nn[o + 2] = v.z; P[o] = pts[i].x + v.x * r; P[o + 1] = pts[i].y + v.y * r; P[o + 2] = pts[i].z + v.z * r;
+    }
+  }
+  tubeMesh.geometry.attributes.position.needsUpdate = true; tubeMesh.geometry.attributes.normal.needsUpdate = true;
 }
 // "E": shown while the lid is to be pushed
 const EKEY = document.createElement('div');
@@ -1003,49 +1054,59 @@ document.body.appendChild(EKEY);
 const ease = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 const lerp = (a, b, k) => a + (b - a) * k;
 const _hp = new V3();
-function placeHand(h, p, rx, ry, rz, curl, spread) { h.H.visible = true; h.H.position.copy(p); h.H.rotation.set(rx, ry, rz); h.curl(curl, spread); }
-// keyframes for the right hand, in the camera's space: [time, x, y, z, rx, ry, rz, curl]
-const KR = [
-  [6.2, 0.24, -0.52, -0.3, 0.4, 0.1, -0.3, 0.5], [7.2, 0.15, -0.06, -0.36, 1.1, 0.0, -0.2, 0.3],   // up in front of your face, open
-  [7.9, 0.07, 0.2, -0.02, 2.4, 0.15, 0.1, 0.1], [8.15, 0.04, 0.16, 0.07, 2.6, 0.2, 0.2, 0.0],     // up and back, behind your head
-  [8.4, 0.04, 0.16, 0.07, 2.6, 0.2, 0.2, 1.0], [9.1, 0.045, 0.15, 0.06, 2.55, 0.2, 0.15, 1.0],    // fingers round it, pulling
-  [9.28, 0.12, -0.08, -0.33, 0.55, -0.25, -0.45, 1.0], [10.9, 0.13, -0.1, -0.35, 0.45, -0.2, -0.4, 1.0],   // out, and held up in front of you
-  [11.2, 0.15, -0.12, -0.36, 0.4, -0.2, -0.3, 0.2], [12.0, 0.26, -0.55, -0.32, 0.2, 0.0, -0.3, 0.4],      // let go; the hand drops away
-];
-function keyR(t) {
-  if (t <= KR[0][0]) return KR[0]; if (t >= KR[KR.length - 1][0]) return KR[KR.length - 1];
-  let i = 0; while (KR[i + 1][0] < t) i++; const a = KR[i], b = KR[i + 1], k = ease((t - a[0]) / (b[0] - a[0]));
-  return a.map((v, j) => lerp(v, b[j], k));
-}
-const T_PUSH = 12.6;   // from here on the lid is yours to push
+const T_PUSH = 12.9;   // from here on the lid is yours to push
 function pushLid() {
   if (INTRO.phase !== 'push') return;
-  INTRO.push = Math.min(1, INTRO.push + 0.125); INTRO.pushAnim = 1;
+  // the hand comes off the glass and down on it again; pressed again before it has landed, that same blow counts for both
+  const A = ARMS, st = A.slapT.L; if (st < 0 || st >= A.slapHit) { A.slapT.L = 0; INTRO.hits.push(INTRO.t + A.slapHit); } else INTRO.hits.push(INTRO.t + (A.slapHit - st));
   EKEY.firstChild.style.transform = 'scale(.86)'; setTimeout(() => { EKEY.firstChild.style.transform = ''; }, 90);
-  thud(INTRO.push);
+}
+function lidHit() {
+  if (INTRO.phase !== 'push') return;
+  INTRO.push = Math.min(1, INTRO.push + 0.125); INTRO.pushAnim = 1;
+  thud(INTRO.push); bubble(); grade.uniforms.uJolt.value = Math.max(grade.uniforms.uJolt.value, 0.1 + 0.12 * INTRO.push);
   if (INTRO.push >= 1) { INTRO.phase = 'open'; INTRO.openT = 0; EKEY.style.display = 'none'; lidGives(); }
 }
 function introTick(dt) {
   const I = INTRO, G = EMPTY.group;
-  if (I.phase === 'wait') { if (window.SCF_LOADING && SCF_LOADING.active) { grade.uniforms.uLid.value = 1; } else { I.phase = 'film'; initAudio(); } }
+  if (I.phase === 'wait') { if ((window.SCF_LOADING && SCF_LOADING.active) || !ARMS.done) { grade.uniforms.uLid.value = 1; } else { I.phase = 'film'; initAudio(); } }
   if (I.phase !== 'wait') I.t += dt;
   const t = I.t;
   if (t > 4.8 && !I.ach) { I.ach = true; if (window.SCF_ACH) window.SCF_ACH.unlock('wake2'); }   // the eyes are open: Wake up (js/achieve.js)
   // where your head is: in the pod, drifting a little in the fluid
-  const fl = I.phase === 'out' ? 0 : 1;
+  const fl = I.phase === 'out' ? 0 : (1 - 0.7 * ease((t - 7.9) / 0.6)) * (1 - 0.6 * ease((t - T_GLASS) / (T_PUSH - T_GLASS)));   // (stiller once a hand is on the glass)
   camera.position.copy(G.localToWorld(_hp.copy(EYE_L)));
   camera.up.set(0, 1, 0); camera.lookAt(G.localToWorld(new V3().copy(LOOK_L)));
+  const lean = ease((t - T_GLASS) / (T_PUSH - T_GLASS)); camera.translateZ(-LEAN * lean);   // (in close to the glass, to beat on it)
   camera.rotateY(Math.sin(t * 0.37) * 0.06 * fl); camera.rotateX(Math.sin(t * 0.29 + 1) * 0.04 * fl); camera.rotateZ(Math.sin(t * 0.23) * 0.05 * fl);
   // eyes: shut, half open, shut again, open
   let lid = 1;
   if (t > 2.5) lid = lerp(1, 0.5, ease((t - 2.5) / 0.8)); if (t > 3.3) lid = lerp(0.5, 0.92, ease((t - 3.3) / 0.25)); if (t > 3.6) lid = lerp(0.92, 0, ease((t - 3.6) / 1.1));
   grade.uniforms.uLid.value = lid;
-  // the plug: in the back of your head, then in your hand, then let go to sink
-  const holding = t >= 8.4 && t < 11.0;
+  // the yank
+  if (t > 8.5 && t < 9.2) { camera.rotateX(-0.03 * Math.sin((t - 8.5) * 40) * ease((t - 8.5) / 0.6)); }
+  if (t >= 9.18 && !I.yanked) { I.yanked = true; yank(); }
+  grade.uniforms.uJolt.value = Math.max(0, grade.uniforms.uJolt.value - dt * 2.2);
+  if (t >= 9.18 && t < 9.7) camera.rotateX(0.06 * Math.exp(-(t - 9.18) * 8));
+  // then both hands on the glass, and the beating on it
+  if (I.phase === 'film' && t >= T_PUSH) { I.phase = 'push'; EKEY.style.display = 'block'; }
+  if (I.phase === 'push') {
+    I.push = Math.max(0, I.push - dt * 0.07);
+    while (I.hits.length && t >= I.hits[0] && I.phase === 'push') { I.hits.shift(); lidHit(); }
+  }
+  if (I.phase === 'push' || I.phase === 'open') {
+    I.pushAnim = Math.max(0, I.pushAnim - dt * 4.5);
+    const th = I.pushAnim * (2 - I.pushAnim);
+    if (I.phase === 'push') EMPTY.lidPivot.rotation.y = I.push * 0.2 + th * 0.02;   // (it gives outward, away from your hands, on its hinge at your left)
+  }
+  // your arms, from their takes
+  armsTick(dt, t); camera.updateMatrixWorld(true);
+  // the plug: in the back of your head, then in your fist, then let go to sink
+  const holding = t >= 8.5 && t < 11.05 && !!ARMS.grip;
   if (!plugFree) {
     PLUG.visible = true;
-    if (!holding && t < 8.4) { PLUG.position.copy(camera.localToWorld(new V3(0.01, 0.1, 0.13))); _q.setFromEuler(new THREE.Euler(-0.9, 0, 0)); PLUG.quaternion.copy(camera.quaternion).multiply(_q); }
-    else if (holding) { const hp = HR.H.localToWorld(new V3(0, -0.03, -0.07)); PLUG.position.copy(hp); _q.setFromEuler(new THREE.Euler(-0.4, 0.3, 0)); PLUG.quaternion.copy(camera.quaternion).multiply(_q); }
+    if (holding) { ARMS.grip.matrixWorld.decompose(PLUG.position, PLUG.quaternion, _gs); PLUG.quaternion.multiply(_gq); }
+    else if (t < 11.05) { PLUG.position.copy(camera.localToWorld(new V3(0.02, 0.05, 0.15))); _q.setFromEuler(new THREE.Euler(-0.5, 0, 0)); PLUG.quaternion.copy(camera.quaternion).multiply(_q); }
     else { plugFree = true; PLUGV.set(0, -0.12, 0); }
   } else {
     // let go, it drifts off to the side and sinks slowly while the pod is full; it drops once it is not
@@ -1055,37 +1116,17 @@ function introTick(dt) {
     PLUG.rotation.x += dt * 0.3;
   }
   PLUG.updateMatrixWorld(); drawTube();
-  // the yank
-  if (t > 8.4 && t < 9.2) { camera.rotateX(-0.03 * Math.sin((t - 8.4) * 40) * ease((t - 8.4) / 0.6)); }
-  if (t >= 9.18 && !I.yanked) { I.yanked = true; yank(); }
-  grade.uniforms.uJolt.value = Math.max(0, grade.uniforms.uJolt.value - dt * 2.2);
-  if (t >= 9.18 && t < 9.7) camera.rotateX(0.06 * Math.exp(-(t - 9.18) * 8));
-  // the right hand, through the pull
-  if (t >= 6.2 && t < 12.0) { const k = keyR(t); placeHand(HR, _hp.set(k[1], k[2], k[3]), k[4], k[5], k[6], k[7] + (holding ? 0.05 * Math.sin(t * 30) : 0), 0.4); layArm(HR, elbowFor(HR, false)); }
-  else if (I.phase === 'film' && t >= 12.0) { HR.H.visible = false; layArm(HR, _hp); }
-  // then both hands up on the glass, and the pushing
-  if (I.phase === 'film' && t >= T_PUSH) { I.phase = 'push'; EKEY.style.display = 'block'; }
-  if (I.phase === 'push' || I.phase === 'open') {
-    if (I.phase === 'push') I.push = Math.max(0, I.push - dt * 0.07);
-    I.pushAnim = Math.max(0, I.pushAnim - dt * 4.5);
-    const up = ease((t - T_PUSH) / 0.7), gone = I.phase === 'open' ? ease(I.openT / 0.4) : 0, th = I.pushAnim * (2 - I.pushAnim);
-    // one hand, flat on the glass close in front of you, only the wrist coming up from below
-    placeHand(HR, _hp.set(0.065 + 0.004 * th, lerp(-0.55, -0.19, up) - gone * 0.5, -0.4 - 0.035 * th), Math.PI / 2 - 0.06, -0.08, -0.1, 0.1, 0.55); layArm(HR, elbowFor(HR, true));
-    HL.H.visible = false; layArm(HL, _hp);
-    if (I.phase === 'push') EMPTY.lidPivot.rotation.y = -I.push * 0.2 - th * 0.03;
-    if (Math.random() < dt * 2) grade.uniforms.uJolt.value = Math.max(grade.uniforms.uJolt.value, 0.04 * I.push);
-  }
   if (I.phase === 'push' && !I.pushHint) { I.pushHint = true; }
   // it gives: the lid swings open, the fluid goes, and you go with it
   if (I.openT >= 0) {
     I.openT += dt; const o = I.openT;
-    EMPTY.lidPivot.rotation.y = lerp(-0.2, -1.95, ease(o / 1.1) * (1 + 0.04 * Math.sin(o * 9) * Math.exp(-o * 2)));
+    EMPTY.lidPivot.rotation.y = lerp(0.2, TAU - 1.95, ease(o / 1.1) * (1 + 0.02 * Math.sin(o * 9) * Math.exp(-o * 2)));   // (on round, outward, to where it hangs open)
     const drain = ease(o / 1.6); grade.uniforms.uPod.value = 1 - drain; EMPTY.uFill.value = 1 - drain;
     if (muffle) muffle.frequency.value = lerp(320, 20000, Math.pow(drain, 3));
-    if (o > 0.45) { HR.H.visible = HL.H.visible = false; layArm(HR, _hp); layArm(HL, _hp); if (I.phase !== 'out') { I.phase = 'out'; EMPTY.pud.visible = true; } }
+    if (o > 0.45) { if (I.phase !== 'out') { I.phase = 'out'; EMPTY.pud.visible = true; } }
     if (o > 0.45) {
       // out: fall forward onto the walkway, stay down a moment breathing, get up
-      const u = o - 0.45, eye0 = G.localToWorld(_hp.copy(EYE_L)).clone(), knee = G.localToWorld(new V3(0, 0.55, 1.95)), stand = new V3(P.pos.x, P.pos.y + EYE, P.pos.z);
+      const u = o - 0.45, eye0 = G.localToWorld(_hp.copy(EYE_L).setZ(EYE_L.z + LEAN)).clone(), knee = G.localToWorld(new V3(0, 0.55, 1.95)), stand = new V3(P.pos.x, P.pos.y + EYE, P.pos.z);
       const k1 = ease(u / 1.0), k2 = ease((u - 2.4) / 1.6);
       camera.position.copy(eye0.lerp(knee, k1).lerp(stand, k2)); camera.position.y += -Math.sin(Math.min(1, u / 1.0) * Math.PI) * 0.15 + (u > 1 && u < 2.4 ? Math.sin(u * 5.2) * 0.012 : 0);
       const lookIn = G.localToWorld(new V3(0, -0.6, 4.5)), fwd = new V3(-Math.sin(P.yaw) * Math.cos(P.pitch), Math.sin(P.pitch), -Math.cos(P.yaw) * Math.cos(P.pitch));
@@ -1111,7 +1152,8 @@ const NAME = { el: null, on: false, off: false };
   document.body.appendChild(el);
   const sm = el.querySelector('small'); sm.style.cssText = 'display:block;margin-top:10px;font-size:15px;letter-spacing:.6em;text-indent:.6em;color:#b39a98';
 }
-if (window.SCF_G) window.SCF_G.setPages(() => [{ t: 'The Black Tower', html: '<p>A tower full of sleepers. Thousands of them, all dreaming.</p><p>One of the pods is open, and empty.</p><p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to walk, hold <kbd>Shift</kbd> to run, <kbd>Space</kbd> to jump. The walkway goes up, and down, as far as you like.</p>' }]);
+// the G book: photos of what to look for, no instructions (user 2026-12-10)
+if (window.SCF_G) window.SCF_G.setPages(() => [{ img: 'img/help-bt-tower.jpg', cap: 'the black tower', t: 'The Black Tower', b: '' }]);
 
 /* ---------------- the fight (js/towercombat.js) ---------------- */
 const START = { th: P.th, pos: P.pos.clone(), yaw: P.yaw, pitch: P.pitch };
@@ -1119,13 +1161,21 @@ const COMBAT = initCombat({
   scene, camera, composer, renderer, U, metalMat, kindGeom, P, keys, canvas, INTRO, EMPTY, grade, modelPath: 'models/',
   C: { PITCH, R_IN, R_OUT, R_PLAT0, R_PLAT1, BR_W },
   ac: () => AC, out: () => out, verb: () => verb, time: () => U.uTime.value,
-  basePage: { t: 'The Black Tower', html: '<p>A tower full of sleepers. Thousands of them, all dreaming.</p><p>One of the pods is open, and empty.</p><p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to walk, hold <kbd>Shift</kbd> to run, <kbd>Space</kbd> to jump. The walkway goes up, and down, as far as you like.</p>' },
+  basePage: { img: 'img/help-bt-tower.jpg', cap: 'the black tower', t: 'The Black Tower', b: '' },
   respawn() { P.th = START.th; P.k = 0; P.pos.copy(START.pos); P.yaw = START.yaw; P.pitch = START.pitch; P.vel.set(0, 0, 0); P.ground = true; },
 });
 /* ---------------- the lift, and what is under the tower (js/towerdeep.js) ---------------- */
 const DEEP = initDeep({
   scene, tower, camera, U, metalMat, kindGeom, P, keys, canvas, COMBAT, grade, C: { PITCH, TURNS },
   ac: () => AC, out: () => out, verb: () => verb, footstep, setStand(fn) { EXTRA_STAND = fn; },
+});
+
+/* ---------------- the pocket watch (js/watch.js): the wheel swaps the pistol and the watch; with the watch in hand left click holds the
+   drones, the climbers, the deep and its shots still, right click runs you back 3 s ---------------- */
+if (window.SCF_WATCH) window.SCF_WATCH.join({ stop: true,   // (the watch and the pistol are both in the item bar, js/equip.js Equip.scene in js/towercombat.js)
+  snap: () => [P.pos.x, P.pos.y, P.pos.z, P.th, P.k],
+  load(a, end) { P.pos.set(a[0], a[1], a[2]); P.th = a[3]; P.k = Math.round(a[4]); P.vel.set(0, 0, 0); if (end) P.ground = false; },
+  canUse: () => !INTRO.on && !COMBAT.frozen && !DEEP.locked(),   // (not in the pod, the drone cutscene, dying, the lift ride, the Shepherd's entrance, between levels)
 });
 
 /* ---------------- loop ---------------- */
@@ -1140,12 +1190,13 @@ function frame(now) {
   const time = U.uTime.value;
   if (INTRO.on) { introTick(dt); if (INTRO.openT < 0 && INTRO.phase !== 'wait' && (bubT -= dt) < 0) { bubT = 0.15 + Math.random() * 0.9; bubble(); } }
   else {
-    const pz = !!(window.SCF_G && window.SCF_G.isOpen());
+    const pz = !!(window.SCF_G && window.SCF_G.isOpen()) || !!(window.SCF_INSPECT && window.SCF_INSPECT.busy());   // (the book open, or a thing held up close: js/inspect.js)
     if (!pz) DEEP.pre(dt);
-    if (!pz && !COMBAT.frozen && !DEEP.locked()) { if (DEEP.inDeep()) DEEP.step(dt); else step(dt); }
+    const rewound = !pz && !!window.SCF_WATCH && window.SCF_WATCH.frame(dt);   // (the watch carries you back; no walking meanwhile)
+    if (!pz && !rewound && !COMBAT.frozen && !DEEP.locked()) { if (DEEP.inDeep()) DEEP.step(dt); else step(dt); }
     placeCamera();
   }
-  if (!(window.SCF_G && window.SCF_G.isOpen())) { COMBAT.tick(dt, U.uTime.value); DEEP.tick(dt, U.uTime.value); }
+  if (!(window.SCF_G && window.SCF_G.isOpen()) && !(window.SCF_INSPECT && window.SCF_INSPECT.busy())) { COMBAT.tick(dt, U.uTime.value); DEEP.tick(dt, U.uTime.value); }
   const under = DEEP.under();   // (how far down you have gone: the tower's weather and sirens fade away above you)
   // the tower is drawn round you: thirteen turns, moved a whole turn at a time so nothing seems to move
   const kc = Math.floor(camera.position.y / PITCH); tower.position.y = kc * PITCH; U.uTurn.value = kc;
@@ -1168,6 +1219,6 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 // a handle for testing from the console
-window.__tower = { P, camera, U, EMPTY, canStand, step, keys, renderer, STORM, INTRO, pushLid, grade, initAudio, SIRENS, COMBAT, DEEP, HR, HL, skipFade() { fadeT = 99; },
+window.__tower = { P, camera, U, EMPTY, canStand, step, keys, renderer, STORM, INTRO, pushLid, grade, initAudio, SIRENS, COMBAT, DEEP, ARMS, skipFade() { fadeT = 99; },
   look(x, y, z, yaw, pitch) { camera.position.set(x, y, z); camera.rotation.set(pitch || 0, yaw || 0, 0); },
   put(a, r, th, yaw, pitch) { P.th = th; P.pos.set(Math.cos(a) * r, th / TAU * PITCH, Math.sin(a) * r); P.yaw = yaw; P.pitch = pitch || 0; P.vel.set(0, 0, 0); } };

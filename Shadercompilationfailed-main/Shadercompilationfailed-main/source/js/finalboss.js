@@ -84,18 +84,14 @@ renderer.toneMappingExposure = POST.exposure;
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), POST.bloom.strength, POST.bloom.radius, POST.bloom.threshold); composer.addPass(bloom);
 composer.addPass(new OutputPass());
 const grade = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uHurt: { value: 0 }, uDead: { value: 0 }, uStop: { value: 0 }, uYel: { value: 0 }, uWave: { value: 9 }, uMR: { value: 0 }, uMG: { value: 0 }, uTear: { value: 0 }, uGlitch: { value: 0 }, uAsp: { value: 1 }, uFade: { value: 1 } },
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uHurt: { value: 0 }, uDead: { value: 0 }, uStop: { value: 0 }, uYel: { value: 0 }, uWave: { value: 9 }, uTear: { value: 0 }, uGlitch: { value: 0 }, uAsp: { value: 1 }, uFade: { value: 1 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, uHurt, uDead, uStop, uYel, uWave, uMR, uMG, uTear, uGlitch, uAsp, uFade; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, uHurt, uDead, uStop, uYel, uWave, uTear, uGlitch, uAsp, uFade; varying vec2 vUv;
     float hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
     void main(){
       vec2 uv = vUv, c = vUv - 0.5; float r2 = dot(c, c);
       // the ripple as time stops (and starts)
       { float d = length(c * vec2(uAsp, 1.0)); float w = exp(-pow((d - uWave) * 12.0, 2.0)); uv += normalize(c + 1e-5) * w * 0.025; }
-      // mirror space: green spreads out from the middle (or falls back into it) behind three rings of ripple
-      float md = length(c * vec2(uAsp, 1.0)), mring = 0.0;
-      if (uMG > 0.0 && uMR < 2.0) { for (int k = 0; k < 3; k++) { float fk = float(k); float w = exp(-pow((md - (uMR - fk * 0.09)) * (16.0 - fk * 3.0), 2.0)) * (1.0 - fk * 0.3); mring += w; }
-        uv += normalize(c + 1e-5) * mring * 0.022 * uMG * (1.2 - min(uMR, 1.2) * 0.6) * (0.8 + 0.2 * sin(md * 60.0 - uTime * 20.0)); }
       // torn: bands of the picture slid sideways
       float tg = max(uTear, uGlitch * 0.5);
       if (tg > 0.0) { float band = floor(vUv.y * 36.0 + floor(uTime * 23.0) * 7.0); float on = step(1.0 - tg * 0.8, hash(vec2(band, floor(uTime * 17.0))));
@@ -106,8 +102,6 @@ const grade = new ShaderPass({
       float l = dot(col, vec3(0.299, 0.587, 0.114));
       vec3 st = vec3(l) * mix(vec3(0.72, 0.9, 1.18), vec3(1.22, 1.0, 0.5), uYel) + mix(vec3(0.01, 0.025, 0.05), vec3(0.045, 0.03, 0.0), uYel);   // (the boss's own stop: amber instead)
       col = mix(col, st, uStop * 0.88); col += mix(vec3(0.03, 0.08, 0.13), vec3(0.14, 0.1, 0.01), uYel) * uStop * smoothstep(0.08, 0.5, r2);
-      { float inside = uMR >= 2.0 ? 1.0 : smoothstep(uMR + 0.015, uMR - 0.05, md); float lg = dot(col, vec3(0.299, 0.587, 0.114));
-        col = mix(col, vec3(lg * 0.32, lg * 1.3 + 0.015, lg * 0.55), uMG * inside * 0.8); col += vec3(0.12, 0.6, 0.25) * mring * uMG * 0.18; }
       // the tear: red, then black
       col = mix(col, col * vec3(1.4, 0.18, 0.12) + vec3(0.12, 0.0, 0.0) * hash(uv * 300.0 + uTime), clamp(uTear * 1.3, 0.0, 0.85));
       col *= 1.0 - smoothstep(0.65, 1.0, uTear);
@@ -163,7 +157,6 @@ function step(dt) {
   if (keys.ArrowUp) P.pitch = Math.min(1.5, P.pitch + 1.3 * dt); if (keys.ArrowDown) P.pitch = Math.max(-1.5, P.pitch - 1.3 * dt);
   let fw = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), st = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0); const il = Math.hypot(fw, st); if (il > 1) { fw /= il; st /= il; }
   if (S.mode !== 'fight') fw = st = 0;
-  if (MIRROR.t >= 0) { fw = -fw; st = -st; }   // mirror space: W is S, S is W, D is A, A is D
   const sprint = (keys.ShiftLeft || keys.ShiftRight) && PG.ads < 0.5 && S.heal < 0;
   const spd = (sprint ? RUN : WALK) * (S.heal >= 0 ? 0.5 : 1) * (PG.ads > 0.5 ? 0.6 : 1), sy = Math.sin(P.yaw), cy = Math.cos(P.yaw);
   const wx = (-sy * fw + cy * st) * spd, wz = (-cy * fw - sy * st) * spd, k = 1 - Math.exp(-(P.ground ? 10 : 2) * dt);
@@ -208,6 +201,9 @@ const S = {
 const MAG = PHYREX.magMax;
 let WT = 0;   // world time: everything that is not you; stands still while time is stopped
 const frozen = () => S.ts > 0;
+// The pocket watch (your time stop, R) is found at the bottom of Relay 0417 (js/satellite.js, save key watch, item 'watch'); Admin's Unlock all items gives it too.
+// Without it the watch slot and the rewind slot are hidden, and R (time stop) and E (rewind) do nothing. ?watch on the address gives it for testing.
+const hasWatch = () => { try { const v = window.SCF_SAVE; if (!v || /[?&]watch\b/.test(location.search)) return true; const it = v.get('items'); return !!(v.get('watch') || v.get('allItems') || (Array.isArray(it) && it.includes('watch'))); } catch (e) { return true; } };
 
 /* ================= effects ================= */
 function makeParticles(n, hot, cold, grav, size) {
@@ -263,13 +259,6 @@ const EYE3 = (() => {
     const edge = !inX(u - 1, v) || !inX(u + 1, v) || !inX(u, v + 1) || !inX(u, v - 1), mid = Math.min(Math.abs(u - v), Math.abs(u + v)) < 1.2;
     const h = edge ? '#1a0303' : mid ? '#fff2c0' : '#ff9a18', i = (y * N + x) * 4, n = parseInt(h.slice(1), 16); ix.data[i] = n >> 16; ix.data[i + 1] = (n >> 8) & 255; ix.data[i + 2] = n & 255; ix.data[i + 3] = 255; }
   gx.putImageData(ix, 0, 0); const texX = mk(cx);
-  // before the mirror space: a question mark (a pixel glyph, 8 by 11, drawn twice the size)
-  const QG = ['..####..', '.######.', '##....##', '......##', '.....##.', '....##..', '...##...', '...##...', '........', '...##...', '...##...'];
-  const cq = document.createElement('canvas'); cq.width = cq.height = N; const gq = cq.getContext('2d'), iq = gq.createImageData(N, N);
-  const inQ = (x, y) => { const gx = Math.floor((x - 8) / 2), gy = Math.floor((y - 5) / 2); return gx >= 0 && gx < 8 && gy >= 0 && gy < 11 && QG[gy][gx] === '#'; };
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const on = inQ(x, y), rim = !on && (inQ(x - 1, y) || inQ(x + 1, y) || inQ(x, y - 1) || inQ(x, y + 1)); if (!on && !rim) continue;
-    const h = rim ? '#1a0303' : (inQ(x - 1, y) && inQ(x, y - 1) && !inQ(x - 2, y)) ? '#fff2c0' : '#ff9a18', i = (y * N + x) * 4, n = parseInt(h.slice(1), 16); iq.data[i] = n >> 16; iq.data[i + 1] = (n >> 8) & 255; iq.data[i + 2] = n & 255; iq.data[i + 3] = 255; }
-  gq.putImageData(iq, 0, 0); const texQ = mk(cq);
   // mending: a clock (drawn each frame, its hands turning)
   const cc = document.createElement('canvas'); cc.width = cc.height = N; const texC = mk(cc);
   const face = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 2.3), new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide }));
@@ -277,7 +266,7 @@ const EYE3 = (() => {
   const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.1, 0.01, 0.005) }));
   const grp = new THREE.Group(); grp.add(ball); grp.add(face); BS.core.parent.add(grp);
   BS.core.material.visible = false;
-  return { grp, face, ball, tex, texX, texC, texQ, cc, blink: 3, bt: -1 };
+  return { grp, face, ball, tex, texX, texC, cc, blink: 3, bt: -1 };
 })();
 const _eyeT = new V3();
 function clockDraw(E) {
@@ -299,7 +288,7 @@ function eyeTick(dt) {
   E.grp.lookAt(_eyeT.set(P.pos.x, P.pos.y + EYE, P.pos.z));   // always on you
   const cc = BS.core.material.color, b = Math.max(0.08, cc.r * 0.75);   // as bright as the ball would burn
   E.face.material.color.setRGB(b, b, b); E.ball.material.color.setRGB(cc.r * 0.25, cc.g * 0.25, cc.b * 0.25);
-  const dead = B.state === 'dead', mend = B.state === 'regen' || (B.phase === 2 && B.state === 'transition');   /* the clock also while it winds up and holds its time stop (the user's call: to mislead you) */ if (mend) clockDraw(E); const want = dead ? E.texX : mend ? E.texC : (B.state === 'mcharge' || MIRROR.t >= 0) ? E.texQ : E.tex; if (E.face.material.map !== want) E.face.material.map = want;   // dead: an X
+  const dead = B.state === 'dead', mend = B.state === 'regen' || (B.phase === 2 && B.state === 'transition');   /* the clock also while it winds up and holds its time stop (the user's call: to mislead you) */ if (mend) clockDraw(E); const want = dead ? E.texX : mend ? E.texC : E.tex; if (E.face.material.map !== want) E.face.material.map = want;   // dead: an X
   // now and then a quick blink
   E.blink -= dt; if (E.blink <= 0) { E.blink = 2.5 + Math.random() * 4; E.bt = 0; }
   if (E.bt >= 0) { E.bt += dt; if (E.bt > 0.16) E.bt = -1; }
@@ -505,9 +494,10 @@ function hudTick(dt) {
   S.hpShown = S.hpShown > S.hp ? Math.max(S.hp, S.hpShown - dt * 30) : S.hp;
   PHP.update(dt, S.hp, BAL.playerHP);
   B.hpShown = B.hpShown > B.hp ? Math.max(B.hp, B.hpShown - dt * 260) : B.hp;
-  Q(HUD.boss, '.fill').style.transform = `scaleX(${B.hp / BAL.bossHP})`; { const lock = B.state === 'transition' || B.state === 'mcharge' || cloneLock() || B.hidden || !!PLANE || (B.planes < PLANE_ORDER.length && B.hp <= BAL.bossHP * (PLANE_AT(B.planes) - 0.03) + 0.5); HUD.boss.classList.toggle('lock', lock); }
+  Q(HUD.boss, '.fill').style.transform = `scaleX(${B.hp / BAL.bossHP})`; { const lock = B.state === 'transition' || cloneLock() || B.hidden || !!PLANE || (B.planes < PLANE_ORDER.length && B.hp <= BAL.bossHP * (PLANE_AT(B.planes) - 0.03) + 0.5); HUD.boss.classList.toggle('lock', lock); }
   { const ph = Q(HUD.boss, '.ph'), t = 'PHASE ' + ['I', 'II', 'III'][B.phase - 1]; if (ph.textContent !== t) ph.textContent = t; } Q(HUD.boss, '.lag').style.transform = `scaleX(${B.hpShown / BAL.bossHP})`;
   const gs = Q(HUD.slots, '.gun'), ts = Q(HUD.slots, '.ts'); gs.classList.toggle('on', S.slot === 0); ts.classList.toggle('on', S.slot === 1);
+  ts.style.display = hasWatch() ? '' : 'none'; Q(HUD.slots, '.rw').style.display = hasWatch() ? '' : 'none';
   { const act = S.ts > 0, cool = !act && S.tsCD > 0, k = act ? S.ts / BAL.tsDur : cool ? 1 - S.tsCD / BAL.tsCD : 1;
     ts.classList.toggle('act', act); ts.classList.toggle('cool', cool);
     { const gd = Q(HUD.slots, '.gd'); gd.classList.toggle('on', !!S.shield); gd.classList.toggle('cool', !S.shield && (S.shieldCD || 0) > 0); }
@@ -982,7 +972,7 @@ function chooseAttack() {
     ['drones', 0]   /* no drones in this fight (the user's call) */, ['drag', 0],   // never by chance: see planeDue()
   ];
   if (B.phase === 3 && !B.cloneUsed && !PLANE && !S.trans) return 'clones';   // once, as the third phase opens: before anything else, a plane too
-  if (planeDue() && !S.trans && !PLANE && MIRROR.t < 0) return 'drag';
+  if (planeDue() && !S.trans && !PLANE) return 'drag';
   let sum = 0; for (const o of opts) { if (o[0] === B.last) o[1] *= 0.25; sum += o[1]; }
   let r = Math.random() * sum; for (const o of opts) { r -= o[1]; if (r <= 0) return o[0]; } return 'slam';
 }
@@ -999,7 +989,6 @@ function doAttack(kind) {
   else if (kind === 'blink') { dur = 99; startBlink(); }
   else if (kind === 'giant') { dur = 99; startGiant(); }
   else if (kind === 'clones') { dur = 99; startClones(); }
-  else if (kind === 'mirror') { B.mirrorUsed = true; B.flare = 1.5; SND.roar(headW(), false); startMirror(); dur = 1.4; }   // it goes on attacking while the picture is turned
   B.state = 'attack'; B.t = 0; B.attackDur = dur;
 }
 function bossTick(dt, rdt) {
@@ -1026,7 +1015,7 @@ function bossTick(dt, rdt) {
   }
   // the cube: it comes apart to attack (and when staggered, and for as long as a laser of its is lit); its core shows while it is apart
   if (B.giant) giantTick(dt); if (B.clone) cloneTick(dt);
-  BS.update(dt, WT, { open: (B.state === 'attack' || B.state === 'transition' || B.state === 'regen' || B.state === 'mcharge' || B.stagger > 0 || XL.length > 0) && !(B.giant && B.giant.leg !== 'shrink'), p2, flare: B.flare, stagger: B.stagger > 0, state: B.state, deadT: B.state === "dead" && !B.burst ? Math.min(B.t, 2.9) : B.t, intro: S.mode === 'intro' ? S.intro : -1, title: S.mode === 'title' });
+  BS.update(dt, WT, { open: (B.state === 'attack' || B.state === 'transition' || B.state === 'regen' || B.stagger > 0 || XL.length > 0) && !(B.giant && B.giant.leg !== 'shrink'), p2, flare: B.flare, stagger: B.stagger > 0, state: B.state, deadT: B.state === "dead" && !B.burst ? Math.min(B.t, 2.9) : B.t, intro: S.mode === 'intro' ? S.intro : -1, title: S.mode === 'title' });
   if (B.clone && CLONE.sets.some((f) => f.alive)) { cloneMirror(); BS.coreLight.intensity = 0; }   // (its light would give it away)
   if (B.stagger > 0) { B.stagger -= dt; if (B.stagger <= 0) showSub('', 0.1); }
   // what it does
@@ -1037,7 +1026,6 @@ function bossTick(dt, rdt) {
   }
   if (B.state === 'transition') { if (B.t > (B.tsEnd || 3.4)) { B.state = 'fight'; B.next = 0.6; B.dragCD = 0; } }
   if (B.state === 'regen') regenTick(dt);
-  if (B.state === 'mcharge') mchargeTick(dt);
   if (B.regenDue && B.state === 'fight' && B.stagger <= 0 && !PLANE && !S.trans && S.dead < 0) startRegen();
   if (B.state === 'dead') deathTick(dt);
 }
@@ -1045,7 +1033,7 @@ function bossTick(dt, rdt) {
 const cloneLock = () => B.phase === 3 && (!B.cloneUsed || !!B.clone) && !B.regenDone;
 function hurtBoss(dmg, p, part) {
   if (B.state === 'dead' || B.state === 'dormant' || B.state === 'intro') return;
-  if (B.state === 'transition' || B.state === 'mcharge' || cloneLock()) { SPK.emit(p, 6, 3); SND.ping(p, false); return; }   // (charging the mirror: its health is locked)
+  if (B.state === 'transition' || cloneLock()) { SPK.emit(p, 6, 3); SND.ping(p, false); return; }
   if (part === 'core' && B.stagger > 0) dmg *= BAL.staggerCoreMul;
   if (window.SCF_DMG) dmg = SCF_DMG(dmg, B.hp);   // Admin settings: Damage (one-hit kill still stops at each plane's mark below)
   // a plane still owed cannot be skipped: its health holds just under that plane's mark until you have been through it
@@ -1069,52 +1057,6 @@ function regenTick(dt) {
   B.hp = Math.min(BAL.bossHP * BAL.phase3At, B.hp + REGEN.rate * dt);
   if (Math.random() < dt * 14) { const c = coreW(); SPK.emit(c.clone().add(new V3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize().multiplyScalar(14)), 1, 1); }
   if (B.t >= REGEN.dur) { B.state = 'fight'; B.next = 1.2; showSub('', 0.1); }
-}
-// Mirror space (once in the first phase, the moment its health crosses 87.5%, before the first plane: the user's call): for 7 s the whole
-// picture is turned left for right, so looking and stepping sideways go the 'wrong' way on screen. The green comes in on a
-// ripple from the middle with a water-drop sound, and falls back into the middle the same way when it ends.
-const MIRROR = { dur: 7, charge: 2.5, out: -1, flip: 0.3, crack: 0.45, at: 0.875, t: -1 };
-// its countdown, top middle: the seconds left (one decimal), a bar running down under them
-const MCOUNT = el('fbMirrorT', '<small>MIRROR SPACE</small><b>7.0</b><i></i>');
-MCOUNT.style.cssText = 'top:7%;left:50%;transform:translateX(-50%);text-align:center;opacity:0;transition:opacity .15s;color:#d8ffe2;letter-spacing:.3em;z-index:7';
-MCOUNT.querySelector('small').style.cssText = 'display:block;font-size:11px;opacity:.8';
-MCOUNT.querySelector('b').style.cssText = 'display:block;font-size:34px;font-weight:300;letter-spacing:0;font-variant-numeric:tabular-nums';
-MCOUNT.querySelector('i').style.cssText = 'display:block;height:2px;width:160px;margin:4px auto 0;background:#d8ffe2;transform-origin:left';
-// first it charges (its health locked, its eye a question mark, light drawn into it), then the mirror
-function startMCharge() {
-  blinkCancel(); B.mirrorUsed = true; B.state = 'mcharge'; B.t = 0; EV.length = 0; clearX(); clearFeathers();
-  for (const te of WINGS) if (te.mode !== 'idle') { te.mode = 'recover'; te.t = 0; if (te.dec) { te.dec.kill = true; te.dec = null; } te.glow.visible = false; }
-  SND.roar(headW(), false); S.shake = Math.max(S.shake, 1.2); showSub('Something is about to turn.', MIRROR.charge);
-}
-function mchargeTick(dt) {
-  const u = clamp(B.t / MIRROR.charge, 0, 1), c = coreW();
-  B.flare = Math.max(B.flare, 0.5 + 1.8 * u); S.shake = Math.max(S.shake, 0.25 + 0.6 * u * u);
-  for (let i = 0, n = Math.random() < dt * 40 ? 2 : 0; i < n; i++) SPK.emit(c.clone().add(new V3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize().multiplyScalar(18 * (1 - u) + 3)), 1, 1);   // light drawn in to it, closer and closer
-  if (B.t >= MIRROR.charge) { B.state = 'fight'; B.next = 1.5; B.flare = 2; showSub('', 0.1); startMirror(); }
-}
-// its sound: the time stop's own, in and out (the older water-drop tones below are no longer used)
-function mirrorSnd(on) {
-  if (on) SND.tsOn(); else SND.tsOff(); return;   // the same sound as the time stop going on and off (the user's call)
-  if (!AU.running()) return; const a = AU.ac, t = a.currentTime;
-  const tone = (type, f0, f1, dur, vol, dl) => { const o = a.createOscillator(), g = a.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t + dl); o.frequency.exponentialRampToValueAtTime(f1, t + dl + dur); g.gain.setValueAtTime(0.0001, t + dl); g.gain.exponentialRampToValueAtTime(vol, t + dl + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + dl + dur); o.connect(g); g.connect(AU.sfx); if (AU.verb) g.connect(AU.verb); o.start(t + dl); o.stop(t + dl + dur + 0.05); };
-  if (on) { tone('sine', 1400, 160, 0.55, 0.22, 0); tone('sine', 700, 90, 0.9, 0.12, 0.02); tone('triangle', 2100, 1500, 1.2, 0.03, 0.05); tone('sine', 55, 40, 1.4, 0.18, 0); }
-  else { tone('sine', 180, 1300, 0.45, 0.16, 0); tone('triangle', 1500, 2200, 0.6, 0.025, 0.05); }
-}
-function startMirror() { if (S.mode !== 'fight' || S.dead >= 0 || MIRROR.t >= 0) return; B.mirrorUsed = true; MIRROR.t = 0; showMsg('MIRROR SPACE', '', 2); mirrorSnd(true); S.shake = Math.max(S.shake, 1.0); }
-function mirrorEnd(soft) { if (soft && MIRROR.t >= 0) { MIRROR.out = 0; mirrorSnd(false); } else { MIRROR.out = -1; grade.uniforms.uMG.value = 0; grade.uniforms.uMR.value = 0; } MIRROR.t = -1; canvas.style.transform = ''; HUD.white.style.opacity = '0'; MCOUNT.style.opacity = '0'; }
-function mirrorTick(dt) {
-  // it comes the moment its health crosses the line (once, in the first phase, before the first plane)
-  if (MIRROR.t < 0 && !B.mirrorUsed && B.phase === 1 && B.planes === 0 && !PLANE && !S.trans && S.mode === 'fight' && S.dead < 0 && B.state !== 'dead' && B.state !== 'dormant' && B.state !== 'intro' && B.hp <= BAL.bossHP * MIRROR.at && B.state !== 'mcharge') startMCharge();
-  if (MIRROR.out >= 0) {   // after it: the green falls back into the middle behind its ripple
-    MIRROR.out += dt; const u = clamp(MIRROR.out / 0.55, 0, 1); grade.uniforms.uMR.value = 1.35 * Math.pow(1 - u, 1.6); if (u >= 1) { MIRROR.out = -1; grade.uniforms.uMG.value = 0; grade.uniforms.uMR.value = 0; } }
-  if (MIRROR.t < 0) return;
-  if (S.mode !== 'fight' || S.dead >= 0) { mirrorEnd(); return; }
-  // no transition (the user's call): the picture is mirrored and tinted green from the first frame to the last
-  MIRROR.t += dt;
-  if (MIRROR.t >= MIRROR.dur) { mirrorEnd(true); return; }
-  canvas.style.transform = 'scaleX(-1)';
-  { const u = clamp(MIRROR.t / 0.6, 0, 1); grade.uniforms.uMG.value = 1; grade.uniforms.uMR.value = u >= 1 ? 9 : 1.35 * (1 - Math.pow(1 - u, 2)); }   // the green comes in on its ripple
-  { const left = Math.max(0, MIRROR.dur - MIRROR.t); MCOUNT.style.opacity = '1'; MCOUNT.querySelector('b').textContent = left.toFixed(1); MCOUNT.querySelector('i').style.transform = 'scaleX(' + (left / MIRROR.dur).toFixed(3) + ')'; }
 }
 // the third phase: a roar and a short pause, then the clones (see startClones), then everything faster
 function phase3() {
@@ -1437,6 +1379,7 @@ function ejectShell() { if (!VM.ready) return; const m = new THREE.Mesh(shellGeo
 
 /* ================= time stop ================= */
 function useTimeStop() {
+  if (!hasWatch()) { SND.deny(); return; }
   if (S.swap >= 0 || S.dead >= 0) return;
   if (S.ts > 0 || S.tsCD > 0) { SND.deny(); return; }
   // while it mends itself (after the last plane): it takes your stop from you as you start it (yours is spent, and time is its own: amber)
@@ -1483,6 +1426,7 @@ function blinkTo() {
 // back, the deck's whine), and nothing can hurt you meanwhile. With no place that long ago yet (just started, just in or out of
 // a plane) it only flashes where you are.
 function recall() {
+  if (!hasWatch()) { SND.deny(); return; }   // the rewind is the watch's too
   if (S.mode !== 'fight' || S.dead >= 0 || S.bossTS > 0 || S.trans || S.rw) return;
   const H = S.hist || []; if (S.recallCD > 0) { SND.deny(); return; }
   if (H.length < Math.round(RECALL.back / 0.05) + 1) {   // nothing that far back: a flash on the spot
@@ -1551,7 +1495,7 @@ function litTick(dt) {
   const show = S.ts > 0 && !PLANE && S.mode === 'fight'; HUD.lit.style.opacity = show ? '1' : '0';
   if (show) { const t = `HEAL ${litBest()} / 9 <small>light one whole side of it</small>`; if (HUD.lit.innerHTML !== t) HUD.lit.innerHTML = t; }
 }
-function swapTo(slot) { if (slot === S.slot && S.swap < 0) return; if (PG.reloading || S.heal >= 0) return; PG.fireUp(); PG.aimUp(); S.swapTo = slot; S.swap = 0; SND.swap(); }
+function swapTo(slot) { if (slot === 1 && !hasWatch()) return; if (slot === S.slot && S.swap < 0) return; if (PG.reloading || S.heal >= 0) return; PG.fireUp(); PG.aimUp(); S.swapTo = slot; S.swap = 0; SND.swap(); }
 
 
 // Q: a bubble of light around you that takes the next hit whole. A sphere around your body (seen whole from behind in third person,
@@ -1775,11 +1719,11 @@ function heal() { if (S.heals <= 0 || S.heal >= 0 || S.hp >= BAL.playerHP || S.d
 // a rewind cut short (dragged into a plane, out of one, a restart): its tape effect goes with it
 function rwCancel() { if (S.rw) { P.vel.set(0, 0, 0); } S.rw = null; HUD.vhs.classList.remove('on'); if (!(PLANE && PLANE.glitch)) grade.uniforms.uGlitch.value = 0; }
 function resetFight() {
-  deathClear(); mirrorEnd(); S.hist = []; rwCancel(); S.recallCD = 0; S.blinkCD = 0; S.blinkN = BLINKP.max; S.shield = false; S.shieldCD = 0; S.shieldK = 0; S.shieldBrk = 0; S.dj = false;
+  deathClear(); S.hist = []; rwCancel(); S.recallCD = 0; S.blinkCD = 0; S.blinkN = BLINKP.max; S.shield = false; S.shieldCD = 0; S.shieldK = 0; S.shieldBrk = 0; S.dj = false;
   clearHazards(); clearAnchors();
   if (PLANE) { try { PLANE.exit && PLANE.exit(); } catch (e) {} scene.remove(PLANE.root); PLANE = null; scene.background = S.saved.bg; scene.fog = S.saved.fog; camera.far = FAR0; camera.updateProjectionMatrix(); arena.root.visible = true; }
   bossVisible(true); BS.reset(); BS.core.visible = true; coreHalo.visible = true; HUD.anch.style.opacity = '0'; grade.uniforms.uTear.value = 0; grade.uniforms.uGlitch.value = 0; S.trans = null;
-  blinkCancel(); Object.assign(B, { mirrorUsed: false, regenDue: false, regenDone: false, giantCD: 20, cloneUsed: false, hp: BAL.bossHP, hpShown: BAL.bossHP, phase: 1, state: 'fight', t: 0, next: 3.5, last: '', blinkCD: 14, droneCD: 12, dragCD: 0, planes: 0, stagger: 0, burst: false, loose: false, flashT: 0, said: false, said2: false, flare: 0 });
+  blinkCancel(); Object.assign(B, { regenDue: false, regenDone: false, giantCD: 20, cloneUsed: false, hp: BAL.bossHP, hpShown: BAL.bossHP, phase: 1, state: 'fight', t: 0, next: 3.5, last: '', blinkCD: 14, droneCD: 12, dragCD: 0, planes: 0, stagger: 0, burst: false, loose: false, flashT: 0, said: false, said2: false, flare: 0 });
   BS.core.visible = true; coreHalo.visible = true;   // (again: blinkCancel above ran while it was still 'dead' and hid its core)
   for (const te of WINGS) { te.mode = 'idle'; te.t = 0; te.glow.visible = false; te.live = true; }
   Object.assign(S, { hp: BAL.playerHP, hpShown: BAL.playerHP, heals: BAL.heals, heal: -1, inv: 0, dead: -1, mode: 'fight', ts: 0, tsCD: 0, mag: MAG, reload: -1, slideLock: false, plane: null, end: -1, draw: 0, dodge: -1, dodgeCD: 0, bossTS: 0, bossDmg: 0 }); PG.reset();
@@ -1843,8 +1787,7 @@ addEventListener('mousemove', (e) => {
   if (S.mode === 'intro' || S.mode === 'title') return; if (!locked() && !dragging) return;
   const sk = 0.0022 * (window.SCF_SETTINGS ? window.SCF_SETTINGS.get('sens') : 1) / PG.zoom;   // slower look while aiming
   if (S.bossTS > 0) return;
-  const inv = MIRROR.t >= 0 ? -1 : 1;   // mirror space: the mouse turns the other way, both across and up and down
-  P.yaw -= (e.movementX || 0) * sk * inv; P.pitch = clamp(P.pitch - (e.movementY || 0) * sk * inv, -1.5, 1.5);
+  P.yaw -= (e.movementX || 0) * sk; P.pitch = clamp(P.pitch - (e.movementY || 0) * sk, -1.5, 1.5);
 });
 let wheelT = 0;
 addEventListener('wheel', (e) => { if (paused() || S.mode !== 'fight' || S.bossTS > 0 || Math.abs(e.deltaY) < 1) return; const now = performance.now(); if (now - wheelT < 180) return; wheelT = now; swapTo(1 - (S.swap >= 0 ? S.swapTo : S.slot)); }, { passive: true });
@@ -1908,7 +1851,7 @@ function frame(now) {
   if (TP.k > 0.001) { camera.updateMatrixWorld(); const bk = new V3(0, 0, 1).applyQuaternion(camera.quaternion), rt = new V3(1, 0, 0).applyQuaternion(camera.quaternion);
     camera.position.addScaledVector(bk, TP.dist * TP.k).addScaledVector(rt, TP.side * TP.k); camera.position.y = Math.max(0.3, camera.position.y + TP.up * TP.k); }
   if (VM.pass) VM.pass.enabled = TP.k < 0.5;   // your hands and gun up close only in first person
-  mirrorTick(rdt); meTick(rdt); fpShieldTick(rdt, grade.uniforms.uTime.value); eyeTick(rdt);
+  meTick(rdt); fpShieldTick(rdt, grade.uniforms.uTime.value); eyeTick(rdt);
   camera.updateMatrixWorld();
   if (!pz) vmTick(rdt, grade.uniforms.uTime.value);
   hudTick(rdt);
@@ -1916,7 +1859,7 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 // a handle for testing from the console
-window.__bossPos = () => BOSS.position.toArray().map((v) => v.toFixed(1)).join(","); window.__R = renderer; window.__SC = scene; window.__boss = { CLONE, PG, P, S, B, anchors, litHit, LIT, canStand, BAL, BS, WINGS, camera, doAttack, startIntro, resetFight, damage, hurtBoss, enterPlane, exitPlane, startTrans, makeX, featherFall, phase2, TP, ME, MIRROR, get PLANE() { return PLANE; }, skip() { S.intro = INTRO_END - 0.01; } };
+window.__bossPos = () => BOSS.position.toArray().map((v) => v.toFixed(1)).join(","); window.__R = renderer; window.__SC = scene; window.__boss = { CLONE, PG, P, S, B, anchors, litHit, LIT, canStand, BAL, BS, WINGS, camera, doAttack, startIntro, resetFight, damage, hurtBoss, enterPlane, exitPlane, startTrans, makeX, featherFall, phase2, TP, ME, get PLANE() { return PLANE; }, skip() { S.intro = INTRO_END - 0.01; } };
 
 // Everything the planes need is made while the loading screen is still up, so being dragged into one mid-fight never stalls: each plane is
 // built, then put in the scene for a moment with its own sky, fog and lights (and an anchor), opened (enter), everything in it shown, its

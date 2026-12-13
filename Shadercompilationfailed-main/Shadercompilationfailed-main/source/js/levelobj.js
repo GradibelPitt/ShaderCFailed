@@ -11,7 +11,12 @@
   const has = (id) => !!(window.Equip && window.Equip.has && window.Equip.has(id));
   function pick() {
     const S = window.__store;
-    if (S && S.on) return has('socket') || has('pump') ? 'done' : ['Check the shelves', 'Grab something useful'];
+    if (S && S.on) {
+      // the cinema (hall, corridor, booth) shares the store's scene, all of it west of the shop (x < 0): no store hint there
+      const p = S.player && S.player.pos, inShop = !p || (p.x > -0.3 && p.y < 2.4);
+      if (!inShop) return null;
+      return has('socket') || has('pump') ? 'done' : ['Check the shelves', 'Grab something useful'];
+    }
     const B = window.SCF_BREACH, SV = window.SCF_SAVE;
     if (B && SV && document.documentElement.dataset.level === 'hub' && SV.get('uploadBlocked') && !SV.get('uploaded')) {
       if (B.canUpload()) return ['Go back to the computer', 'Try su again'];

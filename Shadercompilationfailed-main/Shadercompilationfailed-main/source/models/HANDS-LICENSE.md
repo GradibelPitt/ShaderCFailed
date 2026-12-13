@@ -23,3 +23,8 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+pod_arms.glb: the arms of the wake-up in the Black Tower (js/blacktower.js). Made in Blender from right.glb above (same licence):
+subdivided, the wrist opened and an arm grown from it to the shoulder, a new skeleton (upper arm, forearm with twist bones, hand,
+fingers) for both arms, nail and crease masks in the UV layer, the plug, and the animation takes. Its Blender sources and scripts are in
+Claude outputs/pod_cutscene/blender (build_model.py, animate.py).

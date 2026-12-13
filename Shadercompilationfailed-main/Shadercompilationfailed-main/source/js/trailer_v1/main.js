@@ -16,9 +16,9 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), sm = (a, b, x) => { cons
 const master = $('film'); const fx = new FX(master); fx.size(FW, FH);
 const text = document.createElement('canvas'); text.width = FW; text.height = FH; const tc = text.getContext('2d');
 const host = $('stages'); host.style.width = FW + 'px'; host.style.height = FH + 'px';
-// The levels are the game's own pages, but a copy of them kept for the trailer (trailer_scenes/, taken 2026-12-03): the game itself can be in
+// The levels are the game's own pages, but a copy of them kept for the trailer (trailer_scenes_v2/, taken 2026-12-03): the game itself can be in
 // the middle of being changed without the trailer breaking. To film the game as it is now instead, add ?live=1 to the address.
-const SCENES = Q.get('live') ? '' : 'trailer_scenes/';
+const SCENES = Q.get('live') ? '' : 'trailer_scenes_v2/';
 const stages = {}; let future = null, rk = null;
 const film = window.__film = { stages, fx, FW, FH, T: -1, shot: -1, ready: false, playing: false, log: [] };
 

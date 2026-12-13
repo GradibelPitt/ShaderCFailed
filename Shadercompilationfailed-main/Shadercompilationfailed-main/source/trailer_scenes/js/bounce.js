@@ -703,9 +703,13 @@ window.__bounceSize = {
 };
 if (SOLO && !window.__sizeGunScene) window.__sizeGunScene = window.__bounceSize;
 function canStand() { const p = player.pos; return ceilAt(p.x, p.z) - p.y > player.h + 0.03; }
+const GR_SCENE = { THREE, scene: stage, camera };   // for the grapple launcher (js/grapple.js)
 function updatePlayer(dt) {
   { const kt = small ? 0.42 : 1; if (scaleK !== kt) setScale(Math.abs(kt - scaleK) < dt * 1.6 ? kt : scaleK + Math.sign(kt - scaleK) * dt * 1.6); }   // the size gun: ease to the new size
-  if (player.mantle) {
+  if (window.SCF_PULL && SCF_PULL(GR_SCENE, player.pos, dt, player.vel, player.h)) { player.mantle = null; player.onGround = false; player.ground = 0; return; }   // the grapple launcher's line has you (js/grapple.js)
+  if (window.SCF_NOCLIP && SCF_NOCLIP()) player.mantle = null;
+  if (window.SCF_FLY && SCF_FLY(player.pos, player.yaw, player.pitch, dt, player.vel, 3.0)) { player.onGround = false; player.ground = 0; }   // Admin settings: Noclip / Free fly
+  else if (player.mantle) {
     const m = player.mantle; m.t = Math.min(1, m.t + dt / m.dur); const e = m.t * m.t * (3 - 2 * m.t);
     player.pos.set(m.from.x + (m.to.x - m.from.x) * e * e, m.from.y + (m.to.y - m.from.y) * Math.min(1, e * 1.35), m.from.z + (m.to.z - m.from.z) * e * e);
     if (m.t >= 1) { player.mantle = null; player.vel.set(0, 0, 0); player.onGround = true; }
@@ -944,7 +948,7 @@ function whoosh() {   // air going in: the pump's strokes
 function useE() {
   const E = EQ(), sel = E ? E.sel() : null;
   if (rocketAimed()) {
-    if (sel === 'pump') { whoosh(); hideRocket(); SV().set('rocketTaken', true); if (E) { E.add('rocket'); E.say('You pump the rocket up. It is light enough to carry.', 3.5); } }
+    if (sel === 'pump' || (E && E.holding && E.holding('pump'))) { whoosh(); hideRocket(); SV().set('rocketTaken', true); if (E) { E.add('rocket', { at: { x: rocket.x, y: (rocket.y0 + rocket.y1) / 2, z: rocket.z }, camera }); E.say('You pump the rocket up. It is light enough to carry.', 3.5); } }
     else if (E && E.has('pump')) E.say('It needs air.  (Scroll to the air pump.)', 3);
     else if (E) E.say('It needs air.', 2.5);
     return;

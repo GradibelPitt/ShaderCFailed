@@ -77,11 +77,11 @@
   function note(p, n) {
     if (!box) {
       const st = document.createElement('style');
-      st.textContent = "#prognote{position:fixed;left:50%;bottom:84px;z-index:90;transform:translate(-50%,16px) rotate(-1.5deg);opacity:0;transition:opacity .4s,transform .4s;pointer-events:none;padding:8px 18px 9px;border-radius:9px;background:#fff8dc;color:#35424a;box-shadow:0 8px 24px rgba(0,0,0,.45),inset 0 0 0 4px #ffd84a;font:20px/1.2 'Gochi Hand','Comic Sans MS','Segoe Print',cursive;white-space:nowrap}"
-        + "#prognote.on{opacity:1;transform:translate(-50%,0) rotate(-1.5deg)}#prognote b{color:#e0692a;font-weight:400}#prognote kbd{font:bold 14px Verdana,Tahoma,sans-serif;padding:0 6px;border-radius:6px;background:#74e3a0;color:#17402b;box-shadow:0 2px 0 #3fae72}";
+      st.textContent = "#prognote{position:fixed;left:50%;bottom:15%;z-index:90;transform:translate(-50%,10px);opacity:0;transition:opacity .4s,transform .4s;pointer-events:none;padding:10px 56px;background:linear-gradient(90deg,transparent,rgba(0,0,0,.38) 25%,rgba(0,0,0,.38) 75%,transparent);color:#e8dcd8;font:400 15px/1.4 'Segoe UI',system-ui,sans-serif;letter-spacing:.12em;text-shadow:0 0 6px rgba(0,0,0,.9);white-space:nowrap}"
+        + "#prognote.on{opacity:1;transform:translate(-50%,0)}#prognote b{color:#fff;font-weight:600}#prognote kbd{display:inline-block;min-width:12px;padding:3px 6px;margin:0 4px;text-align:center;border:1px solid rgba(255,230,220,.6);background:rgba(10,8,10,.55);color:#fff;font:600 12px/1 'Segoe UI',system-ui,sans-serif;letter-spacing:0}";
       document.head.appendChild(st); box = document.createElement('div'); box.id = 'prognote'; document.body.appendChild(box);
     }
-    box.innerHTML = p.name + ' &middot; <b>' + n + ' / ' + p.items.length + '</b>' + (n >= p.items.length ? ' &middot; all found!' : ' &middot; <kbd>G</kbd> to see');
+    box.innerHTML = p.name + ' &middot; <b>' + n + ' / ' + p.items.length + '</b>' + (n >= p.items.length ? ' &middot; All found' : ' &middot; <kbd>G</kbd> to see');
     requestAnimationFrame(() => box.classList.add('on')); clearTimeout(tm); tm = setTimeout(() => box.classList.remove('on'), 3400);
   }
   // every half second: mark the place you are in, and say so when its count goes up

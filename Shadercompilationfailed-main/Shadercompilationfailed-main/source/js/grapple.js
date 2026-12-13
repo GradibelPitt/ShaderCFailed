@@ -11,7 +11,8 @@
 // Scenes that do not call it (the raymarched maze, the void, the level-select hall) have nothing to hook onto yet.
 'use strict';
 (function () {
-  const REACH = 40, SHOOT = 70, PULL_MAX = 24, PULL_ACC = 70, TIMEOUT = 4;   // metres, m/s (the hook's flight), m/s, m/s², s
+  const REACH = 70, SHOOT = 120, PULL_MAX = 26, PULL_ACC = 70, TIMEOUT = 6;   // metres, m/s (the hook's flight), m/s, m/s², s (reach raised from 40, 2026-12-08)
+  const ASSIST = [0.025, 0.05, 0.08];   // aim help: if the middle of the view hits nothing, rings of rays this far out (radians) are tried, nearest ring first
   const inHand = () => !!window.Equip && window.Equip.sel() === 'grapple';
   let cur = null, curAt = -1;   // the scene that last asked (and when)
   let G = null;                 // the shot: { phase 'fly' | 'pull', hit, n, goal, len, out, v, t, scene }
@@ -63,7 +64,18 @@
   function seen(o, cam) { for (let p = o; p; p = p.parent) { if (!p.visible || p === cam) return false; } return true; }
   function aim(S) {
     const T = S.THREE; if (!rc || rc._T !== T) { rc = new T.Raycaster(); rc._T = T; v2 = new T.Vector2(0, 0); vA = new T.Vector3(); }
-    S.camera.updateMatrixWorld(); rc.setFromCamera(v2, S.camera); rc.near = 0.05; rc.far = REACH;
+    S.camera.updateMatrixWorld();
+    const c = S.camera, ty = Math.tan((c.fov || 70) * Math.PI / 360), tx = ty * (c.aspect || 1);
+    let h = aimAt(S, 0, 0); if (h) return h;
+    for (const a of ASSIST) {   // a little help: the nearest thing just off the middle of the view
+      let best = null; const t = Math.tan(a);
+      for (let k = 0; k < 10; k++) { const q = k / 10 * Math.PI * 2, r = aimAt(S, Math.cos(q) * t / tx, Math.sin(q) * t / ty); if (r && (!best || r.d < best.d)) best = r; }
+      if (best) return best;
+    }
+    return null;
+  }
+  function aimAt(S, nx, ny) {
+    v2.set(nx, ny); rc.setFromCamera(v2, S.camera); rc.near = 0.05; rc.far = REACH;
     let hits = []; try { hits = rc.intersectObject(S.scene, true); } catch (e) { hits = []; }
     for (const h of hits) {
       const o = h.object; if (!o.isMesh || !h.face || !seen(o, S.camera)) continue;

@@ -14,9 +14,8 @@
   const PLACES = [
     { id: 'pool', name: 'The Pool', items: [
       { id: 'grate', t: 'The round door', h: 'Low on a wall, under the water.', ok: (c) => !!c.d.grate },
-      { id: 'gun', t: 'The size gun', h: 'Past the round door, if you are small enough.', ok: (c) => !!c.d.gun && !c.gave('gun') },
+      { id: 'gun', t: 'The size gun', h: 'Past the round door.', ok: (c) => !!c.d.gun && !c.gave('gun') },
       { id: 'chair', t: 'The sun lounger', h: 'Somewhere to sit, in a far corner.', ok: (c) => c.ach('chair') },
-      { id: 'blocks', t: 'The letter blocks', h: 'Get down low, right by the little stairs.', ok: (c) => c.f('pool.blocks') },
       { id: 'mirror', t: 'Through the glass', h: 'A black glass at the end of a pink tube. Look into it, or walk into it.', ok: (c) => c.vis('mirror') },
       { id: 'river', t: 'Up the shaft', h: 'Water that rises, over where the size gun was.', ok: (c) => c.vis('river') },
       { id: 'end', t: 'Where the balls go', h: 'Throw balls into the holes behind the slides.', ok: (c) => c.f('pool.end') },

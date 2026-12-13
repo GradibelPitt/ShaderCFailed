@@ -1,0 +1,560 @@
+[
+  {
+    "title": "Call-graph hotspot: Claude outputs/pod_cutscene/blender/animate.glass_pose (fan-in 4, fan-out 5)",
+    "source": "hotspots",
+    "description": "\"Claude outputs/pod_cutscene/blender/animate.glass_pose\" is a pinch point: 4 symbols call into it and it calls out to 5 others, so a large share of call chains pass through it (degree-centrality proxy for betweenness). Such chokepoints are high-risk to change and high-value to test.",
+    "confidence": 0.7,
+    "evidence": [
+      {
+        "file": "Claude outputs/pod_cutscene/blender/animate.py",
+        "symbol": "Claude outputs/pod_cutscene/blender/animate.glass_pose",
+        "detail": "fan-in 4 × fan-out 5 = score 20",
+        "line": 122,
+        "fact_id": "2d2e40e3ad0ee2d5768fa82e2360d992"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate.idle_keys",
+        "detail": "calls into Claude outputs/pod_cutscene/blender/animate.glass_pose",
+        "fact_id": "a73deb04da17c17b9978dec0947c865d"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate.pull_keys",
+        "detail": "calls into Claude outputs/pod_cutscene/blender/animate.glass_pose",
+        "fact_id": "4bc13fa5887b1fc80073d7ed471d2ac2"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate.shove_keys",
+        "detail": "calls into Claude outputs/pod_cutscene/blender/animate.glass_pose",
+        "fact_id": "ba0960ad81338c6ed39a597fc23a4a29"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate.slap_keys",
+        "detail": "calls into Claude outputs/pod_cutscene/blender/animate.glass_pose",
+        "fact_id": "ad4e1f0d3315b802fbf275725a5cb63c"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender",
+        "detail": "called by Claude outputs/pod_cutscene/blender/animate.glass_pose",
+        "fact_id": "2c1a379e7fc20af951000c48ca229f83"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate.V.dot",
+        "detail": "called by Claude outputs/pod_cutscene/blender/animate.glass_pose"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate.on_glass",
+        "detail": "called by Claude outputs/pod_cutscene/blender/animate.glass_pose",
+        "fact_id": "b8495c8c2f57c37c3fcc2df15630e77a"
+      },
+      {
+        "symbol": "V",
+        "detail": "called by Claude outputs/pod_cutscene/blender/animate.glass_pose"
+      },
+      {
+        "symbol": "W",
+        "detail": "called by Claude outputs/pod_cutscene/blender/animate.glass_pose"
+      }
+    ],
+    "suggested_actions": [
+      "Add focused tests around this chokepoint before refactoring",
+      "Consider decomposing it so call paths don't all funnel through one symbol",
+      "Verify it isn't doing orchestration that belongs in callers"
+    ]
+  },
+  {
+    "title": "Call-graph hotspot: Claude outputs/pod_cutscene/blender/animate_v1_two_hands.glass_pose (fan-in 4, fan-out 5)",
+    "source": "hotspots",
+    "description": "\"Claude outputs/pod_cutscene/blender/animate_v1_two_hands.glass_pose\" is a pinch point: 4 symbols call into it and it calls out to 5 others, so a large share of call chains pass through it (degree-centrality proxy for betweenness). Such chokepoints are high-risk to change and high-value to test.",
+    "confidence": 0.7,
+    "evidence": [
+      {
+        "file": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.py",
+        "symbol": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.glass_pose",
+        "detail": "fan-in 4 × fan-out 5 = score 20",
+        "line": 121,
+        "fact_id": "7613ac8e725b0662efcbd6ee33934a7e"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.idle_keys",
+        "detail": "calls into Claude outputs/pod_cutscene/blender/animate_v1_two_hands.glass_pose",
+        "fact_id": "51a8fa49b9c91886ee3ecb6ca147687c"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.pull_keys",
+        "detail": "calls into Claude outputs/pod_cutscene/blender/animate_v1_two_hands.glass_pose",
+        "fact_id": "51afcdd284fd131f5ca82baadf79e530"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.shove_keys",
+        "detail": "calls into Claude outputs/pod_cutscene/blender/animate_v1_two_hands.glass_pose",
+        "fact_id": "b9abb02af0bd25b88772a8575ad7b7be"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.slap_keys",
+        "detail": "calls into Claude outputs/pod_cutscene/blender/animate_v1_two_hands.glass_pose",
+        "fact_id": "1726cb4ed30e784427673cd8fe8eac92"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender",
+        "detail": "called by Claude outputs/pod_cutscene/blender/animate_v1_two_hands.glass_pose",
+        "fact_id": "2c1a379e7fc20af951000c48ca229f83"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.V.dot",
+        "detail": "called by Claude outputs/pod_cutscene/blender/animate_v1_two_hands.glass_pose"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.on_glass",
+        "detail": "called by Claude outputs/pod_cutscene/blender/animate_v1_two_hands.glass_pose",
+        "fact_id": "e8a4abe26d0e51a79579f48846bf534c"
+      },
+      {
+        "symbol": "V",
+        "detail": "called by Claude outputs/pod_cutscene/blender/animate_v1_two_hands.glass_pose"
+      },
+      {
+        "symbol": "W",
+        "detail": "called by Claude outputs/pod_cutscene/blender/animate_v1_two_hands.glass_pose"
+      }
+    ],
+    "suggested_actions": [
+      "Add focused tests around this chokepoint before refactoring",
+      "Consider decomposing it so call paths don't all funnel through one symbol",
+      "Verify it isn't doing orchestration that belongs in callers"
+    ]
+  },
+  {
+    "title": "Large public surface: Claude outputs/pod_cutscene/blender/animate exports 23 of 23 symbols (100%)",
+    "source": "exported-surface",
+    "description": "Module \"Claude outputs/pod_cutscene/blender/animate\" exports 23 of its 23 symbols (100%). A large, near-fully-exported module hides little of its implementation, so consumers can couple to internals and it is hard to change without breaking them. Worth a visibility review — though a deliberate library API may legitimately export most of its surface.",
+    "confidence": 0.6,
+    "evidence": [
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate.T",
+        "detail": "exported",
+        "fact_id": "abe17241818607bbd0f65ebe12711de9"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate.apply",
+        "detail": "exported",
+        "fact_id": "6e9d045030670df586e4692ce31e8148"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate.bake",
+        "detail": "exported",
+        "fact_id": "d4cfc830716ffa53f1eba35adf6d889d"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate.down_pose",
+        "detail": "exported",
+        "fact_id": "09599955dcba8d5991ab2369de36c585"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate.fill",
+        "detail": "exported",
+        "fact_id": "8c9db882a60eb1c17fa43a0b6bf54dfc"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate.frame3",
+        "detail": "exported",
+        "fact_id": "358b39c428f55b43295edded2f1a3f0d"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate.glass_pose",
+        "detail": "exported",
+        "fact_id": "2d2e40e3ad0ee2d5768fa82e2360d992"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate.hand_rot",
+        "detail": "exported",
+        "fact_id": "913d33fec7d70cff220bec41851299bf"
+      }
+    ],
+    "suggested_actions": [
+      "Unexport symbols that are only used within the module",
+      "Define a small, intentional public API and hide the rest",
+      "Split the module if it has several independent public responsibilities"
+    ]
+  },
+  {
+    "title": "Large public surface: Claude outputs/pod_cutscene/blender/animate_v1_two_hands exports 22 of 22 symbols (100%)",
+    "source": "exported-surface",
+    "description": "Module \"Claude outputs/pod_cutscene/blender/animate_v1_two_hands\" exports 22 of its 22 symbols (100%). A large, near-fully-exported module hides little of its implementation, so consumers can couple to internals and it is hard to change without breaking them. Worth a visibility review — though a deliberate library API may legitimately export most of its surface.",
+    "confidence": 0.6,
+    "evidence": [
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.T",
+        "detail": "exported",
+        "fact_id": "4f1bb804260505c461933b0589b712cc"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.apply",
+        "detail": "exported",
+        "fact_id": "103c8ac59dfc7e7c1dc4c5440c413686"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.bake",
+        "detail": "exported",
+        "fact_id": "8d7136d4da2c164cc9afa07382c699fe"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.fill",
+        "detail": "exported",
+        "fact_id": "64aa62629b9bf267ba995ad1ae60f0d1"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.frame3",
+        "detail": "exported",
+        "fact_id": "917874d24fe25bc97dae093c4e104c79"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.glass_pose",
+        "detail": "exported",
+        "fact_id": "7613ac8e725b0662efcbd6ee33934a7e"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.hand_rot",
+        "detail": "exported",
+        "fact_id": "b414889804e1b7713504ef83eff10aff"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.idle_keys",
+        "detail": "exported",
+        "fact_id": "51a8fa49b9c91886ee3ecb6ca147687c"
+      }
+    ],
+    "suggested_actions": [
+      "Unexport symbols that are only used within the module",
+      "Define a small, intentional public API and hide the rest",
+      "Split the module if it has several independent public responsibilities"
+    ]
+  },
+  {
+    "title": "High cyclomatic complexity: Claude outputs/pod_cutscene/blender/animate.sample (14)",
+    "source": "complexity-outliers",
+    "description": "\"Claude outputs/pod_cutscene/blender/animate.sample\" has a cyclomatic complexity of 14 — well above the repo average. Highly branched functions are hard to test fully and are frequent defect sites.",
+    "confidence": 0.7,
+    "evidence": [
+      {
+        "file": "Claude outputs/pod_cutscene/blender/animate.py",
+        "symbol": "Claude outputs/pod_cutscene/blender/animate.sample",
+        "detail": "cyclomatic complexity 14 at line 89",
+        "line": 89,
+        "fact_id": "5a9d5017096ff144f5bcb423160993c7"
+      }
+    ],
+    "suggested_actions": [
+      "Extract guard clauses and nested branches into helper functions",
+      "Replace deep conditionals with table/strategy dispatch where possible",
+      "Add tests covering the distinct branches before refactoring"
+    ]
+  },
+  {
+    "title": "High cyclomatic complexity: Claude outputs/pod_cutscene/blender/animate_v1_two_hands.sample (14)",
+    "source": "complexity-outliers",
+    "description": "\"Claude outputs/pod_cutscene/blender/animate_v1_two_hands.sample\" has a cyclomatic complexity of 14 — well above the repo average. Highly branched functions are hard to test fully and are frequent defect sites.",
+    "confidence": 0.7,
+    "evidence": [
+      {
+        "file": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.py",
+        "symbol": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.sample",
+        "detail": "cyclomatic complexity 14 at line 89",
+        "line": 89,
+        "fact_id": "70d1f3a671dd0e285e591730e81b7659"
+      }
+    ],
+    "suggested_actions": [
+      "Extract guard clauses and nested branches into helper functions",
+      "Replace deep conditionals with table/strategy dispatch where possible",
+      "Add tests covering the distinct branches before refactoring"
+    ]
+  },
+  {
+    "title": "High cyclomatic complexity: Claude outputs/pod_cutscene/blender/animate.preview (12)",
+    "source": "complexity-outliers",
+    "description": "\"Claude outputs/pod_cutscene/blender/animate.preview\" has a cyclomatic complexity of 12 — well above the repo average. Highly branched functions are hard to test fully and are frequent defect sites.",
+    "confidence": 0.7,
+    "evidence": [
+      {
+        "file": "Claude outputs/pod_cutscene/blender/animate.py",
+        "symbol": "Claude outputs/pod_cutscene/blender/animate.preview",
+        "detail": "cyclomatic complexity 12 at line 302",
+        "line": 302,
+        "fact_id": "22be2cce3b17fc92be68943b8f8d4f89"
+      }
+    ],
+    "suggested_actions": [
+      "Extract guard clauses and nested branches into helper functions",
+      "Replace deep conditionals with table/strategy dispatch where possible",
+      "Add tests covering the distinct branches before refactoring"
+    ]
+  },
+  {
+    "title": "High cyclomatic complexity: Claude outputs/pod_cutscene/blender/animate_v1_two_hands.preview (12)",
+    "source": "complexity-outliers",
+    "description": "\"Claude outputs/pod_cutscene/blender/animate_v1_two_hands.preview\" has a cyclomatic complexity of 12 — well above the repo average. Highly branched functions are hard to test fully and are frequent defect sites.",
+    "confidence": 0.7,
+    "evidence": [
+      {
+        "file": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.py",
+        "symbol": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.preview",
+        "detail": "cyclomatic complexity 12 at line 300",
+        "line": 300,
+        "fact_id": "c0f17f786c2038d00ba303f1ed600788"
+      }
+    ],
+    "suggested_actions": [
+      "Extract guard clauses and nested branches into helper functions",
+      "Replace deep conditionals with table/strategy dispatch where possible",
+      "Add tests covering the distinct branches before refactoring"
+    ]
+  },
+  {
+    "title": "High cyclomatic complexity: Claude outputs/pod_cutscene/blender/animate.setup_preview (11)",
+    "source": "complexity-outliers",
+    "description": "\"Claude outputs/pod_cutscene/blender/animate.setup_preview\" has a cyclomatic complexity of 11 — well above the repo average. Highly branched functions are hard to test fully and are frequent defect sites.",
+    "confidence": 0.7,
+    "evidence": [
+      {
+        "file": "Claude outputs/pod_cutscene/blender/animate.py",
+        "symbol": "Claude outputs/pod_cutscene/blender/animate.setup_preview",
+        "detail": "cyclomatic complexity 11 at line 237",
+        "line": 237,
+        "fact_id": "6876923544106005193fdb0a2ae4727e"
+      }
+    ],
+    "suggested_actions": [
+      "Extract guard clauses and nested branches into helper functions",
+      "Replace deep conditionals with table/strategy dispatch where possible",
+      "Add tests covering the distinct branches before refactoring"
+    ]
+  },
+  {
+    "title": "High cyclomatic complexity: Claude outputs/pod_cutscene/blender/animate_v1_two_hands.setup_preview (11)",
+    "source": "complexity-outliers",
+    "description": "\"Claude outputs/pod_cutscene/blender/animate_v1_two_hands.setup_preview\" has a cyclomatic complexity of 11 — well above the repo average. Highly branched functions are hard to test fully and are frequent defect sites.",
+    "confidence": 0.7,
+    "evidence": [
+      {
+        "file": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.py",
+        "symbol": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.setup_preview",
+        "detail": "cyclomatic complexity 11 at line 235",
+        "line": 235,
+        "fact_id": "cb4157f8c50dbc9b25ff7d1b9de58b13"
+      }
+    ],
+    "suggested_actions": [
+      "Extract guard clauses and nested branches into helper functions",
+      "Replace deep conditionals with table/strategy dispatch where possible",
+      "Add tests covering the distinct branches before refactoring"
+    ]
+  },
+  {
+    "title": "Additional dead-code candidates: 5 more (see find_orphans)",
+    "source": "dead-code",
+    "description": "0 further high/medium-confidence orphan(s) were omitted from individual insights and 5 low-confidence orphan(s) (methods/types/consts/vars — usage not edge-tracked) were not surfaced individually. Use the find_orphans tool (output_mode=full) for the complete list.",
+    "confidence": 0.4,
+    "evidence": null,
+    "suggested_actions": [
+      "Run find_orphans with confidence=high and visibility=unexported for the safest cleanup set"
+    ]
+  },
+  {
+    "title": "Performance risk (compounded, O(n³)): Claude outputs/pod_cutscene/blender/animate.bake",
+    "source": "performance",
+    "description": "Loops here call other looping functions; worst-case nesting compounds across the call graph to about O(n³). Big-O is a deterministic estimate of structural worst case from parser facts, not a proof — treat as a lead to verify.",
+    "confidence": 0.55,
+    "evidence": [
+      {
+        "file": "Claude outputs/pod_cutscene/blender/animate.py",
+        "symbol": "Claude outputs/pod_cutscene/blender/animate.bake",
+        "detail": "Loops here call other looping functions; worst-case nesting compounds across the call graph to about O(n³).",
+        "line": 223,
+        "fact_id": "d4cfc830716ffa53f1eba35adf6d889d"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate.bake",
+        "detail": "Claude outputs/pod_cutscene/blender/animate.apply (loop_depth=1)",
+        "fact_id": "d4cfc830716ffa53f1eba35adf6d889d"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate.bake",
+        "detail": "Claude outputs/pod_cutscene/blender/animate.skin_at (loop_depth=1)",
+        "fact_id": "d4cfc830716ffa53f1eba35adf6d889d"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm the hot path with a profiler or benchmark before optimizing",
+      "Batch or hoist per-iteration I/O out of loops; add memoization or an iterative rewrite for recursion"
+    ]
+  },
+  {
+    "title": "Performance risk (compounded, O(n³)): Claude outputs/pod_cutscene/blender/animate_v1_two_hands.bake",
+    "source": "performance",
+    "description": "Loops here call other looping functions; worst-case nesting compounds across the call graph to about O(n³). Big-O is a deterministic estimate of structural worst case from parser facts, not a proof — treat as a lead to verify.",
+    "confidence": 0.55,
+    "evidence": [
+      {
+        "file": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.py",
+        "symbol": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.bake",
+        "detail": "Loops here call other looping functions; worst-case nesting compounds across the call graph to about O(n³).",
+        "line": 221,
+        "fact_id": "8d7136d4da2c164cc9afa07382c699fe"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.bake",
+        "detail": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.apply (loop_depth=1)",
+        "fact_id": "8d7136d4da2c164cc9afa07382c699fe"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.bake",
+        "detail": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.skin_at (loop_depth=1)",
+        "fact_id": "8d7136d4da2c164cc9afa07382c699fe"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm the hot path with a profiler or benchmark before optimizing",
+      "Batch or hoist per-iteration I/O out of loops; add memoization or an iterative rewrite for recursion"
+    ]
+  },
+  {
+    "title": "Performance risk (nested-loop, O(n²)): Claude outputs/pod_cutscene/blender/animate.bake",
+    "source": "performance",
+    "description": "Loops nest 2 deep, so the body runs about O(n²) in the loop bounds. Big-O is a deterministic estimate of structural worst case from parser facts, not a proof — treat as a lead to verify.",
+    "confidence": 0.8,
+    "evidence": [
+      {
+        "file": "Claude outputs/pod_cutscene/blender/animate.py",
+        "symbol": "Claude outputs/pod_cutscene/blender/animate.bake",
+        "detail": "Loops nest 2 deep, so the body runs about O(n²) in the loop bounds.",
+        "line": 223,
+        "fact_id": "d4cfc830716ffa53f1eba35adf6d889d"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate.bake",
+        "detail": "loop_depth=2, loop_count=3, cyclomatic=4",
+        "fact_id": "d4cfc830716ffa53f1eba35adf6d889d"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm the hot path with a profiler or benchmark before optimizing",
+      "Batch or hoist per-iteration I/O out of loops; add memoization or an iterative rewrite for recursion"
+    ]
+  },
+  {
+    "title": "Performance risk (nested-loop, O(n²)): Claude outputs/pod_cutscene/blender/animate_v1_two_hands.bake",
+    "source": "performance",
+    "description": "Loops nest 2 deep, so the body runs about O(n²) in the loop bounds. Big-O is a deterministic estimate of structural worst case from parser facts, not a proof — treat as a lead to verify.",
+    "confidence": 0.8,
+    "evidence": [
+      {
+        "file": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.py",
+        "symbol": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.bake",
+        "detail": "Loops nest 2 deep, so the body runs about O(n²) in the loop bounds.",
+        "line": 221,
+        "fact_id": "8d7136d4da2c164cc9afa07382c699fe"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.bake",
+        "detail": "loop_depth=2, loop_count=3, cyclomatic=4",
+        "fact_id": "8d7136d4da2c164cc9afa07382c699fe"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm the hot path with a profiler or benchmark before optimizing",
+      "Batch or hoist per-iteration I/O out of loops; add memoization or an iterative rewrite for recursion"
+    ]
+  },
+  {
+    "title": "Performance risk (nested-loop, O(n²)): Claude outputs/pod_cutscene/blender/build_model.lathe",
+    "source": "performance",
+    "description": "Loops nest 2 deep, so the body runs about O(n²) in the loop bounds. Big-O is a deterministic estimate of structural worst case from parser facts, not a proof — treat as a lead to verify.",
+    "confidence": 0.8,
+    "evidence": [
+      {
+        "file": "Claude outputs/pod_cutscene/blender/build_model.py",
+        "symbol": "Claude outputs/pod_cutscene/blender/build_model.lathe",
+        "detail": "Loops nest 2 deep, so the body runs about O(n²) in the loop bounds.",
+        "line": 214,
+        "fact_id": "440d2488f9897838b6c02b31464c2a17"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/build_model.lathe",
+        "detail": "loop_depth=2, loop_count=5, cyclomatic=7",
+        "fact_id": "440d2488f9897838b6c02b31464c2a17"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm the hot path with a profiler or benchmark before optimizing",
+      "Batch or hoist per-iteration I/O out of loops; add memoization or an iterative rewrite for recursion"
+    ]
+  },
+  {
+    "title": "Performance risk (compounded, O(n²)): Claude outputs/pod_cutscene/blender/animate.preview",
+    "source": "performance",
+    "description": "Loops here call other looping functions; worst-case nesting compounds across the call graph to about O(n²). Big-O is a deterministic estimate of structural worst case from parser facts, not a proof — treat as a lead to verify.",
+    "confidence": 0.55,
+    "evidence": [
+      {
+        "file": "Claude outputs/pod_cutscene/blender/animate.py",
+        "symbol": "Claude outputs/pod_cutscene/blender/animate.preview",
+        "detail": "Loops here call other looping functions; worst-case nesting compounds across the call graph to about O(n²).",
+        "line": 302,
+        "fact_id": "22be2cce3b17fc92be68943b8f8d4f89"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate.preview",
+        "detail": "Claude outputs/pod_cutscene/blender/animate.skin_at (loop_depth=1)",
+        "fact_id": "22be2cce3b17fc92be68943b8f8d4f89"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate.preview",
+        "detail": "Claude outputs/pod_cutscene/blender/animate.apply (loop_depth=1)",
+        "fact_id": "22be2cce3b17fc92be68943b8f8d4f89"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate.preview",
+        "detail": "Claude outputs/pod_cutscene/blender/animate.plug_to (loop_depth=1)",
+        "fact_id": "22be2cce3b17fc92be68943b8f8d4f89"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm the hot path with a profiler or benchmark before optimizing",
+      "Batch or hoist per-iteration I/O out of loops; add memoization or an iterative rewrite for recursion"
+    ]
+  },
+  {
+    "title": "Performance risk (compounded, O(n²)): Claude outputs/pod_cutscene/blender/animate_v1_two_hands.preview",
+    "source": "performance",
+    "description": "Loops here call other looping functions; worst-case nesting compounds across the call graph to about O(n²). Big-O is a deterministic estimate of structural worst case from parser facts, not a proof — treat as a lead to verify.",
+    "confidence": 0.55,
+    "evidence": [
+      {
+        "file": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.py",
+        "symbol": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.preview",
+        "detail": "Loops here call other looping functions; worst-case nesting compounds across the call graph to about O(n²).",
+        "line": 300,
+        "fact_id": "c0f17f786c2038d00ba303f1ed600788"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.preview",
+        "detail": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.skin_at (loop_depth=1)",
+        "fact_id": "c0f17f786c2038d00ba303f1ed600788"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.preview",
+        "detail": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.apply (loop_depth=1)",
+        "fact_id": "c0f17f786c2038d00ba303f1ed600788"
+      },
+      {
+        "symbol": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.preview",
+        "detail": "Claude outputs/pod_cutscene/blender/animate_v1_two_hands.plug_to (loop_depth=1)",
+        "fact_id": "c0f17f786c2038d00ba303f1ed600788"
+      }
+    ],
+    "suggested_actions": [
+      "Confirm the hot path with a profiler or benchmark before optimizing",
+      "Batch or hoist per-iteration I/O out of loops; add memoization or an iterative rewrite for recursion"
+    ]
+  }
+]

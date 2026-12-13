@@ -30,7 +30,7 @@
       }
       case 'arena': case 'boss': return ['Bring down the Shepherd'];
       case 'after': return ['Go through the open door'];
-      default: return [null];                                        // the levels have their own goal line
+      default: return [null];
     }
   }
   let last = '';

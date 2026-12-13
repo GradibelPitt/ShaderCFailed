@@ -238,7 +238,7 @@ export function initLevels(K) {
   const LEGG = (() => { const g = new THREE.BoxGeometry(0.03, 0.03, 0.34); g.translate(0, 0, 0.17); const k = new Kit(); k.geo(g, 1); const g2 = new THREE.BoxGeometry(0.025, 0.28, 0.025); g2.translate(0, -0.14, 0.33); k.geo(g2, 1); return k.take(); })();
 
   function rigUp(f, G, eyeMat) {
-    Object.assign(f, huskRig(FX.scene, G, eyeMat)); f.g = f.root;
+    Object.assign(f, huskRig(FX.scene, G, eyeMat)); f.g = f.root; if (f.spr) f.spr.owner = f;
   }
   function spawn(type, pos, o, W) {
     o = o || {};
@@ -254,7 +254,7 @@ export function initLevels(K) {
       f.chest.add(new THREE.Mesh(PLATE, deepMat)); f.head.add(new THREE.Mesh(HELM, deepMat));
     }
     else if (type === 'turret') {
-      f.hp = 6; f.range = o.range || 38; const n = (o.n || UP).clone().normalize(); f.mount = n;
+      f.hp = 4; f.range = o.range || 38; const n = (o.n || UP).clone().normalize(); f.mount = n;
       const g = new THREE.Group(); FX.scene.add(g); f.g = g;
       const base = new THREE.Mesh(TUR.base, deepMat); base.position.copy(f.pos); base.quaternion.setFromUnitVectors(UP, n); g.add(base);
       const yawG = new THREE.Group(); yawG.position.copy(f.pos).addScaledVector(n, 0.62); g.add(yawG); const pitG = new THREE.Group(); yawG.add(pitG);
@@ -270,7 +270,7 @@ export function initLevels(K) {
     FOES.push(f); return f;
   }
   function spheres(f) {
-    if (f.type === 'turret') return [[f.yawG.getWorldPosition(new V3()), 0.55, 1]];
+    if (f.type === 'turret') return [[f.yawG.getWorldPosition(new V3()), 0.75, 1]];
     if (f.type === 'crawler') return [[f.pos.clone().setY(f.pos.y + 0.3), 0.45, 1]];
     return huskSpheres(f);
   }
@@ -433,13 +433,13 @@ export function initLevels(K) {
         if (f.t >= f.n * 0.12 && f.n < 4) {
           f.n++; f.barrel = 1 - f.barrel; f.yawG.updateMatrixWorld(true); const mz = f.pitG.localToWorld(new V3(f.barrel ? 0.11 : -0.11, -0.02, 0.95));
           const tgt = c.clone().add(new V3(rnd(-0.45, 0.45), rnd(-0.3, 0.3), rnd(-0.45, 0.45))), dd = tgt.sub(mz).normalize();
-          bolt(mz, dd.multiplyScalar(24), 4, f.W); flash(mz, 0.12, 4); burst(mz, 0.35, 0.5, 0.08, 'highpass', 1800, 1); tone(mz, 0.12, 0.3, 'square', 700, 200, 0.08);
+          bolt(mz, dd.multiplyScalar(24), 2, f.W); flash(mz, 0.12, 4); burst(mz, 0.35, 0.5, 0.08, 'highpass', 1800, 1); tone(mz, 0.12, 0.3, 'square', 700, 200, 0.08);
         }
         if (f.t > 0.6) { f.st = 'idle'; f.cool = rnd(1.5, 2.2); f.eyeMat.color.setRGB(3, 0.2, 0.06); }
       }
     }
     f.yawG.rotation.y = f.aimY; f.pitG.rotation.x = -f.aimP;
-    if (f.hurtT > 0) f.pitG.position.set(rnd(-1, 1) * 0.02, rnd(-1, 1) * 0.02, 0); else f.pitG.position.set(0, 0, 0);
+    if (f.hurtT > 0) { f.pitG.position.set(rnd(-1, 1) * 0.04, rnd(-1, 1) * 0.04, 0); f.eyeMat.color.setRGB(12, 11, 10); } else f.pitG.position.set(0, 0, 0);   // (hit: it shakes and its eye flashes white)
   }
   function crawlerTick(f, dt, t) {
     const me = P.pos, d3 = f.pos.distanceTo(new V3(me.x, me.y, me.z));
@@ -470,7 +470,9 @@ export function initLevels(K) {
   function kill(f, p) {
     f.alive = false; lineOff(f);
     if (f.type === 'crawler') { f.alive = true; explodeCrawler(f); return; }
-    if (f.type === 'turret') { f.st = 'dead'; f.eyeMat.color.setRGB(0.05, 0.02, 0.02); boom(f.yawG.getWorldPosition(new V3()), 1.6, 0, f.W, false); return; }
+    if (f.type === 'turret') { f.st = 'dead'; f.eyeMat.color.setRGB(0.05, 0.02, 0.02); const hp = f.yawG.getWorldPosition(new V3()); boom(hp, 1.6, 0, f.W, true, 0.7);   // blown apart: the head gone, the base left smoking
+      for (let i = 0; i < 26; i++) spark(hp.clone(), new V3(rnd(-1, 1), rnd(-0.3, 1), rnd(-1, 1)).normalize().multiplyScalar(rnd(4, 10)), [0.5, 0.45, 0.42], rnd(0.6, 1.2), 9.8, 1.2);
+      f.pitG.visible = false; return; }
     f.deadFrom = f.st === 'run' ? runPose(f, f.speed || 2) : STAND; if (f.visMat) f.visMat.color.setRGB(0.1, 0.02, 0.01);
     const g = f.W.groundAt(f.pos.x, f.pos.z, f.pos.y - 0.6);
     f.st = f.pos.y - g > 1.2 ? 'fallD' : 'dead'; f.t = 0; f.vy = 1.5; f.landed = false;
@@ -621,8 +623,7 @@ export function initLevels(K) {
   function pages() {
     if (!window.SCF_G) return;
     window.SCF_G.setPages(() => [
-      { t: LV.def.name.charAt(0) + LV.def.name.slice(1).toLowerCase(), html: `<p>${LV.def.help}</p><p>When nothing is left alive here, the way out opens: a door full of light, or a pad on the floor.</p>` },
-      { t: 'What fights you', html: '<p><b>Runners</b> and <b>brutes</b> come at you with their hands: the head is the place to shoot. <b>Gunners</b> aim (a red line, a bright visor) and fire three bolts: be somewhere else. <b>Marksmen</b> hold a red line on you that turns white before the shot: put a wall in the way. <b>Turrets</b> wind up and fire bursts. <b>Crawlers</b> run at you and go off: shoot them first, or jump clear.</p>' },
+      { img: 'img/help-lv-' + LV.i + '.jpg', cap: LV.def.name.toLowerCase(), t: LV.def.name.charAt(0) + LV.def.name.slice(1).toLowerCase(), b: '' },
     ]);
   }
   const liveCount = () => alive((f) => f.type !== 'turret' || !f.optional).length;
@@ -714,7 +715,7 @@ export function initLevels(K) {
     if (P.ground && hs > 0.3) { const b0 = P.bob; P.bob += hs * dt; if (Math.floor(b0 / 0.72) !== Math.floor(P.bob / 0.72)) footstep(hs > 3 ? 1.0 : 0.6); }
   }
   function fell() {   // into the dark: back at the last safe place, and it costs you
-    P.pos.copy(LV.cp.p); P.yaw = LV.cp.yaw; P.vel.set(0, 0, 0); P.ground = true; COMBAT.damage(30, null); shake(0.6);
+    P.pos.copy(LV.cp.p); P.yaw = LV.cp.yaw; P.vel.set(0, 0, 0); P.ground = true; COMBAT.damage(30, null); shake(0.6); if (window.SCF_WATCH) window.SCF_WATCH.clear();
   }
   function respawn() {   // dead in a level: at the last checkpoint, and whatever came after it, again
     clear((f) => f.alive); for (const b of FX.bolts) FX.scene.remove(b.g); FX.bolts.length = 0;
@@ -729,7 +730,8 @@ export function initLevels(K) {
     if (!LV.W) return;
     LV.t += dt;
     if (LV.fadeIn) { LV.fade = Math.max(0, LV.fade - dt / 1.2); if (LV.fade <= 0) LV.fadeIn = false; }
-    LV.W.flow(dt); trigTick(dt); doorsTick(dt); tickAll(dt, t); exitTick(dt); hud();
+    const FZ = !!(window.SCF_WATCH && window.SCF_WATCH.frozen());   // the pocket watch's time stop (js/watch.js): the soldiers and their shots hold still
+    LV.W.flow(dt); trigTick(dt); doorsTick(dt); tickAll(FZ ? 0 : dt, window.SCF_WATCH ? window.SCF_WATCH.ft(t) : t); exitTick(dt); hud();
     lampsUp();
   }
   function shot(o, d) {

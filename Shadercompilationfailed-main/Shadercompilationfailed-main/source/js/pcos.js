@@ -1,6 +1,6 @@
 // The computer behind the level-select screen, once it has power (js/hubpc.js opens this with window.PCOS.open()).
-// A full-screen Windows 95-style desktop, after the user's own DH Midterm project: My Computer, My Documents, the Recycle Bin,
-// Netscape, an MS-DOS prompt. The power button at the bottom left shuts it down and gives you back the field.
+// A full-screen 90s-style desktop (its own OS, Lucid 95: no real Windows names or marks, user 2026-12-10), after the user's own DH Midterm project: My Computer, My Documents, the Recycle Bin,
+// a web browser (NetWalker), a command prompt. The power button at the bottom left shuts it down and gives you back the field.
 // On the disk: the diary of the man this all belongs to (he has Alzheimer's, he is in hospital, he is stuck in this dream).
 // The way out of the dream: in the MS-DOS prompt, `su` with the root password (it is somewhere in his files) uploads his consciousness,
 // and he wakes: in a pod, in the black tower (blacktower.html, which opens with him pulling the tube out and pushing the lid open).
@@ -80,10 +80,10 @@
   ];
   const ROOT = D('C:', [
     D('My Documents', [D('Diary', DIARY), F('grocery list.txt', T(['milk', 'eggs', 'bread', 'milk', 'milk']), '06/08/2023')]),
-    D('Program Files', [D('Netscape', [F('readme.txt', 'Netscape Navigator 3.0\nThank you for choosing Netscape.')]), D('Accessories', [F('notepad.exe', '[program]')])]),
-    D('Windows', [F('win.ini', T(['[windows]', 'load=', 'run=', '', '[Desktop]', 'Wallpaper=field.bmp', 'TileWallpaper=0'])), F('system.ini', '[boot]\nshell=Explorer.exe'), F('field.bmp', '[image]')]),
-    F('autoexec.bat', T(['@ECHO OFF', 'PROMPT $P$G', 'PATH C:\\WINDOWS;C:\\WINDOWS\\COMMAND'])),
-    F('config.sys', T(['DEVICE=C:\\WINDOWS\\HIMEM.SYS', 'FILES=40'])),
+    D('Program Files', [D('NetWalker', [F('readme.txt', 'NetWalker 3.0\nThank you for choosing NetWalker.')]), D('Accessories', [F('notepad.exe', '[program]')])]),
+    D('Lucid', [F('lucid.ini', T(['[lucid]', 'load=', 'run=', '', '[Desktop]', 'Wallpaper=field.bmp', 'TileWallpaper=0'])), F('system.ini', '[boot]\nshell=Explorer.exe'), F('field.bmp', '[image]')]),
+    F('autoexec.bat', T(['@ECHO OFF', 'PROMPT $P$G', 'PATH C:\\LUCID;C:\\LUCID\\COMMAND'])),
+    F('config.sys', T(['DEVICE=C:\\LUCID\\HIMEM.SYS', 'FILES=40'])),
   ]);
   const BIN = D('Recycle Bin', []);   // empty: the old password note and letter belonged to the shelved rocket story
   // The case notes: his "doctor's" session logs, left on his own disk by the care software (C:\Program Files\Lucid Care\sessions).
@@ -125,7 +125,10 @@
   // ---------------------------------------------------------------- look
   const ICON = {
     stairs: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges"><rect x="2" y="2" width="28" height="28" fill="#111" stroke="#c0c0c0" stroke-width="2"/><path d="M5 26h6v-5h6v-5h6v-5h4v15z" fill="#8a8a8a"/><rect x="22" y="4" width="6" height="7" fill="#fffaf0"/></svg>'),
-    computer: 'img/pc/computer.png', bin: 'img/pc/recycle_bin.png', netscape: 'img/pc/netscape.png',
+    // (2026-12-10, user: no real Windows / Netscape marks, for copyright: these three are drawn here, the old PNGs in img/pc are no longer used)
+    computer: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges"><rect x="5" y="3" width="22" height="17" fill="#d8d0bc" stroke="#000"/><rect x="8" y="6" width="16" height="11" fill="#0a5a5a" stroke="#555"/><path d="M10 15h3v-3h3v-3h3v-2h2v8z" fill="#7fe0c8"/><rect x="12" y="20" width="8" height="3" fill="#bdb49e" stroke="#000"/><rect x="3" y="24" width="26" height="5" fill="#d8d0bc" stroke="#000"/><path d="M6 26h20M6 27.5h14" stroke="#7a735f"/><rect x="22" y="18" width="3" height="1" fill="#2b2"/></svg>'),
+    bin: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges"><path d="M6 8h20l-2 21H8z" fill="#c9c9c9" stroke="#000"/><path d="M10 9l1 19M14 9l.5 19M18 9l-.5 19M22 9l-1 19M7 14h18M7.5 20h17M8 25.5h16" stroke="#7d7d7d"/><rect x="4" y="5" width="24" height="3" fill="#e4e4e4" stroke="#000"/><path d="M12 3h8v2h-8z" fill="#9a9a9a" stroke="#000"/></svg>'),
+    netscape: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges"><circle cx="16" cy="16" r="13" fill="#1d5fb8" stroke="#000"/><path d="M16 3v26M3 16h26M5.5 9h21M5.5 23h21" stroke="#9cc8ff"/><ellipse cx="16" cy="16" rx="6" ry="13" fill="none" stroke="#9cc8ff"/><path d="M9 11l4-2 3 3-1 4-4 1-2-3zM19 17l5-1 2 4-4 4-3-2z" fill="#3fa34d" stroke="#1d5a28"/><path d="M22 5l7-2-2 7z" fill="#f2c94c" stroke="#000"/></svg>'),
     folder: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges"><path d="M2 8h11l2 3h15v17H2z" fill="#c8a400" stroke="#000"/><path d="M2 13h28v15H2z" fill="#fde26b" stroke="#000"/></svg>'),
     file: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges"><path d="M7 3h13l6 6v20H7z" fill="#fff" stroke="#000"/><path d="M20 3v6h6" fill="#ccc" stroke="#000"/><path d="M10 13h12M10 16h12M10 19h12M10 22h8" stroke="#000080"/></svg>'),
     dos: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges"><rect x="2" y="5" width="28" height="22" fill="#c0c0c0" stroke="#000"/><rect x="2" y="5" width="28" height="4" fill="#000080"/><rect x="4" y="11" width="24" height="14" fill="#000"/><path d="M6 15h4M6 19h10" stroke="#c0c0c0" stroke-width="2"/></svg>'),
@@ -152,7 +155,7 @@
 #pcos .bar{position:absolute;left:0;right:0;bottom:0;height:32px;display:flex;align-items:center;gap:4px;padding:0 3px;z-index:40;border-top:2px solid #fff}
 #pcos .pwr{width:30px;height:26px;padding:0;display:flex;align-items:center;justify-content:center;color:#b00;font-weight:bold;font-size:15px}
 #pcos .start{font-weight:bold;display:flex;align-items:center;gap:5px;height:26px}
-#pcos .start i{width:16px;height:14px;background:conic-gradient(#e33 0 25%,#3a3 0 50%,#ec3 0 75%,#36d 0);display:inline-block;transform:skewX(-8deg)}
+#pcos .start i{width:16px;height:14px;display:inline-block;background:url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 14%22 shape-rendering=%22crispEdges%22%3E%3Cpath d=%22M1 13h4V9h4V5h4V1h2v12z%22 fill=%22%23008080%22 stroke=%22%23000%22/%3E%3C/svg%3E') center/contain no-repeat}
 #pcos .tasks{display:flex;gap:3px;flex:1;overflow:hidden}
 #pcos .tasks button{width:160px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:26px}
 #pcos .tray{height:24px;display:flex;align-items:center;padding:0 10px}
@@ -210,7 +213,7 @@
     const icons = el('div', 'icons'); scr.appendChild(icons);
     const items = [
       ['computer', 'My Computer', () => explorer(ROOT)], ['folder', 'My Documents', () => explorer(find(ROOT, 'My Documents'))],
-      ['bin', 'Recycle Bin', () => explorer(BIN)], ['netscape', 'Netscape Navigator', netscape], ['dos', 'MS-DOS Prompt', dos], ['stairs', 'STAIRS.EXE', stairs],
+      ['bin', 'Recycle Bin', () => explorer(BIN)], ['netscape', 'NetWalker', netscape], ['dos', 'Command Prompt', dos], ['stairs', 'STAIRS.EXE', stairs],
     ];
     for (const [ic, name, fn] of items) icons.appendChild(iconEl(ic, name, fn, icons));
     const bar = el('div', 'bar bev'); scr.appendChild(bar);
@@ -218,7 +221,7 @@
     const start = el('button', 'start', '<i></i>Start'); bar.appendChild(start);
     bar.appendChild(el('div', 'tasks'));
     const tray = el('div', 'tray inset', ''); bar.appendChild(tray); clock(tray);
-    const menu = el('div', 'menu bev', '<div class="side">Windows 95</div><ul><li data-a="docs"><img src="' + ICON.folder + '">Documents</li><li data-a="dos"><img src="' + ICON.dos + '">MS-DOS Prompt</li><li data-a="np"><img src="' + ICON.netscape + '">Netscape Navigator</li><hr><li data-a="off"><img src="' + ICON.computer + '">Shut Down...</li></ul>');
+    const menu = el('div', 'menu bev', '<div class="side">Lucid 95</div><ul><li data-a="docs"><img src="' + ICON.folder + '">Documents</li><li data-a="dos"><img src="' + ICON.dos + '">Command Prompt</li><li data-a="np"><img src="' + ICON.netscape + '">NetWalker</li><hr><li data-a="off"><img src="' + ICON.computer + '">Shut Down...</li></ul>');
     menu.hidden = true; scr.appendChild(menu);
     start.onclick = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; start.classList.toggle('dn', !menu.hidden); };
     menu.onclick = (e) => { const li = e.target.closest('li'); if (!li) return; menu.hidden = true; start.classList.remove('dn'); ({ docs: () => explorer(find(ROOT, 'My Documents')), dos, np: netscape, off: shutDown })[li.dataset.a](); };
@@ -288,7 +291,7 @@
     W8.d.querySelector('div:last-child button').onclick = W8.close;
   }
   function netscape() {
-    const W8 = win('Netscape - [Welcome to World Wide Web]', ICON.netscape, 560, 400);
+    const W8 = win('NetWalker - [Welcome to World Wide Web]', ICON.netscape, 560, 400);
     W8.d.insertAdjacentHTML('beforeend', '<div class="mb"><span>File</span><span>Edit</span><span>View</span><span>Go</span><span>Help</span></div><div class="body inset" style="background:#000"><canvas class="static" width="140" height="100"></canvas></div><div class="status"><div class="inset">Document: Done</div></div>');
     const c = W8.d.querySelector('canvas'), g = c.getContext('2d'), img = g.createImageData(140, 100);
     const t = setInterval(() => { for (let i = 0; i < img.data.length; i += 4) { const v = Math.random() * 255 | 0; img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255; } g.putImageData(img, 0, 0); }, 120);
@@ -387,10 +390,10 @@
     raf = requestAnimationFrame(loop);
   }
   function dos() {
-    const W8 = win('MS-DOS Prompt', ICON.dos, 640, 400);
+    const W8 = win('Command Prompt', ICON.dos, 640, 400);
     W8.d.insertAdjacentHTML('beforeend', '<div class="body dos"></div>');
     const out = W8.d.querySelector('.dos');
-    let cwd = ROOT, line = '', mode = 'cmd', tries = 0, hist = [], hi = 0, done = false, text = 'Microsoft(R) Windows 95\n   (C)Copyright Microsoft Corp 1981-1995.\n\n';
+    let cwd = ROOT, line = '', mode = 'cmd', tries = 0, hist = [], hi = 0, done = false, text = 'Lucid(R) 95\n   (C)Copyright Lucid Systems 1981-1995.\n\n';
     const prompt = () => (mode === 'pass' ? 'Password: ' : (cwd === ROOT ? 'C:\\' : pathOf(cwd)) + '>');
     const draw = () => { out.innerHTML = esc(text) + '<span class="ln">' + esc(prompt() + (mode === 'pass' ? '*'.repeat(line.length) : line)) + '</span>' + (done ? '' : '<span class="cur"></span>'); out.scrollTop = out.scrollHeight; };
     const say = (t) => { text += t + '\n'; };
@@ -400,7 +403,7 @@
       // help, HELP, -help, /help, ##help, /?, ?... any case, any marks around it
       if (c.replace(/[^a-z]/g, '') === 'help' || /^[\/\-#!?.]*\?$/.test(c)) { say('  DIR      list files\n  CD       change directory  (CD .. goes up, CD \\ to the top)\n  TYPE     show a text file\n  CLS      clear the screen\n  VER      version\n  SU       become root (administrator)\n  EXIT     close this window\n'); return; }
       if (c === 'cls') { text = ''; return; }
-      if (c === 'ver') { say('\nWindows 95. [Version 4.00.950]\n'); return; }
+      if (c === 'ver') { say('\nLucid 95. [Version 4.00.950]\n'); return; }
       if (c === 'exit') { W8.close(); return; }
       if (c === 'echo') { say(arg); return; }
       if (c === 'whoami') { say('user'); return; }
@@ -492,7 +495,7 @@
   // ---------------------------------------------------------------- on and off
   function shutDown() {
     for (const W8 of wins.slice()) W8.close();
-    const b = el('div', 'bye', 'Windows is shutting down...'); scr.appendChild(b);
+    const b = el('div', 'bye', 'Lucid is shutting down...'); scr.appendChild(b);
     setTimeout(() => { b.innerHTML = "It's now safe to turn off<br>your computer."; }, 1400);
     setTimeout(() => close(), 3200);
   }
@@ -506,7 +509,7 @@
     try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) {}
     window.dispatchEvent(new Event('blur'));   // every scene lets go of held keys
     desktop(); scr.classList.add('on');
-    const sp = el('div', 'splash', 'Windows 95<small>Starting...</small><div class="pb"><i></i></div>'); scr.appendChild(sp);
+    const sp = el('div', 'splash', 'Lucid 95<small>Starting...</small><div class="pb"><i></i></div>'); scr.appendChild(sp);
     booting = setTimeout(() => sp.remove(), 1700);
   }
   // every key goes to the computer while it is open (registered before js/gmenu.js, so it hears them first)

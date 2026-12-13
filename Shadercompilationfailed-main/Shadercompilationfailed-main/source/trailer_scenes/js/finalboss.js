@@ -170,6 +170,7 @@ function step(dt) {
   P.vel.x += (wx - P.vel.x) * k; P.vel.z += (wz - P.vel.z) * k;
   S.dodgeCD = Math.max(0, S.dodgeCD - dt); if ((S.blinkN ?? BLINKP.max) < BLINKP.max) { S.blinkCD = (S.blinkCD || 0) - dt; if (S.blinkCD <= 0) { S.blinkN = (S.blinkN ?? BLINKP.max) + 1; S.blinkCD = S.blinkN < BLINKP.max ? S.blinkCD + BLINKP.cd : 0; } } else S.blinkCD = 0; S.blinkFx = Math.max(0, (S.blinkFx || 0) - dt * 3); S.recallCD = Math.max(0, (S.recallCD || 0) - dt); if (!S.shield) S.shieldCD = Math.max(0, (S.shieldCD || 0) - dt);
   if (S.rw) { rewindTick(dt); return; }
+  if (S.mode === 'fight' && S.dead < 0) if (window.SCF_FLY && SCF_FLY(P.pos, P.yaw, P.pitch, dt, P.vel, RUN)) { P.ground = false; S.dodge = -1; return; }   // Admin settings: Noclip / Free fly
   if (S.dodge >= 0) {   // the dash: fast at first, easing out, along the direction it was started in
     S.dodge += dt; const u = clamp(S.dodge / DODGE.dur, 0, 1), v = DODGE.dist / DODGE.dur * 2 * (1 - u);
     P.vel.x = S.dodgeDir.x * v; P.vel.z = S.dodgeDir.z * v; if (u >= 1) { S.dodge = -1; P.vel.multiplyScalar(0.35); }
@@ -207,6 +208,9 @@ const S = {
 const MAG = PHYREX.magMax;
 let WT = 0;   // world time: everything that is not you; stands still while time is stopped
 const frozen = () => S.ts > 0;
+// The pocket watch (your time stop, R) is found at the bottom of Relay 0417 (js/satellite.js, save key watch, item 'watch'); Admin's Unlock all items gives it too.
+// Without it the watch slot and the rewind slot are hidden, and R (time stop) and E (rewind) do nothing. ?watch on the address gives it for testing.
+const hasWatch = () => { try { const v = window.SCF_SAVE; if (!v || /[?&]watch\b/.test(location.search)) return true; const it = v.get('items'); return !!(v.get('watch') || v.get('allItems') || (Array.isArray(it) && it.includes('watch'))); } catch (e) { return true; } };
 
 /* ================= effects ================= */
 function makeParticles(n, hot, cold, grav, size) {
@@ -507,6 +511,7 @@ function hudTick(dt) {
   Q(HUD.boss, '.fill').style.transform = `scaleX(${B.hp / BAL.bossHP})`; { const lock = B.state === 'transition' || B.state === 'mcharge' || cloneLock() || B.hidden || !!PLANE || (B.planes < PLANE_ORDER.length && B.hp <= BAL.bossHP * (PLANE_AT(B.planes) - 0.03) + 0.5); HUD.boss.classList.toggle('lock', lock); }
   { const ph = Q(HUD.boss, '.ph'), t = 'PHASE ' + ['I', 'II', 'III'][B.phase - 1]; if (ph.textContent !== t) ph.textContent = t; } Q(HUD.boss, '.lag').style.transform = `scaleX(${B.hpShown / BAL.bossHP})`;
   const gs = Q(HUD.slots, '.gun'), ts = Q(HUD.slots, '.ts'); gs.classList.toggle('on', S.slot === 0); ts.classList.toggle('on', S.slot === 1);
+  ts.style.display = hasWatch() ? '' : 'none'; Q(HUD.slots, '.rw').style.display = hasWatch() ? '' : 'none';
   { const act = S.ts > 0, cool = !act && S.tsCD > 0, k = act ? S.ts / BAL.tsDur : cool ? 1 - S.tsCD / BAL.tsCD : 1;
     ts.classList.toggle('act', act); ts.classList.toggle('cool', cool);
     { const gd = Q(HUD.slots, '.gd'); gd.classList.toggle('on', !!S.shield); gd.classList.toggle('cool', !S.shield && (S.shieldCD || 0) > 0); }
@@ -1046,6 +1051,7 @@ function hurtBoss(dmg, p, part) {
   if (B.state === 'dead' || B.state === 'dormant' || B.state === 'intro') return;
   if (B.state === 'transition' || B.state === 'mcharge' || cloneLock()) { SPK.emit(p, 6, 3); SND.ping(p, false); return; }   // (charging the mirror: its health is locked)
   if (part === 'core' && B.stagger > 0) dmg *= BAL.staggerCoreMul;
+  if (window.SCF_DMG) dmg = SCF_DMG(dmg, B.hp);   // Admin settings: Damage (one-hit kill still stops at each plane's mark below)
   // a plane still owed cannot be skipped: its health holds just under that plane's mark until you have been through it
   const floor = B.planes < PLANE_ORDER.length ? BAL.bossHP * (PLANE_AT(B.planes) - 0.03) : 0;
   B.hp = Math.max(floor, B.hp - dmg); hitmark(part === 'core');
@@ -1215,6 +1221,7 @@ function deathTick(dt) {
     DTH.im.instanceMatrix.needsUpdate = true; if (fx) fx.needsUpdate = true;
   }
   if (t > D_BURST + 1.5 && !B.said) { B.said = true; showMsg('PROCESS TERMINATED', '', 7); HUD.boss.style.opacity = '0'; S.mode = 'victory'; }
+  if (t > D_BURST + 5 && !B.said2 && window.SCF_ENDING && !window.SCF_ENDING.off) { B.said2 = true; B.ending = true; window.SCF_ENDING.go(); }   // js/endingroute.js: on to Dawn (ending.html)
   if (t > D_BURST + 8 && !B.said2) { B.said2 = true; showSub('Press E to fight again', 999); }
 }
 
@@ -1270,7 +1277,7 @@ function boltTick(b, dt) {
   if (b.life <= 0) { scene.remove(b.m); b.gone = true; }
 }
 function killDrone(d) { d.dead = 0; d.eye.visible = false; d.halo.visible = false; d.vel.multiplyScalar(0.3).add(new V3(rnd(-2, 2), 2, rnd(-2, 2))); SPK.emit(d.g.position, 50, 6); SND.boom(d.g.position, false); if (d.snd) { d.snd.stop(); d.snd = null; } }
-function hurtDrone(d, p) { d.hp -= PHYREX.dmgMul; SPK.emit(p, 14, 4); SND.ping(p, false); hitmark(false); if (d.hp <= 0) killDrone(d); }
+function hurtDrone(d, p) { d.hp -= (window.SCF_DMG ? SCF_DMG(PHYREX.dmgMul, d.hp) : PHYREX.dmgMul); SPK.emit(p, 14, 4); SND.ping(p, false); hitmark(false); if (d.hp <= 0) killDrone(d); }
 
 /* ================= the planes ================= */
 // It drags you through into another place: a wing comes for your face, the picture tears, and you are there. Seven anchors hold
@@ -1330,9 +1337,11 @@ function anchorTick(a, dt) {
   a.g.position.y = a.y0 + Math.sin(WT * 1.3 + a.ph) * 0.3; a.ax.tick(dt, WT, a.hp / BAL.anchorHP);
 }
 function hurtAnchor(a, p) {
-  a.hp -= BAL.dmgBody * PHYREX.dmgMul; a.ax.hit(0.55); SPK.emit(p, 12, 4); SND.ping(p, false); hitmark(true);
+  a.hp -= (window.SCF_DMG ? SCF_DMG(BAL.dmgBody * PHYREX.dmgMul, a.hp) : BAL.dmgBody * PHYREX.dmgMul); a.ax.hit(0.55); SPK.emit(p, 12, 4); SND.ping(p, false); hitmark(true);
   if (a.hp <= 0) { a.dead = true; S.xFreeze = XFREEZE; if (XL.length) SND.tsOn(); SND.boom(a.g.position, true); GORE.emit(a.g.position, 80, 7); SPK.emit(a.g.position, 60, 8); S.shake = 1;
-    const left = anchors.filter((x) => !x.dead).length; anchorHud(); if (left === 0) { S.plane.done = true; later(0.8, () => startTrans('out')); } }
+    const left = anchors.filter((x) => !x.dead).length; anchorHud();
+    if (PLANE && PLANE.patchBroken) { try { PLANE.patchBroken(left, anchors.length); } catch (e) {} }
+    if (left === 0) { S.plane.done = true; later(0.8, () => startTrans('out')); } }
 }
 function anchorHud() { const left = anchors.filter((x) => !x.dead).length; HUD.anch.innerHTML = `ANCHORS ${anchors.length - left} / ${anchors.length}<br><span style="font-size:11px;opacity:.7">break the anchors to tear your way out</span>`; HUD.anch.style.opacity = PLANE ? '1' : '0'; }
 function startDrag() {
@@ -1421,8 +1430,8 @@ function fire(shot) {   // one round from the machine gun: a ray (spread already
   for (const a of anchors) if (!a.dead) { const t = raySphere(o, d, a.g.position, 1.3 * (a.k || 1)); if (t >= 0 && t < best) { best = t; hit = { kind: 'anchor', a }; } }
   const p = o.clone().addScaledVector(d, best);
   PG.tracer(p);
-  if (hit && hit.kind === 'clone') { SPK.emit(p, 12, 5); SND.ping(p, false); hitmark(false); hit.f.kick = 1; hit.f.hitP = p.clone(); if (Math.random() < 0.35) { const h = glow(0xffc080, 3.5); h.position.copy(p); scene.add(h); setTimeout(() => scene.remove(h), 70); } hit.f.hp -= BAL.dmgBody * MUL; if (hit.f.hp <= 0 && hit.f.dieT == null) { hit.f.dieT = 0; SND.roar(p, false); } }   // a false one breaks after a few rounds
-  else if (hit && hit.kind === 'boss') { if (B.clone && B.clone.leg === 'hold') { B.clone.realHP -= BAL.dmgBody * MUL; if (B.clone.realHP <= 0) B.clone.found = true; hitmark(hit.part === 'core'); SPK.emit(p, 10, 4); SND.ping(p, false); } else hurtBoss(hit.dmg * MUL, p, hit.part);   /* (among its clones its own health is not touched: the user's call) */ if (hit.idx != null) BS.flash(hit.idx, 0.35); if (S.ts > 0 && hit.idx != null && hit.part !== 'core') litHit(hit.idx, p); }
+  if (hit && hit.kind === 'clone') { SPK.emit(p, 12, 5); SND.ping(p, false); hitmark(false); hit.f.kick = 1; hit.f.hitP = p.clone(); if (Math.random() < 0.35) { const h = glow(0xffc080, 3.5); h.position.copy(p); scene.add(h); setTimeout(() => scene.remove(h), 70); } hit.f.hp -= (window.SCF_DMG ? SCF_DMG(BAL.dmgBody * MUL, hit.f.hp) : BAL.dmgBody * MUL); if (hit.f.hp <= 0 && hit.f.dieT == null) { hit.f.dieT = 0; SND.roar(p, false); } }   // a false one breaks after a few rounds
+  else if (hit && hit.kind === 'boss') { if (B.clone && B.clone.leg === 'hold') { B.clone.realHP -= (window.SCF_DMG ? SCF_DMG(BAL.dmgBody * MUL, B.clone.realHP) : BAL.dmgBody * MUL); if (B.clone.realHP <= 0) B.clone.found = true; hitmark(hit.part === 'core'); SPK.emit(p, 10, 4); SND.ping(p, false); } else hurtBoss(hit.dmg * MUL, p, hit.part);   /* (among its clones its own health is not touched: the user's call) */ if (hit.idx != null) BS.flash(hit.idx, 0.35); if (S.ts > 0 && hit.idx != null && hit.part !== 'core') litHit(hit.idx, p); }
   else if (hit && hit.kind === 'drone') hurtDrone(hit.dr, p);
   else if (hit && hit.kind === 'anchor') hurtAnchor(hit.a, p);
   else if (best < 299) { SPK.emit(p, 7, 3); SND.ricochet(p); }
@@ -1432,6 +1441,7 @@ function ejectShell() { if (!VM.ready) return; const m = new THREE.Mesh(shellGeo
 
 /* ================= time stop ================= */
 function useTimeStop() {
+  if (!hasWatch()) { SND.deny(); return; }
   if (S.swap >= 0 || S.dead >= 0) return;
   if (S.ts > 0 || S.tsCD > 0) { SND.deny(); return; }
   // while it mends itself (after the last plane): it takes your stop from you as you start it (yours is spent, and time is its own: amber)
@@ -1478,6 +1488,7 @@ function blinkTo() {
 // back, the deck's whine), and nothing can hurt you meanwhile. With no place that long ago yet (just started, just in or out of
 // a plane) it only flashes where you are.
 function recall() {
+  if (!hasWatch()) { SND.deny(); return; }   // the rewind is the watch's too
   if (S.mode !== 'fight' || S.dead >= 0 || S.bossTS > 0 || S.trans || S.rw) return;
   const H = S.hist || []; if (S.recallCD > 0) { SND.deny(); return; }
   if (H.length < Math.round(RECALL.back / 0.05) + 1) {   // nothing that far back: a flash on the spot
@@ -1546,7 +1557,7 @@ function litTick(dt) {
   const show = S.ts > 0 && !PLANE && S.mode === 'fight'; HUD.lit.style.opacity = show ? '1' : '0';
   if (show) { const t = `HEAL ${litBest()} / 9 <small>light one whole side of it</small>`; if (HUD.lit.innerHTML !== t) HUD.lit.innerHTML = t; }
 }
-function swapTo(slot) { if (slot === S.slot && S.swap < 0) return; if (PG.reloading || S.heal >= 0) return; PG.fireUp(); PG.aimUp(); S.swapTo = slot; S.swap = 0; SND.swap(); }
+function swapTo(slot) { if (slot === 1 && !hasWatch()) return; if (slot === S.slot && S.swap < 0) return; if (PG.reloading || S.heal >= 0) return; PG.fireUp(); PG.aimUp(); S.swapTo = slot; S.swap = 0; SND.swap(); }
 
 
 // Q: a bubble of light around you that takes the next hit whole. A sphere around your body (seen whole from behind in third person,
@@ -1848,7 +1859,7 @@ addEventListener('keydown', (e) => {
   if (paused() || e.repeat) return;
   if (S.mode === 'fight' && S.bossTS > 0 && e.code === 'KeyR' && !e.repeat) useTimeStop();   // the one thing you can do while it holds you
   if (S.mode === 'fight' && !(S.bossTS > 0)) { if (e.code === 'Digit1') swapTo(0); if (e.code === 'KeyR' && !e.repeat) useTimeStop(); if (e.code === 'KeyQ' && !e.repeat) raiseShield(); if (e.code === 'KeyE' && !e.repeat) recall(); if (e.code === 'KeyF' && !e.repeat) toggleTP(); }   // R: the time stop at once, the gun stays in your hands
-  if (S.mode === 'victory' && e.code === 'KeyE' && B.said2) { rematch(); }
+  if (S.mode === 'victory' && e.code === 'KeyE' && B.said2 && !B.ending) { rematch(); }
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; dragging = false; PG.fireUp(); PG.aimUp(); });

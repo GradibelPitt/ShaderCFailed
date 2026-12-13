@@ -122,7 +122,7 @@
   window.rocketE = function () {
     if (RK.busy || G.mode !== 'void' || Qs.i >= 0) return;
     if (aimed()) { launch(); return; }
-    if (EQ() && EQ().sel() === 'rocket') place();
+    if (EQ() && (EQ().holding ? EQ().holding('rocket') : EQ().sel() === 'rocket')) place();
   };
 
   /* ---------------- every frame in the void ---------------- */
@@ -131,7 +131,7 @@
     if (G.mode !== 'void') { if (RK.aimed && E) { E.prompt(null); RK.aimed = false; } return; }
     if (RK.busy) { keys.clear(); P.vx = P.vz = 0; return RK.covered; }   // true once the film covers the screen: the void stops drawing under it
     if (RK.grow < 1) RK.grow = Math.min(1, RK.grow + dt / 2.6);
-    if (!RK.told && E && E.sel() === 'rocket' && V.on && Qs.i < 0) { RK.told = true; E.say('Press E to set the rocket down.', 3.5); }
+    if (!RK.told && E && (E.holding ? E.holding('rocket') : E.sel() === 'rocket') && V.on && Qs.i < 0) { RK.told = true; E.say('Press E to set the rocket down.', 3.5); }
     const a = aimed() && Qs.i < 0;
     if (a && RK.VP && E) {
       const d = near(), M = RK.VP, wx = V.x + d[0], wy = V.y + d[1] + 3.0, wz = V.z + d[2];

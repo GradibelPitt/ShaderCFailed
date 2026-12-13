@@ -8,7 +8,7 @@
 //   rocketTaken  true once the inflatable rocket has been carried out of the bounce house (js/bounce.js)
 // With more than one thing, the mouse wheel changes which one is in your hand. Each scene decides what E does with it:
 // the scene asks window.Equip.sel() and calls Equip.remove / Equip.say.
-// The size gun is one of them too (it joins the list as soon as SCF_SAVE gun is set): its clicks (left smaller, right bigger) work only while it is in your hand (js/sizegun.js).
+// The size gun is one of them too (it joins the list as soon as SCF_SAVE gun is set): its right click (flips big / small) work only while it is in your hand (js/sizegun.js).
 // What one thing looks like (ITEMS[id], or Equip.define(id, {...}) from another script, which also redraws the bar):
 //   name   the words over the slots, in spaced capitals ('Size gun')
 //   icon   the picture: the inside of an <svg viewBox="0 0 40 40">, drawn as lines in currentColor (stroke 2, round ends, no fill unless
@@ -16,30 +16,69 @@
 //   hint   optional short line under the name (what the keys do with it)
 //   svg    the old way (a coloured picture in a 42 x 40 box): still drawn, washed to grey so it sits with the rest
 // The bar is always in the lower right corner (the health bar has the lower left). Its look comes from js/hudtheme.js (loaded from here).
+// Picking a thing up (Equip.add) shows it up close first (js/inspect.js, loaded from here: it flies to your face and turns, E takes it);
+// Equip.add(id, { from: obj3d or at: {x,y,z}, camera }) says where it flies from, { quiet: true } skips that (Admin, test starts).
+// I looks at the thing in your hand again.
+// The left hand (SCF_SAVE itemL, 2026-12-09): things that are seldom used (left: true below: the power strip, the air pump, the rocket,
+// the fuse) can be put in the left hand from the G book's Equipment box (js/gmenu.js). The wheel then switches only the right hand;
+// sel() is the right hand, left() the left one, holding(id) either. Scenes that only need a thing to be in a hand ask holding(id).
 'use strict';
 (function () {
   const S = () => window.SCF_SAVE;
   const ITEMS = {
     grapple: { name: 'Grapple launcher', icon: '<rect x="4" y="17" width="18" height="8" rx="2"/><path d="M8 25l-2 9h5l2-9"/><path d="M22 21h6"/><path d="M28 21c3 0 5-2 5-5M28 21c3 0 5 2 5 5M28 21h8"/><path d="M13 17c2-7 10-11 19-9" stroke-dasharray="2 3" opacity=".55"/>' },
-    helmet: { name: 'EVA helmet', hint: 'Worn', icon: '<path d="M8 27a12 12 0 1 1 24 0v3H8z"/><path d="M12.5 22.5a7.5 6 0 0 1 15 0v2.5h-15z"/><path d="M6 30h28v4H6z"/><path d="M15 15.5l2.5-2" opacity=".55"/>' },   // the moon station's watchman hut (js/moonexplore.js), save key evaHelmet
-    fuse: { name: 'Relay fuse', icon: '<rect x="13" y="9" width="14" height="22" rx="3"/><path d="M15 9V5h10v4M15 31v4h10v-4"/><path d="M21 13l-3 7h5l-3 7"/>' },   // the last broadcast fuse out of Relay 0417 (js/satellite.js)
+    watch: { name: 'Pocket watch', icon: '<circle cx="20" cy="23" r="12"/><path d="M20 11V8M17 6h6"/><path d="M20 23v-7M20 23l5 3"/><path d="M20 13.5v1.5M29.5 23H28M20 32.5V31M10.5 23H12" opacity=".6"/>' },   // from the stand at the bottom of Relay 0417 (js/satellite.js); the final fight's time stop needs it (js/finalboss.js)
+    fuse: { name: 'Relay fuse', left: true, icon: '<rect x="13" y="9" width="14" height="22" rx="3"/><path d="M15 9V5h10v4M15 31v4h10v-4"/><path d="M21 13l-3 7h5l-3 7"/>' },   // the last broadcast fuse out of Relay 0417 (js/satellite.js)
     gun: { name: 'Size gun', icon: '<rect x="4" y="14" width="22" height="9" rx="3"/><path d="M9 23l-2 10h6l2-10"/><path d="M26 15l6-4v16l-6-4"/><path d="M35 15a5 5 0 0 1 0 8"/><path d="M37.5 12a9 9 0 0 1 0 14" opacity=".55"/><path d="M9 18.5h9" opacity=".5"/>' },
-    socket: { name: 'Power strip', icon: '<rect x="8" y="14" width="28" height="12" rx="2"/><g fill="currentColor" stroke="none"><rect x="12" y="18" width="3" height="4"/><rect x="18.5" y="18" width="3" height="4"/><rect x="25" y="18" width="3" height="4"/><rect x="31" y="17.5" width="2.5" height="5" opacity=".6"/></g><path d="M8 20C3 20 3 32 10 32h8"/><rect x="18" y="29.5" width="5" height="5" rx="1"/>' },
-    pump: { name: 'Air pump', icon: '<path d="M12 6h16M20 6v6"/><rect x="16" y="12" width="8" height="20" rx="1.5"/><path d="M10 34h20M20 32v2"/><path d="M24 28c7 0 9-6 7-12"/><circle cx="20" cy="20" r="1.8" fill="currentColor" stroke="none" opacity=".6"/>' },
-    rocket: { name: 'Inflatable rocket', icon: '<path d="M20 4c6 5 8 13 6 23H14C12 17 14 9 20 4z"/><circle cx="20" cy="17" r="3"/><path d="M14 22l-5 8 5-1M26 22l5 8-5-1"/><path d="M17 30l3 6 3-6" opacity=".55"/>' },
+    socket: { name: 'Power strip', left: true, icon: '<rect x="8" y="14" width="28" height="12" rx="2"/><g fill="currentColor" stroke="none"><rect x="12" y="18" width="3" height="4"/><rect x="18.5" y="18" width="3" height="4"/><rect x="25" y="18" width="3" height="4"/><rect x="31" y="17.5" width="2.5" height="5" opacity=".6"/></g><path d="M8 20C3 20 3 32 10 32h8"/><rect x="18" y="29.5" width="5" height="5" rx="1"/>' },
+    pump: { name: 'Air pump', left: true, icon: '<path d="M12 6h16M20 6v6"/><rect x="16" y="12" width="8" height="20" rx="1.5"/><path d="M10 34h20M20 32v2"/><path d="M24 28c7 0 9-6 7-12"/><circle cx="20" cy="20" r="1.8" fill="currentColor" stroke="none" opacity=".6"/>' },
+    rocket: { name: 'Inflatable rocket', left: true, icon: '<path d="M20 4c6 5 8 13 6 23H14C12 17 14 9 20 4z"/><circle cx="20" cy="17" r="3"/><path d="M14 22l-5 8 5-1M26 22l5 8-5-1"/><path d="M17 30l3 6 3-6" opacity=".55"/>' },
   };
+  // A page can carry things of its own that are not kept in the save (Equip.scene, 2026-12-13: the Black Tower's pistol sits in the bar
+  // beside the pocket watch, the wheel or 1 2 3 switch them): scene.items() its own ids (first in the bar), scene.only the saved ids
+  // that show here (others stay in the save, unseen). Which one is in hand there is kept on the page, not in the save; no left hand.
+  let SC = null, scSel = 0;
   function list() {
+    if (SC) { let own = []; try { own = (SC.items() || []).filter((id) => ITEMS[id]); } catch (e) {} return own.concat(saved().filter((id) => SC.only.includes(id) && !own.includes(id))); }
+    return saved();
+  }
+  function saved() {
     const s = S(); let v = s && s.get('items'); v = Array.isArray(v) ? v.filter((id) => ITEMS[id]) : [];
-    if (s && s.get('gun') && !v.includes('gun')) { v.push('gun'); s.set('items', v.slice()); s.set('itemSel', v.length - 1); }   // the size gun was just found (or found before there was a list): it is in your hand
+    if (s && s.get('gun') && !v.includes('gun')) { v.push('gun'); s.set('items', v.slice()); const L = s.get('itemL'); s.set('itemSel', v.filter((id) => id !== L).length - 1); }   // the size gun was just found (or found before there was a list): it is in your hand
     return v;
   }
-  const save = (items, sel) => { const s = S(); if (!s) return; s.set('items', items.slice()); s.set('itemSel', sel); };
-  const selIndex = () => { const n = list().length, s = S(), i = (s && s.get('itemSel')) | 0; return n ? ((i % n) + n) % n : -1; };
-  function sel() { const l = list(), i = selIndex(); return i < 0 ? null : l[i]; }
-  function has(id) { return list().includes(id); }
-  function add(id) { if (!ITEMS[id]) return false; const l = list(); if (l.includes(id)) return false; l.push(id); save(l, l.length - 1); refresh(); flash(); return true; }   // a new thing goes straight into your hand
-  function remove(id) { const l = list(), i = l.indexOf(id); if (i < 0) return false; const cur = selIndex(); l.splice(i, 1); save(l, Math.max(0, Math.min(cur > i ? cur - 1 : cur, l.length - 1))); refresh(); return true; }
-  function cycle(d) { const l = list(); if (l.length < 2) return; save(l, (selIndex() + d + l.length) % l.length); refresh(); tick(); }
+  // itemSel is an index into the things in the right hand's turn (all of them but the one in the left hand)
+  function left() { if (SC) return null; const s = S(), id = s && s.get('itemL'); return id && ITEMS[id] && ITEMS[id].left && list().includes(id) ? id : null; }
+  const rlist = () => { const L = left(); return list().filter((id) => id !== L); };
+  const selIndex = () => { const n = rlist().length, s = S(), i = SC ? scSel : (s && s.get('itemSel')) | 0; return n ? ((i % n) + n) % n : -1; };
+  function sel() { const l = rlist(), i = selIndex(); return i < 0 ? null : l[i]; }
+  function has(id) { return saved().includes(id); }
+  function holding(id) { return sel() === id || left() === id; }
+  function pointAt(id) { if (SC) { const j = rlist().indexOf(id); if (j >= 0) scSel = j; return; } const s = S(); if (!s) return; const i = rlist().indexOf(id); s.set('itemSel', Math.max(0, i)); }   // the right hand takes this one (or the first)
+  function add(id, opts) {   // a new thing goes straight into your right hand (after a look at it, js/inspect.js)
+    if (!ITEMS[id]) return false; const l = saved(); if (l.includes(id)) return false; l.push(id); const s = S(); if (s) s.set('items', l.slice()); pointAt(id);
+    const I = window.SCF_INSPECT; if (I && !(opts && opts.quiet) && I.ITEMS[id]) { I.pickup(id, Object.assign({}, opts, { onTaken: () => { refresh(); flash(); if (opts && opts.onTaken) opts.onTaken(); } })); refresh(); return true; }
+    refresh(); flash(); return true;
+  }
+  function remove(id) {
+    const l = saved(), i = l.indexOf(id); if (i < 0) return false; const s = S(); if (!s) return false;
+    const L = left(), cur = sel(); l.splice(i, 1); s.set('items', l.slice()); if (L === id) s.set('itemL', null);
+    if (cur && cur !== id) pointAt(cur); else { const n = rlist().length; s.set('itemSel', Math.max(0, Math.min(selIndex(), n - 1))); }
+    refresh(); return true;
+  }
+  function cycle(d) { const l = rlist(); if (l.length < 2) return; const k = (selIndex() + d + l.length) % l.length; if (SC) scSel = k; else { const s = S(); if (s) s.set('itemSel', k); } refresh(); tick(); }
+  function scene(o) { SC = o ? { items: o.items || (() => []), only: o.only || [] } : null; scSel = 0; if (o && o.sel) { const j = rlist().indexOf(o.sel); if (j >= 0) scSel = j; } refresh(); }
+  addEventListener('keydown', (e) => {   // (a page's own bar: 1 2 3 take the slots)
+    if (!SC || e.repeat || !/^Digit[1-9]$/.test(e.code) || (window.SCF_G && window.SCF_G.isOpen && window.SCF_G.isOpen())) return;
+    const j = +e.code.slice(5) - 1, l = rlist(); if (j < l.length && j !== selIndex()) { scSel = j; refresh(); tick(); }
+  });
+  function setLeft(id) {   // put a thing in the left hand (null: empty it); what was in the right hand stays there if it can
+    const s = S(); if (!s) return false; const cur = sel();
+    if (id && (!ITEMS[id] || !ITEMS[id].left || !has(id))) return false;
+    s.set('itemL', id || null); if (cur && cur !== id) pointAt(cur); else pointAt(rlist()[0]);
+    refresh(); tick(); return true;
+  }
+  function setRight(id) { if (!has(id)) return false; if (left() === id) { const s = S(); if (s) s.set('itemL', null); } pointAt(id); refresh(); tick(); return true; }
 
   // the little cards in the corner, a line of words, and the E above whatever you are looking at
   let hud = null, toast = null, prompt = null, toastT = 0;
@@ -51,6 +90,8 @@
       + "#equip .it{position:relative;width:52px;height:52px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;border:1px solid rgba(255,230,220,.12);background:rgba(10,8,10,.35);color:#e8dcd8;transition:border-color .15s,box-shadow .15s}"
       + "#equip .it svg{display:block;overflow:visible;opacity:.45;transition:opacity .15s}#equip .it.on{border-color:rgba(255,230,220,.6)}#equip .it.on svg{opacity:1}"
       + "#equip .it.old svg{filter:grayscale(1) brightness(1.8) contrast(.8)}"
+      + "#equip .lab .kb{float:right;margin:0 0 0 10px;font:600 10px/1 'Segoe UI',system-ui,sans-serif;padding:2px 4px;border:1px solid currentColor;opacity:.7}"
+      + "#equip .it.lh{border-color:rgba(255,230,220,.35)}#equip .it.lh svg{opacity:.85}#equip .hk{position:absolute;left:3px;top:2px;font:600 10px/1 'Segoe UI',system-ui,sans-serif;opacity:.7}#equip .sep{display:block;width:1px;height:40px;margin:0 4px;background:rgba(255,230,220,.25)}"
       + "#equip .lab{text-align:right;font:400 15px/1 'Times New Roman',Georgia,serif;letter-spacing:.22em;text-transform:uppercase;white-space:nowrap}"
       + "#equip .lab small{display:block;margin-top:6px;font:400 11px/1.2 'Segoe UI',system-ui,sans-serif;letter-spacing:.14em;text-transform:none;opacity:.6}"
       + "#equip.pop .it.on{animation:eq_pop .4s ease-out}@keyframes eq_pop{0%{border-color:#fff;box-shadow:0 0 16px rgba(255,235,230,.55)}100%{box-shadow:0 0 0 rgba(255,235,230,0)}}"
@@ -65,9 +106,12 @@
   }
   function refresh() {
     build(); if (window.SizeGun && !refresh.inner) { refresh.inner = true; try { window.SizeGun.refresh(); } catch (e) {} refresh.inner = false; } if (!hud) return;
-    const l = list(), i = selIndex(); hud.hidden = !l.length; if (!l.length) { hud.innerHTML = ''; hud._h = ''; return; }
-    const it = ITEMS[l[i]], sub = [it.hint, l.length > 1 ? 'Scroll to switch' : ''].filter(Boolean).join(' \u00b7 ');
-    const h = '<div class="lab">' + it.name + (sub ? '<small>' + sub + '</small>' : '') + '</div><div class="row">' + l.map((id, k) => '<div class="it' + (k === i ? ' on' : '') + (ITEMS[id].icon ? '' : ' old') + '">' + iconSvg(ITEMS[id]) + '</div>').join('') + '</div>';
+    const all = list(), L = left(), l = rlist(), i = selIndex(); hud.hidden = !all.length; if (!all.length) { hud.innerHTML = ''; hud._h = ''; return; }
+    // (2026-12-10, user: no piles of words) just the name, and a key cap for looking closer; the slots show the rest
+    const it = l.length ? ITEMS[l[i]] : null, look = !!(window.SCF_INSPECT && it && window.SCF_INSPECT.ITEMS[l[i]]);
+    const h = '<div class="lab">' + (it ? it.name : '-') + (look ? '<b class="kb" title="Look closer">I</b>' : '') + '</div><div class="row">'
+      + (L ? '<div class="it lh' + (ITEMS[L].icon ? '' : ' old') + '"><b class="hk">L</b>' + iconSvg(ITEMS[L]) + '</div><i class="sep"></i>' : '')
+      + l.map((id, k) => '<div class="it' + (k === i ? ' on' : '') + (ITEMS[id].icon ? '' : ' old') + '">' + iconSvg(ITEMS[id]) + '</div>').join('') + '</div>';
     if (hud._h !== h) { hud._h = h; hud.innerHTML = h; }
   }
   function iconSvg(it) {
@@ -79,16 +123,21 @@
   let ac = null;
   function tick() { try { if (!ac) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return; ac = new C(); } if (ac.state === 'suspended') ac.resume(); const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(); o.type = 'triangle'; o.frequency.value = 660; g.gain.setValueAtTime(0.04, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.07); o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 0.08); } catch (e) { /* sound is optional */ } flash(); }
   function say(text, sec) {
+    if (text && window.SCF_INSPECT && window.SCF_INSPECT.busy()) { window.SCF_INSPECT.after(() => say(text, sec)); return; }   // after the look at a thing just picked up
     build(); if (!toast) return; toast.textContent = text; toast.style.opacity = text ? '1' : '0'; toastT = text ? (sec || 3) : 0;
     clearTimeout(say.t); if (text) say.t = setTimeout(() => { toast.style.opacity = '0'; }, toastT * 1000);
   }
   function showPrompt(x, y) { build(); if (!prompt) return; if (x === null || x === undefined) { prompt.style.display = 'none'; return; } prompt.style.display = 'block'; prompt.style.left = x + 'px'; prompt.style.top = y + 'px'; }
 
   let wheelAt = 0;   // a trackpad sends a stream of small wheel events: one step per flick
-  addEventListener('wheel', (e) => { if (e.ctrlKey || list().length < 2 || Math.abs(e.deltaY) < 4) return; const t = performance.now(); if (t - wheelAt < 220) { wheelAt = t; return; } wheelAt = t; cycle(e.deltaY > 0 ? 1 : -1); }, { passive: true });
-  window.Equip = { ITEMS, define, list, has, add, remove, sel, cycle, say, prompt: showPrompt, refresh };
+  addEventListener('wheel', (e) => { if (e.ctrlKey || rlist().length < 2 || Math.abs(e.deltaY) < 4) return; const t = performance.now(); if (t - wheelAt < 220) { wheelAt = t; return; } wheelAt = t; cycle(e.deltaY > 0 ? 1 : -1); }, { passive: true });
+  window.Equip = { ITEMS, define, list, has, add, remove, sel, left, holding, setLeft, setRight, cycle, scene, say, prompt: showPrompt, refresh };
   // the grapple launcher's own script, beside this one (every page that carries things loads this file)
   if (!document.querySelector('script[src$="js/grapple.js"]')) { const g = document.createElement('script'); g.src = (document.currentScript && document.currentScript.src ? document.currentScript.src.replace(/equip\.js(\?.*)?$/, 'grapple.js') : 'js/grapple.js'); document.head.appendChild(g); }
+  // the pocket watch's time stop and rewind (js/watch.js), beside this file too: scenes that join it show its two slots
+  if (!window.SCF_WATCH && !document.querySelector('script[src*="js/watch.js"]')) { const w = document.createElement('script'); w.src = (document.currentScript && document.currentScript.src ? document.currentScript.src.replace(/equip\.js(\?.*)?$/, 'watch.js') : 'js/watch.js'); document.head.appendChild(w); }
+  // looking at things up close, and the left hand (js/inspect.js), beside this file too
+  if (!window.SCF_INSPECT && !document.querySelector('script[src*="js/inspect.js"]')) { const n = document.createElement('script'); n.src = (document.currentScript && document.currentScript.src ? document.currentScript.src.replace(/equip\.js(\?.*)?$/, 'inspect.js') : 'js/inspect.js'); document.head.appendChild(n); }
   // the shared look of every level's on-screen bits (js/hudtheme.js), beside this file too
   if (!document.querySelector('script[src*="js/hudtheme.js"]')) { const h = document.createElement('script'); h.src = (document.currentScript && document.currentScript.src ? document.currentScript.src.replace(/equip\.js(\?.*)?$/, 'hudtheme.js') : 'js/hudtheme.js'); document.head.appendChild(h); }
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', refresh); else refresh();

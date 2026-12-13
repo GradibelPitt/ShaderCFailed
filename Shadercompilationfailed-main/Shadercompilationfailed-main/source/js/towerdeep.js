@@ -16,6 +16,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { initLevels } from './deeplevels.js';
+import { initCrawlerSprites } from './crawlsprite.js';
 
 const V3 = THREE.Vector3, TAU = Math.PI * 2;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -28,6 +29,7 @@ const hash1 = (n) => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Ma
 
 /* ---------------- measures (metres) ---------------- */
 const HALL_W = 12, HALL_H = 48, ARCH0 = -6, ARCH_STEP = 12, N_ARCH = 16;   // half width, height, the first arch, the step, how many
+const DEEP_WHITE = /[?&]whitelights\b/.test(location.search);   // the hall's white floodlights (user 2026-12-13: try it without them; ?whitelights = as before)
 const GATE_Z = -192, ARENA = new V3(0, 0, -228), ARENA_R = 32, PILLAR_R = 18, PILLAR_W = 1.6, N_PILLAR = 8;
 const CAR_Z = 2.0, CAR_TOP = 74;                                            // where the car lands in the hall, and how high it comes in
 const archZ = (i) => ARCH0 - ARCH_STEP * i;
@@ -129,7 +131,7 @@ export function initDeep(T) {
   // flash, the haze. Lamps' faces and the beams of light under them know from where they stand which arch they belong to (uArch).
   const NL = 12;
   const DU = {
-    uTime: U.uTime, uMuz: U.uMuz, uRed: { value: 0 }, uExit: { value: 0 }, uDim: { value: 1 },
+    uTime: U.uTime, uMuz: U.uMuz, uRed: { value: 0 }, uExit: { value: 0 }, uDim: { value: 1 }, uWhite: { value: DEEP_WHITE ? 1 : 0 },
     uArch: { value: new Float32Array(N_ARCH + 2) },   // each arch's lamps (0..1), then the chamber's ring, then the passage's
     uLP: { value: Array.from({ length: NL }, () => new THREE.Vector4()) },
     uLD: { value: Array.from({ length: NL }, () => new THREE.Vector4(0, -1, 0, -2)) },
@@ -138,7 +140,7 @@ export function initDeep(T) {
     uZone: { value: 0 }, uTint: { value: new THREE.Color(1, 1, 1) }, uAmb: { value: new THREE.Color(0.3, 0.3, 0.3) }, uFogC: { value: new THREE.Color(0.01, 0.0035, 0.004) }, uFogK: { value: 1 }, uFall: { value: 0.012 },
   };
   const GLSL_COMMON = `
-  uniform float uTime, uRed, uExit, uDim; uniform vec4 uMuz; uniform float uArch[${N_ARCH + 2}];
+  uniform float uTime, uRed, uExit, uDim, uWhite; uniform vec4 uMuz; uniform float uArch[${N_ARCH + 2}];
   uniform float uZone, uFogK, uFall; uniform vec3 uTint, uAmb, uFogC;
   float hash2(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
   float hash3(vec3 p){ return hash2(p.xy + p.z * 17.13); }
@@ -207,7 +209,8 @@ export function initDeep(T) {
       float grime = vnoise(vW * 1.3) * 0.6 + vnoise(vW * 6.1) * 0.4;
       vec3 alb = vec3(0.07) * (0.6 + 0.6 * grime); float shine = 0.6;
       // what gives its own light
-      if (k == 2.0) { float on = archLit(vW); gl_FragColor = vec4(haze(vec3(5.0, 5.2, 5.6) * on + vec3(0.03), vW, 0.6), 1.0); return; }
+      if (k == 2.0) { float on = archLit(vW), wh = vW.z > ${(GATE_Z + 0.5).toFixed(1)} ? uWhite : 1.0;   // (the hall's floodlights: white, or only a dull red ember in them)
+        gl_FragColor = vec4(haze(vec3(5.0, 5.2, 5.6) * on * wh + vec3(0.9, 0.06, 0.03) * on * (1.0 - wh) + vec3(0.03), vW, 0.6), 1.0); return; }
       if (k == 5.0) { float bl = step(0.5, fract(uTime * 0.6 + hash2(floor(vW.xz * 2.0)))); gl_FragColor = vec4(haze(vec3(3.0, 0.15, 0.08) * (0.2 + 0.8 * bl), vW, 0.6), 1.0); return; }
       if (k == 6.0) { gl_FragColor = vec4(haze(vec3(5.0, 0.35, 0.12), vW, 0.6), 1.0); return; }
       if (k == 9.0) {   // the channels: red fluid running toward the gate
@@ -257,6 +260,8 @@ export function initDeep(T) {
     }`,
   });
   deepMat.extensions.derivatives = true;
+  // the sleepers are drawings now (js/crawlsprite.js: twelve poses, always facing you, with a body behind); ?oldhusk: the old bodies
+  const CRAWL = /[?&]oldhusk\b/.test(location.search) ? null : initCrawlerSprites(deepMat, DU);
   // light that hangs in the air under each lamp (merged cones, each knowing its lamp: aIdx)
   const rayMat = new THREE.ShaderMaterial({
     uniforms: DU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
@@ -301,6 +306,7 @@ export function initDeep(T) {
   const LAMPS = [];   // { p, dir, cos, col, I, idx (which uArch), flick }
   const RAYS = { P: [], N: [], I: [], T: [] };
   function lamp(p, target, idx, I, cos, col) {
+    if (!DEEP_WHITE && idx < N_ARCH) { LAMPS.push({ p, dir: null, cos: -2, col: new THREE.Color(1.0, 0.16, 0.10), I: I * 0.30, idx }); return; }   // (no white floodlights in the hall: a weak red glow from each, no beam in the air)
     const dir = target ? target.clone().sub(p).normalize() : null;
     LAMPS.push({ p, dir, cos: cos || 0.86, col: col || new THREE.Color(1.0, 0.9, 0.78), I, idx });
     if (target) {   // its beam of light in the air
@@ -589,7 +595,8 @@ export function initDeep(T) {
   function huskRig(parent, G, eyeMat) {
     const root = new THREE.Group(); root.rotation.order = 'YXZ'; parent.add(root);
     const J = (par, x, y, z) => { const g = new THREE.Group(); g.position.set(x, y, z); par.add(g); return g; };
-    const M = (geo, par, mat) => { const m = new THREE.Mesh(geo, mat || deepMat); par.add(m); return m; };
+    const drawn = CRAWL && G === HG;   // (a sleeper: its drawing stands in for these parts, which still move but are not drawn)
+    const M = (geo, par, mat) => { const m = new THREE.Mesh(geo, mat || deepMat); m.visible = !drawn; par.add(m); return m; };
     M(G.pelvis, root);
     const spine = J(root, 0, 0.05, 0); M(G.spine, spine);
     const chest = J(spine, 0, 0.4, 0); M(G.chest, chest);
@@ -598,7 +605,9 @@ export function initDeep(T) {
     for (const s of [-1, 1]) { const e = M(G.eye, head, eyeMat || HUSK_EYE); e.position.set(s * 0.038, 0.1, 0.11); }
     const arm = (s) => { const sh = J(chest, s * 0.21, 0.17, 0); const ua = J(sh, 0, 0, 0); M(G.uarm, ua); const fa = J(ua, 0, -0.36, 0); M(G.farm, fa); const hd = J(fa, 0, -0.36, 0); M(G.hand, hd); return { ua, fa }; };
     const leg = (s) => { const th = J(root, s * 0.1, -0.04, 0); M(G.thigh, th); const sh = J(th, 0, -0.47, 0); M(G.shin, sh); const ft = J(sh, 0, -0.46, 0); M(G.foot, ft); return { th, sh }; };
-    return { root, spine, chest, neck, head, aL: arm(-1), aR: arm(1), lL: leg(-1), lR: leg(1) };
+    const rig = { root, spine, chest, neck, head, aL: arm(-1), aR: arm(1), lL: leg(-1), lR: leg(1) };
+    if (drawn) CRAWL.attach(rig);
+    return rig;
   }
   function makeHusk(pod, delay) {
     const h = Object.assign(huskRig(deep, HG), { pod, st: 'pod', t: -delay, hp: 3, pos: pod.p.clone().addScaledVector(pod.n, 0.1).setY(0), yaw: Math.atan2(pod.n.x, pod.n.z), ph: rnd(0, TAU), speed: rnd(3.3, 4.3), cool: 0, hit: false, tw: 0, gone: false, step: 0, dead: -1, twitch: new V3() });
@@ -622,7 +631,7 @@ export function initDeep(T) {
       thL: -s * 0.95 * k, thR: s * 0.95 * k, shL: Math.max(0, Math.sin(p - 1.3)) * 1.6 * k + 0.15, shR: Math.max(0, Math.sin(p + Math.PI - 1.3)) * 1.6 * k + 0.15,
       uaL: s * 1.0 * k - 0.2, uaR: -s * 1.0 * k - 0.2, faL: -0.9, faR: -0.9, uazL: 0.35, uazR: 0.35, spz: c * 0.06 };
   }
-  function huskSpheres(h) { h.root.updateMatrixWorld(true); const k = h.sc || 1; return [[h.head.localToWorld(new V3(0, 0.09, 0.02)), 0.17 * k, 3], [h.chest.localToWorld(new V3(0, 0.06, 0)), 0.27 * k, 1], [h.root.localToWorld(new V3(0, 0, 0)), 0.24 * k, 1]]; }
+  function huskSpheres(h) { if (h.spr) return CRAWL.spheres(h); h.root.updateMatrixWorld(true); const k = h.sc || 1; return [[h.head.localToWorld(new V3(0, 0.09, 0.02)), 0.17 * k, 3], [h.chest.localToWorld(new V3(0, 0.06, 0)), 0.27 * k, 1], [h.root.localToWorld(new V3(0, 0, 0)), 0.24 * k, 1]]; }
   const alive = () => husks.filter((h) => h.st !== 'dead' && !h.gone);
   function huskTick(h, dt, t) {
     h.t += dt; h.cool = Math.max(0, h.cool - dt);
@@ -1255,7 +1264,13 @@ export function initDeep(T) {
     if (BK_T._h !== txt) { BK_T.innerHTML = txt; BK_T._h = txt; }
     BK_I.style.transform = `scaleX(${k})`; BK_B.style.transform = `scaleX(${k})`;
   }
-  function enterLevels(i) {   // through the round door, into the light: the levels beyond
+  function toRoof() {   // through the round door, into the light, and up: the roof of the tower (towertop.html). ?noroof keeps the old end card.
+    D.fin = true; bossBar(false); BKBAR.style.opacity = '0';
+    if (IRIS.snd) { IRIS.snd.stop(); IRIS.snd = null; } if (BOSS.beamSnd) { BOSS.beamSnd.stop(); BOSS.beamSnd = null; }
+    if (/noroof/.test(location.search)) { END.style.opacity = '1'; return; }
+    if (window.scfGo) window.scfGo('towertop.html', { bg: '#fff' }); else location.href = 'towertop.html';
+  }
+  function enterLevels(i) {   // (the seven levels past the Shepherd, js/deeplevels.js: no longer reached, user 2026-12-13; kept for the console only)
     D.phase = 'levels'; D.lock = false; D.look = null; bossBar(false); BKBAR.style.opacity = '0';
     if (IRIS.snd) { IRIS.snd.stop(); IRIS.snd = null; } if (BOSS.beamSnd) { BOSS.beamSnd.stop(); BOSS.beamSnd = null; }
     if (D.drone) D.drone.set(0.12, 0.85);
@@ -1276,7 +1291,7 @@ export function initDeep(T) {
     { at: -160, pods: [...podsIn(-164, -190, 4, -1), ...podsIn(-164, -190, 4, 1), ...podsIn(-118, -150, 2)], foes: [['gunner', -7, -162, { how: 'rise', y: CW, hold: true, delay: 1.5 }], ['gunner', 7, -162, { how: 'rise', y: CW, hold: true, delay: 2.5 }], ['marksman', 0, -186, { how: 'rise', y: CW, hold: true, delay: 3 }], ['brute', -3, -178, { how: 'drop', dropH: 16, delay: 4 }], ['brute', 3, -184, { how: 'drop', dropH: 16, delay: 8 }]] },
   ];
   for (const w of D.waves) { w.st = 'wait'; w.husks = []; }
-  function hallTick(dt, t) {
+  function hallTick(dt, t, fdt = dt, ft = t) {
     // the waves: each when you come far enough down the hall, or when the one before it is down
     for (let i = 0; i < D.waves.length; i++) {
       const w = D.waves[i], prev = D.waves[i - 1];
@@ -1287,7 +1302,7 @@ export function initDeep(T) {
       }
       if (w.st === 'on' && w.husks.every((h) => h.st === 'dead') && LV.foes.alive((f) => f.tag === 'W' + i).length === 0) w.st = 'done';
     }
-    bulkTick(dt, t); bulkHud();
+    bulkTick(fdt, ft); bulkHud();
     // when they are all down: the gate
     if (BULKS.every((b) => b.st === 'open') && GATE.target === 0) { GATE.target = 1; GATE.t = 0; SND.horn(new V3(0, 10, GATE_Z)); SND.groan(new V3(0, 8, GATE_Z)); }   // (2026-12-08, user: the gate opens once the three bulkheads are down; the hall need not be cleared)
     if (GATE.target === 1 && GATE.open < 1) { GATE.t += dt; const k = clamp((GATE.t - 1.5) / 8, 0, 1); gateSet(ease(k)); if (k > 0 && k < 1) { shake(0.12); if (Math.random() < dt * 6) dust(new V3(rnd(-1, 1) * 5 * k, 0, GATE_Z), 4, 1); if (!GATE.snd && ac()) GATE.snd = loop('rumble'); if (GATE.snd) GATE.snd.set(0.5, 0.5, new V3(0, 6, GATE_Z)); } if (k >= 1 && GATE.snd) { GATE.snd.stop(); GATE.snd = null; SND.clunk(new V3(0, 3, GATE_Z)); } D.litAt[N_ARCH + 1] = D.litAt[N_ARCH + 1] < 0 && k > 0.2 ? t : D.litAt[N_ARCH + 1]; }
@@ -1305,12 +1320,12 @@ export function initDeep(T) {
     bossReset(true); BOSS.st = 'wait';
     D.look = null;
   }
-  function bossPhaseTick(dt, t) {
+  function bossPhaseTick(dt, t, fdt = dt, ft = t) {
     D.t += dt;
     if (GATE.open > 0) { gateSet(Math.max(0, GATE.open - dt / 1.2)); if (GATE.open === 0) { SND.impact(new V3(0, 4, GATE_Z)); shake(0.6); } }
     if (BOSS.st === 'wait' && D.t > 2.2) { BOSS.st = 'drop'; BOSS.t = 0; BOSS.landed = BOSS.screamed = false; SND.horn(new V3(ARENA.x, 50, ARENA.z)); D.lock = true; D.look = { p: () => bossBody().add(new V3(0, 1.5, 0)), rate: 3.5, until: 99 }; }
     if (BOSS.st === 'idle' && D.lock && !D.lockOff) { D.lockOff = true; D.lock = false; D.look = null; }
-    bossTick(dt, t); shockTick(dt); bossBarSet();
+    bossTick(fdt, ft); shockTick(fdt); bossBarSet();
     if (BOSS.st === 'dead' && D.phase === 'boss') { D.phase = 'after'; D.t = 0; }
   }
   function afterTick(dt, t) {
@@ -1319,7 +1334,7 @@ export function initDeep(T) {
     if (D.t > 5.5 && IRIS.open < 1) { if (!IRIS.snd && ac()) { IRIS.snd = loop('rumble'); SND.horn(new V3(ARENA.x, 9, ARENA.z - ARENA_R)); } if (IRIS.snd) IRIS.snd.set(0.4, 0.4, new V3(ARENA.x, 9, ARENA.z - ARENA_R)); irisSet(Math.min(1, IRIS.open + dt / 6)); DU.uExit.value = IRIS.open; shake(0.1); if (IRIS.open >= 1 && IRIS.snd) { IRIS.snd.stop(); IRIS.snd = null; SND.clunk(new V3(ARENA.x, 4, ARENA.z - ARENA_R)); } }
     // into the light
     if (IRIS.open > 0.6 && P.pos.z < ARENA.z - ARENA_R + 0.5 && D.phase !== 'end') { D.phase = 'end'; D.lock = true; D.endT = 0; WHITE.style.opacity = '1'; tone(null, 0.2, 1.6, 'sine', 110, 110, 6, 0, 2); }
-    if (D.phase === 'end') { D.endT += dt; if (D.endT > 3.6) enterLevels(0); }   // (and on: the levels beyond)
+    if (D.phase === 'end') { D.endT += dt; if (D.endT > 3.6 && !D.fin) toRoof(); }   // (and on: the light is the freight lift, up to the roof)
   }
 
   /* ================= every frame ================= */
@@ -1365,12 +1380,13 @@ export function initDeep(T) {
   }
   function tick(dt, t) {
     if (!inDeep()) return;
+    const FZ = !!(window.SCF_WATCH && window.SCF_WATCH.frozen()), fdt = FZ ? 0 : dt, ft = window.SCF_WATCH ? window.SCF_WATCH.ft(t) : t;   // the pocket watch's time stop (js/watch.js): what fights you holds still
     if (D.phase === 'levels') { LV.tick(dt, t); ptTick(dt); MOTES.uniforms.uCam.value.copy(camera.position); return; }
-    LV.foes.tick(dt, t);   // (the soldiers of the deep: in the hall, on its catwalks and bulkheads)
-    if (D.phase === 'hall') hallTick(dt, t);
-    else if (D.phase === 'boss') bossPhaseTick(dt, t);
+    LV.foes.tick(fdt, ft);   // (the soldiers of the deep: in the hall, on its catwalks and bulkheads)
+    if (D.phase === 'hall') hallTick(dt, t, fdt, ft);
+    else if (D.phase === 'boss') bossPhaseTick(dt, t, fdt, ft);
     else if (D.phase === 'after' || D.phase === 'end') afterTick(dt, t);
-    for (const h of husks) if (!h.gone) { huskTick(h, dt, t); keepOff(h); }
+    for (const h of husks) if (!h.gone) { huskTick(h, fdt, ft); keepOff(h); }
     if (husks.length > 30) { const dead = husks.filter((h) => h.gone); for (const h of dead) husks.splice(husks.indexOf(h), 1); }
     D.red = Math.max(0, D.red - dt * 0.25); DU.uRed.value = D.red;
     ptTick(dt); MOTES.uniforms.uCam.value.copy(camera.position);
@@ -1438,18 +1454,19 @@ export function initDeep(T) {
   function pagesDeep() {
     if (!window.SCF_G) return;
     window.SCF_G.setPages(() => [
-      { t: 'The Deep', html: '<p>Under the tower, a hall of pods two hundred metres long. What sleeps in them does not sleep well.</p><p>The sleepers die to one shot in the head, two in the body. They are fast: keep moving, and keep your distance.</p><p>Before each bulkhead there is cover: barriers, crates, pillars. Work forward from one to the next.</p>' },
-      { t: 'The Shepherd', html: '<p>Its eye sweeps a beam across the floor: put a pillar between you and it. When it reaches for you with a leg, get out from under it, and jump the ring that runs out over the floor.</p><p>Its knees burn: shoot them out. Then its eye opens.</p>' },
+      { img: 'img/help-deep-hall.jpg', cap: 'the deep', t: 'The Deep', b: '' },
+      { img: 'img/help-deep-shepherd.jpg', cap: 'the shepherd', t: 'The Shepherd', b: '' },
     ]);
   }
   HOOK.deep = api;
   // a handle for testing from the console
   window.__deep = { D, L, BOSS, husks, GATE, IRIS, PODS, api, liftCome, toDeep, startArena, bossReset, CAR, act: startAct, hurt: hurtBoss,
     skipHall() { for (const w of D.waves) { w.st = 'done'; } for (const h of husks) { h.hp = 0; if (h.st !== 'dead') { h.st = 'dead'; h.t = 0; } } LV.foes.clear((f) => f.alive && f.tag && f.tag[0] !== 'B'); for (const b of BULKS) { b.st = 'open'; b.g.visible = false; for (const f of b.turrets) { f.alive = false; if (f.g) f.g.visible = false; } } },
-    lv: LV, BULKS, HALLW, enterLevels, hurtCore,
-    levels(i) { if (!inDeep()) toDeep(); D.fade = 0; D.lock = false; enterLevels(i || 0); },
+    lv: LV, BULKS, HALLW, toRoof, hurtCore,
+    roof() { toRoof(); },
     bulkOut(i) { const b = BULKS[i]; b.st = 'on'; b.shOpen = 1; for (const c of b.cores) { c.hp = 1; hurtCore(b, c, c.m.getWorldPosition(new V3())); } },
     kneesOut() { for (const lg of BOSS.legs) { lg.hp = 1; hurtBoss({ leg: lg }, lg.knee.clone()); } },
     put(x, z, yaw) { P.pos.set(x, 0, z); P.yaw = yaw || 0; P.vel.set(0, 0, 0); } };
+  if (/[?&]deep\b/.test(location.search)) setTimeout(() => { if (D.phase === 'tower') toDeep(); }, 0);   // blacktower.html?deep#nointro: straight down, the lift setting down in The Deep (Admin > Jump to)
   return Object.assign(api, { pre, step, tick, inDeep });
 }

@@ -66,7 +66,7 @@
     if (dt) { recent.push(dt); if (recent.length > 30) recent.shift(); }
     // the blocks go round on the clock, not on frames, so a stalled frame shows as a stall and nothing jumps
     const k = ((now - L.t0) / 1500) % 1; blocks.style.transform = 'translateX(' + (-40 + k * 196).toFixed(1) + 'px)';
-    const d = Math.floor((now - L.t0) / 400) % 4; if (d !== dotsAt) { dotsAt = d; drawWord(d); }
+    const d = Math.max(0, Math.floor((now - L.t0) / 400) % 4); if (d !== dotsAt) { dotsAt = d; drawWord(d); }
     if (fading) return;
     const waiting = !pageLoaded() || !holdsReady();
     const usual = recent.length >= 10 ? recent.slice().sort((a, b) => a - b)[recent.length >> 1] : 0;   // this computer's ordinary frame, the stalls left out

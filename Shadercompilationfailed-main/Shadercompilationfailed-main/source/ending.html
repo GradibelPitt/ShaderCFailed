@@ -17,6 +17,7 @@
   #back{position:fixed;left:0;right:0;bottom:9vh;text-align:center;font:12px/1 ui-monospace,Consolas,monospace;letter-spacing:.3em;color:#6d7176;opacity:0;transition:opacity 1.5s ease;pointer-events:none}
   #back.on{opacity:1}
 </style>
+<link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
 <script type="importmap">
 {"imports":{
   "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -33,6 +34,9 @@
 <div id="back">E &nbsp; MAIN MENU</div>
 <script src="js/save.js"></script>
 <script src="js/achieve.js"></script>
-<script type="module" src="js/ending.js"></script>
+<script type="module">
+  // ending.html?oldroom plays the first version (js/ending_v1.js: the rectangular control room); the default is the vault (js/ending.js + js/spirevault.js)
+  import(/[?&]oldroom\b/.test(location.search) ? './js/ending_v1.js' : './js/ending.js').catch(function (e) { console.error('[ending]', e && e.message || e); });
+</script>
 </body>
 </html>

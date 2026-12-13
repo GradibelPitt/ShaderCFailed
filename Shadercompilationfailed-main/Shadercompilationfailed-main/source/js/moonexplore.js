@@ -2,26 +2,26 @@
 // The station hall stays as it was; this adds the way on, all of it to your own size, all first person:
 //  1. The watchman's hut. Halfway along the hall, at the foot of the cliff on your left, a crack of warm light no taller than you.
 //     Through it, a short passage in the rock and a small room: a bed, a desk with a green CRT (the orbit of RELAY 0417, and a line
-//     that says it is broadcasting), a photo of the playroom pool taped over the bed, and a steel locker. In the locker: the EVA helmet
-//     (carried thing 'helmet', js/equip.js; save key evaHelmet). Once taken it is worn: a visor frame round the view, breathing outside.
+//     that says it is broadcasting), a photo of the playroom pool taped over the bed, and a steel locker.
+//     (There was an EVA helmet in the locker; the user had it taken out on 2026-12-08: the grapple is what the way on needs.)
 //  2. The light wall. Across the open end of the hall, where the floor meets the white platform, a thin sheet of light. Without the
-//     helmet you cannot go through it: frost creeps over the view as you come near, and it pushes you back (the car too). With it you
-//     walk out, and outside the gravity is the Moon's: you jump high and come down slowly.
-//  3. The gantry. At the far left end of the platform, past the cliff, look down: a maintenance gantry hangs under the platform's end,
-//     out over the Moon. A ladder goes down to it, frozen solid; the way down is the grapple launcher (js/grapple.js, which needs the
-//     scene to call SCF_PULL: done here, from the walking code). Fall off and you come back where you last stood, nothing worse.
+//     grapple launcher you cannot go through it: it glares and pushes you back (the car too), and a line says what is missing and where
+//     it is (backstage at the cinema). With it you walk out, and outside the gravity is the Moon's: you jump high and come down slowly.
+//  3. The gantry. At the far left end of the platform, past the cliff, look down: a maintenance gantry hangs off the platform's end,
+//     out over the Moon. Standing at the edge, a line tells you to fire the grapple at it (js/grapple.js, which needs the scene to call
+//     SCF_PULL: done here, from the walking code). Fall off and you come back where you last stood, nothing worse.
 //  4. The pod. At the gantry's outer end, on a launch rail pointing out into space, a one-seat transfer pod. E boards it: this calls
 //     window.__moon.pod.start({ pos, dir, group }) (the piloted flight, js/podflight.js) and sends the window event 'scf:moonpod'
-//     ({ detail: { pos, dir, group } }) either way. window.__moon.mx = { pod: { pos, dir, group }, hasHelmet() } for other modules.
+//     ({ detail: { pos, dir, group } }) either way. window.__moon.mx = { pod: { pos, dir, group }, hasGrapple() } for other modules.
 // Hooks used by moonstation.js: grav(pos), ground(pos), clamp(pos), pull(dt), e(), frame(dt), and window.__mxWall(pos, m) from walkClamp.
-// Test: moonstation.html?hut (start at the crack), ?gantry (start at the platform's far end with helmet and grapple), ?podend (on the gantry).
+// Test: moonstation.html?hut (start at the crack), ?gantry (start at the platform's far end, grapple given), ?podend (on the gantry).
 export function initExplore(C) {
   const { THREE, scene, camera, P, CAR, SAVE, EYE, GRAV, XL, ZE, PZ1, XLP, cliffOut, cliffFace, walkClamp } = C;
   const V3 = THREE.Vector3;
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
   const Q = new URLSearchParams(location.search);
   const LOWG = 1.62;   // the Moon's gravity, outside the light wall
-  const hasHelmet = () => !!SAVE.get('evaHelmet');
+  const hasGrapple = () => !!(window.Equip && window.Equip.has('grapple'));   // what gets you through the light wall
   const podActive = () => !!(window.__moon && window.__moon.pod && window.__moon.pod.active);
 
   /* ---------- small helpers ---------- */
@@ -78,6 +78,10 @@ export function initExplore(C) {
     g.computeVertexNormals(); return g;
   }
   const mesh = (geo, m, parent) => { const me = new THREE.Mesh(geo, m); (parent || scene).add(me); return me; };
+  // the outcrop round the crack is seen from the hall, beside the cliff: drawn with the cliff's own shader (its live uniforms), so it is the same rock
+  const cm0 = cliffFace.material;
+  const CLIFFM = new THREE.ShaderMaterial({ uniforms: cm0.uniforms, vertexShader: cm0.vertexShader, fragmentShader: cm0.fragmentShader, defines: Object.assign({}, cm0.defines), side: THREE.DoubleSide });
+  const cliffy = (g) => { g.setAttribute('aAO', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(0.15), 1)); return g; };
 
   /* ---------- lights (only the new things use standard materials; the hall's own shaders ignore these) ---------- */
   const sun = new THREE.DirectionalLight(0xfff1e2, 2.4); sun.position.set(-0.45, 0.62, 0.62).multiplyScalar(1000); scene.add(sun);
@@ -109,9 +113,9 @@ export function initExplore(C) {
     for (const s of [-1, 1]) { const g = rockSheet(uC, CH, 0.07, 5 + s); g.rotateY(s > 0 ? Math.PI : 0); place(g, uC / 2, CH / 2, 0.5 * s); mesh(g, ROCK, hut); }
     // the room
     const rfl = new THREE.PlaneGeometry(DEPTH, RW * 2); rfl.rotateX(-Math.PI / 2); place(rfl, uC + DEPTH / 2, 0.012, 0); mesh(rfl, FLOORM, hut);
-    const rcl = rockSheet(DEPTH, RW * 2, 0.1, 9); rcl.rotateX(Math.PI / 2); place(rcl, uC + DEPTH / 2, RH, 0); mesh(rcl, ROCK, hut);
+    const rcl = rockSheet(DEPTH, RW * 2, 0.16, 9); rcl.rotateX(Math.PI / 2); place(rcl, uC + DEPTH / 2, RH, 0); mesh(rcl, ROCK, hut);
     for (const s of [-1, 1]) { const g = rockSheet(DEPTH, RH, 0.1, 12 + s); g.rotateY(s > 0 ? Math.PI : 0); place(g, uC + DEPTH / 2, RH / 2, RW * s); mesh(g, ROCK, hut); }
-    const bw = rockSheet(RW * 2, RH, 0.1, 17); bw.rotateY(Math.PI / 2); place(bw, uE, RH / 2, 0); mesh(bw, ROCK, hut);
+    const bw = rockSheet(RW * 2, RH, 0.17, 17); bw.rotateY(Math.PI / 2); place(bw, uE, RH / 2, 0); mesh(bw, ROCK, hut);
     for (const s of [-1, 1]) { const g = rockSheet(RW - 0.5, RH, 0.08, 21 + s); g.rotateY(-Math.PI / 2); place(g, uC, RH / 2, s * (0.5 + (RW - 0.5) / 2)); mesh(g, ROCK, hut); }
     const lt = rockSheet(1.0, RH - CH, 0.02, 25); lt.rotateY(-Math.PI / 2); place(lt, uC, (RH + CH) / 2, 0); mesh(lt, ROCK, hut);
     // the outcrop's face, the crack cut in it (a narrow split, wider at the foot), and its sides back into the cliff
@@ -120,13 +124,13 @@ export function initExplore(C) {
     face.holes.push(new THREE.Path(crack.map(([w, y]) => new THREE.Vector2(-w, y))));
     const fg = new THREE.ShapeGeometry(face); fg.rotateY(Math.PI / 2);
     { const uv = fg.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 1.6, uv.getY(i) / 1.6); }
-    mesh(fg, ROCK, hut);
+    mesh(cliffy(fg), CLIFFM, hut);
     const back = xP - x0 + 1.4;
-    for (const s of [-1, 1]) { const g = rockSheet(back, 3.0, 0.12, 31 + s); g.rotateY(s > 0 ? Math.PI : 0); place(g, back / 2, 1.5, 1.42 * s); mesh(g, ROCK, hut); }
-    const top = rockSheet(back, 2.9, 0.12, 35); top.rotateX(Math.PI / 2); place(top, back / 2, 3.3, 0); mesh(top, ROCK, hut);
+    for (const s of [-1, 1]) { const g = rockSheet(back, 3.0, 0.12, 31 + s); g.rotateY(s > 0 ? Math.PI : 0); place(g, back / 2, 1.5, 1.42 * s); mesh(cliffy(g), CLIFFM, hut); }
+    const top = rockSheet(back, 2.9, 0.12, 35); top.rotateX(Math.PI / 2); place(top, back / 2, 3.3, 0); mesh(cliffy(top), CLIFFM, hut);
     // rough stones heaped round it, so it reads as broken rock and not a box
-    const bs = [[0.1, 0.35, -1.45, 0.55], [0.2, 0.25, 1.5, 0.45], [-0.05, 1.3, -1.5, 0.5], [0.05, 1.5, 1.52, 0.55], [0.1, 2.6, -1.3, 0.6], [0.0, 2.8, 1.25, 0.55], [0.15, 3.4, 0.1, 0.7], [0.1, 3.3, -0.85, 0.5], [-0.2, 0.15, -2.0, 0.4], [-0.25, 0.12, 2.1, 0.35], [-0.6, 0.08, 0.95, 0.2]];
-    bs.forEach(([u, y, w, r], k) => { mesh(place(boulder(r, k * 3.1), u, y, w), ROCK, hut); });
+    const bs = [[0.35, 0.3, -1.5, 0.75], [0.4, 0.25, 1.55, 0.7], [0.4, 1.6, -1.55, 0.8], [0.4, 1.7, 1.6, 0.8], [0.4, 2.9, -1.2, 0.85], [0.35, 3.05, 1.1, 0.85], [0.45, 3.45, 0.0, 0.9], [-0.15, 0.1, -2.2, 0.45], [-0.2, 0.08, 2.25, 0.4], [-0.75, 0.05, 1.0, 0.18], [-0.9, 0.04, -0.85, 0.12]];
+    bs.forEach(([u, y, w, r], k) => { mesh(cliffy(place(boulder(r, k * 3.1), u, y, w)), CLIFFM, hut); });
     // the hole in the rock face: drawn first, it marks where the crack is on the screen, and the cliff is not drawn there
     const mask = new THREE.ShapeGeometry(new THREE.Shape(crack.map(([w, y]) => new THREE.Vector2(-w, y)))); mask.rotateY(Math.PI / 2); mask.translate(0.012, 0, 0);
     const mm = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp, stencilZFail: THREE.KeepStencilOp, stencilFail: THREE.KeepStencilOp });
@@ -144,7 +148,7 @@ export function initExplore(C) {
   }
   // the bed: a steel frame, a thin mattress, a grey blanket thrown back, a pillow
   {
-    const u0 = uC + 0.55, u1 = uC + 2.55, w0 = RW - 0.95, w1 = RW - 0.05, mu = (u0 + u1) / 2, mw = (w0 + w1) / 2;
+    const u0 = uC + 0.55, u1 = uC + 2.55, w0 = RW - 1.05, w1 = RW - 0.15, mu = (u0 + u1) / 2, mw = (w0 + w1) / 2;
     const fr = []; for (const uu of [u0 + 0.03, u1 - 0.03]) for (const ww of [w0 + 0.03, w1 - 0.03]) fr.push(place(box(0.04, 0.42, 0.04, 0, 0.21, 0), uu, 0, ww));
     fr.push(place(box(u1 - u0, 0.05, 0.04, 0, 0.36, 0), mu, 0, w0 + 0.03), place(box(u1 - u0, 0.05, 0.04, 0, 0.36, 0), mu, 0, w1 - 0.03));
     fr.push(place(box(0.04, 0.3, w1 - w0, 0, 0.55, 0), u1 - 0.03, 0, mw));   // headboard bar
@@ -169,9 +173,9 @@ export function initExplore(C) {
       g.fillStyle = 'rgba(60,50,40,.7)'; g.font = 'italic 13px Georgia, serif'; g.fillText('pool, before', 26, 220);
     });
     const pm = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.24), new THREE.MeshStandardMaterial({ map: ph, roughness: 0.7 }));
-    pm.position.copy(at(uC + 1.7, 1.12, RW - 0.13)); pm.rotation.set(0, Math.PI, 0.05); hut.add(pm);
+    pm.position.copy(at(uC + 1.7, 1.12, RW - 0.115)); pm.rotation.set(0, Math.PI, 0.05); hut.add(pm);
     const tape = new THREE.MeshStandardMaterial({ color: 0xe8e0c0, roughness: 0.8, transparent: true, opacity: 0.7 });
-    for (const s of [-1, 1]) { const t = new THREE.Mesh(new THREE.PlaneGeometry(0.06, 0.02), tape); t.position.copy(at(uC + 1.7 - s * 0.07, 1.235, RW - 0.135)); t.rotation.set(0, Math.PI, s * 0.4); hut.add(t); }
+    for (const s of [-1, 1]) { const t = new THREE.Mesh(new THREE.PlaneGeometry(0.06, 0.02), tape); t.position.copy(at(uC + 1.7 - s * 0.07, 1.235, RW - 0.12)); t.rotation.set(0, Math.PI, s * 0.4); hut.add(t); }
   }
   // the desk at the back, with the CRT on it
   const CRT = { tex: null, t: 0 };
@@ -213,9 +217,9 @@ export function initExplore(C) {
     CRT.tex.needsUpdate = true;
   }
   drawCRT(0);
-  // the locker: green-grey steel, a shelf, the door hinged on the passage side; the helmet on the shelf
-  const LOCK = { open: false, a: 0, door: null, helmet: null };
-  const LK = { u0: uC + 0.75, u1: uC + 1.4, w0: -RW + 0.02, w1: -RW + 0.58, h: 1.9 };
+  // the locker: green-grey steel, a shelf, the door hinged on the passage side (shut)
+  const LOCK = { open: false, a: 0, door: null };
+  const LK = { u0: uC + 0.75, u1: uC + 1.4, w0: -RW + 0.13, w1: -RW + 0.69, h: 1.9 };
   {
     const mu = (LK.u0 + LK.u1) / 2, mw = (LK.w0 + LK.w1) / 2, du = LK.u1 - LK.u0, dw = LK.w1 - LK.w0;
     mesh(mergeAll([place(box(du, LK.h, 0.02, 0, LK.h / 2, 0), mu, 0, LK.w0 + 0.01), place(box(0.02, LK.h, dw, 0, LK.h / 2, 0), LK.u0 + 0.01, 0, mw), place(box(0.02, LK.h, dw, 0, LK.h / 2, 0), LK.u1 - 0.01, 0, mw),
@@ -227,18 +231,9 @@ export function initExplore(C) {
     const label = canvasTex(128, 48, (g, w, h) => { g.fillStyle = '#e9e4d2'; g.fillRect(0, 0, w, h); g.fillStyle = '#2a2a2a'; g.font = 'bold 18px Consolas, monospace'; g.fillText('EVA  01', 18, 31); });
     const lb = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.045), new THREE.MeshStandardMaterial({ map: label, roughness: 0.8 })); lb.position.set(-du / 2, 1.5, 0.022); door.add(lb);
     LOCK.door = door;
-    // the helmet: a white shell, a gold visor, the neck ring
-    const hm = new THREE.Group(); hm.position.copy(at(mu, 1.36, mw)); hut.add(hm);
-    const shell = new THREE.SphereGeometry(0.16, 28, 20); shell.scale(1, 1.05, 1.08);
-    hm.add(new THREE.Mesh(shell, new THREE.MeshStandardMaterial({ color: 0xeeeeea, roughness: 0.35, metalness: 0.05 })));
-    const vis = new THREE.SphereGeometry(0.163, 28, 16, -Math.PI * 0.45, Math.PI * 0.9, Math.PI * 0.3, Math.PI * 0.32); vis.scale(1, 1.05, 1.08);
-    const vm = new THREE.Mesh(vis, new THREE.MeshStandardMaterial({ color: 0xd8a640, roughness: 0.12, metalness: 1, envMapIntensity: 1 })); vm.rotation.y = Math.PI / 2; hm.add(vm);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.022, 10, 28), STEEL); ring.rotation.x = Math.PI / 2; ring.position.y = -0.16; hm.add(ring);
-    hm.rotation.y = 0.3; LOCK.helmet = hm;
   }
-  if (hasHelmet()) { LOCK.open = true; LOCK.a = 1; LOCK.helmet.visible = false; }
   // what stands in the room, for walking (u0, u1, w0, w1), and the shape of the rooms
-  const OBST = [[uC + 0.55, uC + 2.55, RW - 0.95, RW], [uE - 0.66, uE, -1.0, 0.3], [LK.u0, LK.u1, -RW, LK.w1]];
+  const OBST = [[uC + 0.55, uC + 2.55, RW - 1.05, RW], [uE - 0.66, uE, -1.0, 0.3], [LK.u0, LK.u1, -RW, LK.w1]];
   const PR = 0.25;   // you, as a post this thick
   function hutOK(u, w) {
     const r1 = u >= -0.6 && u <= uC + 0.3 && Math.abs(w) <= 0.5 - PR;
@@ -252,8 +247,8 @@ export function initExplore(C) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([xP + 0.25, 1.3, ZH], 3));
     const pt = new THREE.Points(g, new THREE.PointsMaterial({ color: new THREE.Color(3.2, 2.0, 1.1), size: 3.2, sizeAttenuation: false, transparent: true, depthWrite: false })); pt.frustumCulled = false; scene.add(pt);
     const glow = canvasTex(128, 128, (c, w, h) => { const gr = c.createRadialGradient(64, 64, 2, 64, 64, 64); gr.addColorStop(0, 'rgba(255,190,120,0.9)'); gr.addColorStop(0.35, 'rgba(255,160,90,0.3)'); gr.addColorStop(1, 'rgba(255,140,80,0)'); c.fillStyle = gr; c.fillRect(0, 0, w, h); });
-    const gp = new THREE.Mesh(new THREE.PlaneGeometry(5, 5), new THREE.MeshBasicMaterial({ map: glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 }));
-    gp.rotation.x = -Math.PI / 2; gp.position.set(xP + 1.6, 0.02, ZH); gp.raycast = () => {}; scene.add(gp);
+    const gp = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.2), new THREE.MeshBasicMaterial({ map: glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.22 }));
+    gp.rotation.x = -Math.PI / 2; gp.position.set(xP + 1.0, 0.02, ZH); gp.raycast = () => {}; scene.add(gp);
   }
 
   /* ================= 2. the light wall ================= */
@@ -268,13 +263,13 @@ void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position
 }`,
     fragmentShader: `#include <logdepthbuf_pars_fragment>
 uniform float uTime, uNear, uPass; varying vec3 vW;
-float h1(float x){ return fract(sin(x * 91.3) * 43758.5); }
 void main(){
   #include <logdepthbuf_fragment>
   float y = vW.y, x = vW.x;
-  float col = floor(x / 0.6), sh = 0.55 + 0.45 * sin(x * 0.9 + uTime * 0.7 + h1(col) * 6.0) * sin(y * 0.35 - uTime * 1.6 + h1(col + 3.0) * 6.0);
-  float base = exp(-y / 18.0) * 0.6 + exp(-y / 2.5) * 0.5;
-  float a = (0.10 + 0.9 * uNear) * base * sh + uPass * exp(-y / 6.0) * 0.8;
+  float sh = 0.5 + 0.5 * sin(x * 0.7 + sin(x * 0.13) * 3.0 + uTime * 0.5) * sin(y * 0.3 - uTime * 1.2 + x * 0.21 + sin(x * 0.05) * 4.0);
+  sh = 0.35 + 0.65 * sh * sh;
+  float base = exp(-y / 18.0) * 0.6 + exp(-y / 2.5) * 0.4;
+  float a = (0.05 + 0.22 * uNear) * base * sh + uPass * exp(-y / 6.0) * 0.35;
   gl_FragColor = vec4(vec3(0.75, 0.86, 1.0) * a, 1.0);
 }`,
   });
@@ -283,15 +278,15 @@ void main(){
     const g = new THREE.PlaneGeometry(xb - xa, 160, 1, 1); g.translate((xa + xb) / 2, 80, ZE); const lw = mesh(g, lwMat); lw.raycast = () => {}; lw.frustumCulled = false; lw.renderOrder = 5;
   }
   const LW = { frost: 0, bumpT: 0, passT: 0, sideIn: P.pos.z > ZE };
-  // called from walkClamp (the car and you): without the helmet, the light wall is a wall
+  // called from walkClamp (the car and you): without the grapple launcher, the light wall is a wall
   window.__mxWall = (pos, m) => {
-    if (hasHelmet() || pos.y < -4) return;
+    if (hasGrapple() || pos.y < -4) return;
     const lim = ZE + 0.6 + (m || 0);
     if (pos.z < lim && pos.z > ZE - 40) { pos.z = lim; LW.bumpT = performance.now(); }
   };
 
-  /* ================= 3. the gantry, the frozen ladder ================= */
-  const ZG = (ZE + PZ1) / 2, DY = -30, DX0 = XLP + 5.6, DX1 = XLP - 32.2, DHW = 1.25;   // its line (z), deck top, how far it runs (x), half width
+  /* ================= 3. the gantry ================= */
+  const ZG = (ZE + PZ1) / 2, DY = -16, DX0 = XLP - 0.05, DX1 = XLP - 34, DHW = 1.25;   // its line (z), deck top (8 m below the slab's underside), how far it runs (x), half width
   {
     const grate = canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#2b2e30'; g.fillRect(0, 0, w, h); g.fillStyle = '#5d6266'; for (let x = 0; x < w; x += 16) g.fillRect(x, 0, 4, h); for (let y = 0; y < h; y += 16) g.fillRect(0, y, w, 3); }, [32, 2.5]);
     const DECK = new THREE.MeshStandardMaterial({ map: grate, color: 0xbfc4c8, roughness: 0.55, metalness: 0.7 });
@@ -305,11 +300,12 @@ void main(){
       for (let x = DX1; x < DX0 - 1; x += 2) { const d = new THREE.BoxGeometry(2.3, 0.05, 0.05); d.rotateZ(Math.atan2(0.4, 2)); d.translate(x + 1, DY - 0.33, ZG + s * (DHW - 0.07)); fr.push(d); }
     }
     for (let x = DX1; x <= DX0; x += 2) fr.push(box(0.1, 0.1, DHW * 2, x, DY - 0.5, ZG));
-    // hangers up into the slab over its inner end, and stays from the platform's edge out to the far end
-    for (const x of [XLP + 1.5, XLP + 4.8]) for (const s of [-1, 1]) fr.push(box(0.12, 6.2, 0.12, x, DY + 3.0, ZG + s * (DHW - 0.07)));
+    // its inner end bolted to the end of the slab (a plate, and struts down to it), and stays from high on the slab out to the far end
+    fr.push(box(0.3, 9, DHW * 2 + 0.6, XLP - 0.15, DY - 3.5, ZG));
+    for (const s of [-1, 1]) { const st = new THREE.BoxGeometry(0.14, 6.5, 0.14); st.rotateZ(-0.62); st.translate(XLP - 2.0, DY - 2.9, ZG + s * (DHW - 0.07)); fr.push(st); }
     mesh(mergeAll(fr), STEEL);
     for (const s of [-1, 1]) {
-      const a = new V3(XLP + 0.1, -23.5, ZG + s * 1.6), b = new V3(DX1 + 1, DY + 1.1, ZG + s * (DHW - 0.04)), len = a.distanceTo(b);
+      const a = new V3(XLP - 0.1, -1.2, ZG + s * 1.6), b = new V3(DX1 + 1, DY + 1.1, ZG + s * (DHW - 0.04)), len = a.distanceTo(b);
       const c = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, len, 6), DARKSTEEL); c.position.copy(a).add(b).multiplyScalar(0.5); c.quaternion.setFromUnitVectors(new V3(0, 1, 0), b.clone().sub(a).normalize()); scene.add(c);
     }
     // hazard stripes at the outer end, and lamps along the edges so it reads in the dark from up on the platform
@@ -318,15 +314,6 @@ void main(){
     const lp = []; for (let x = DX1 + 1; x < DX0; x += 4) for (const s of [-1, 1]) lp.push(x, DY + 0.08, ZG + s * (DHW - 0.15));
     const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
     const lps = new THREE.Points(lg, new THREE.PointsMaterial({ color: new THREE.Color(2.6, 1.8, 0.9), size: 2.4, sizeAttenuation: false, transparent: true, depthWrite: false })); lps.frustumCulled = false; scene.add(lps);
-    // the ladder, down the end of the slab to the deck, cased in ice, icicles hanging off its rungs
-    const LZ = ZG + 0.7, lx = XLP - 0.22, lad = [];
-    for (const s of [-1, 1]) { lad.push(box(0.05, -DY + 1.1, 0.05, lx, (DY + 1.1) / 2, LZ + s * 0.22)); lad.push(box(0.05, 0.05, 1.2, lx + 0.5, 1.1, LZ + s * 0.22)); lad.push(box(0.6, 0.05, 0.05, lx + 0.25, 1.1, LZ + s * 0.22)); }
-    for (let y = DY + 0.3; y < 0; y += 0.3) lad.push(box(0.04, 0.04, 0.44, lx, y, LZ));
-    mesh(mergeAll(lad), STEEL);
-    const ICE = new THREE.MeshStandardMaterial({ color: 0xd4ecff, roughness: 0.12, metalness: 0, transparent: true, opacity: 0.55, emissive: 0x16222c });
-    const ice = [box(0.2, -DY + 1.2, 0.62, lx, (DY + 1.2) / 2, LZ)];
-    for (let k = 0; k < 60; k++) { const c = new THREE.ConeGeometry(0.02 + Math.random() * 0.03, 0.1 + Math.random() * 0.35, 5); c.rotateX(Math.PI); c.translate(lx + (Math.random() - 0.5) * 0.12, DY + 0.5 + Math.random() * 29, LZ + (Math.random() - 0.5) * 0.5); ice.push(c); }
-    const im = mesh(mergeAll(ice), ICE); im.raycast = () => {};
   }
 
   /* ================= 4. the launch rail and the pod ================= */
@@ -341,51 +328,42 @@ void main(){
     const win = new THREE.Mesh(new THREE.CircleGeometry(0.42, 32), new THREE.MeshStandardMaterial({ color: 0x0b1420, roughness: 0.05, metalness: 0.9 })); win.position.set(-1.72, 0, 0); win.rotation.y = -Math.PI / 2; g.add(win);
     const rim = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.04, 8, 32), STEEL); rim.position.set(-1.71, 0, 0); rim.rotation.y = Math.PI / 2; g.add(rim);
     // the open hatch in its back end, dark inside but for the seat and a dim panel; the hatch swung up over it
-    const hole = new THREE.Mesh(new THREE.CircleGeometry(0.55, 28), new THREE.MeshBasicMaterial({ color: 0x050607 })); hole.position.set(1.745, -0.05, 0); hole.rotation.y = Math.PI / 2; g.add(hole);
+    const inside = canvasTex(128, 128, (c, w, h) => { c.fillStyle = '#0b1014'; c.fillRect(0, 0, w, h); c.fillStyle = '#1c242b'; c.fillRect(38, 46, 52, 70); c.fillStyle = '#28323a'; c.fillRect(46, 30, 36, 30); const gr = c.createRadialGradient(64, 22, 2, 64, 22, 40); gr.addColorStop(0, 'rgba(80,255,150,.8)'); gr.addColorStop(1, 'rgba(80,255,150,0)'); c.fillStyle = gr; c.fillRect(0, 0, w, 70); c.fillStyle = '#9dffc4'; c.fillRect(52, 16, 24, 8); });
+    const hole = new THREE.Mesh(new THREE.CircleGeometry(0.55, 28), new THREE.MeshBasicMaterial({ map: inside })); hole.position.set(1.745, -0.05, 0); hole.rotation.y = Math.PI / 2; g.add(hole);
     const hatch = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 0.08, 28), WHITE); hatch.rotation.z = Math.PI / 2; hatch.position.set(1.95, 0.75, 0); hatch.rotation.z = Math.PI / 2 - 1.25; g.add(hatch);   // swung up
     const seat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.6, 0.55), new THREE.MeshStandardMaterial({ color: 0x2a2f36, roughness: 0.9 })); seat.position.set(0.9, -0.25, 0); g.add(seat);
     const panel = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.2), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 0.9, 0.5) })); panel.position.set(1.0, 0.25, 0); panel.rotation.y = Math.PI / 2; g.add(panel);
     POD.lamp = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.4, 3, 0.8) })); POD.lamp.position.set(1.5, 0.85, 0.35); g.add(POD.lamp);
     // the cradle it sits in, the rail running out from under it into space, rings of field coils along the rail
     const rail = new THREE.Group(); rail.position.copy(POD.pos); rail.rotation.z = g.rotation.z; scene.add(rail);
-    const rp = [box(3.2, 0.5, 2.6, 0.6, -1.15, 0)];
+    const rp = [box(2.4, 0.3, 1.7, 0.4, -1.1, 0)];
     for (const s of [-1, 1]) { rp.push(box(170, 0.22, 0.18, -83, -1.05, s * 0.7)); rp.push(box(0.4, 1.0, 0.18, 1.2, -0.75, s * 0.7), box(0.4, 1.0, 0.18, -0.6, -0.75, s * 0.7)); }
     rp.push(box(170, 0.5, 0.5, -83, -1.6, 0));
     for (let x = -4; x > -168; x -= 6) { const d = new THREE.BoxGeometry(0.08, 0.9, 0.08); d.translate(x, -1.35, 0); rp.push(d); }
     rail.add(new THREE.Mesh(mergeAll(rp), DARKSTEEL));
     const coilM = new THREE.MeshStandardMaterial({ color: 0x1a2a3a, emissive: new THREE.Color(0.25, 0.6, 1.4), roughness: 0.4, metalness: 0.6 });
-    const coils = []; for (let x = -3; x > -168; x -= 8) { const t = new THREE.TorusGeometry(1.45, 0.07, 8, 32); t.rotateY(Math.PI / 2); t.translate(x, -0.1, 0); coils.push(t); }
+    const coils = []; for (let x = -6; x > -168; x -= 8) { const t = new THREE.TorusGeometry(1.45, 0.07, 8, 32); t.rotateY(Math.PI / 2); t.translate(x, -0.1, 0); coils.push(t); }
     rail.add(new THREE.Mesh(mergeAll(coils), coilM));
     // a sign on the cradle
     const sg = canvasTex(256, 64, (c, w, h) => { c.fillStyle = '#d9d6cc'; c.fillRect(0, 0, w, h); c.fillStyle = '#1d1d1d'; c.font = 'bold 26px Consolas, monospace'; c.fillText('RELAY 0417', 14, 30); c.font = '16px Consolas, monospace'; c.fillText('TRANSFER POD  /  RAIL 2', 14, 52); });
-    const sm = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.22), new THREE.MeshStandardMaterial({ map: sg, roughness: 0.7 })); sm.position.set(2.21, -1.15, 0); sm.rotation.y = Math.PI / 2; rail.add(sm);
+    const sm = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.22), new THREE.MeshStandardMaterial({ map: sg, roughness: 0.7 })); sm.position.set(1.61, -1.1, 0); sm.rotation.y = Math.PI / 2; rail.add(sm);
   }
 
   /* ---------- on-screen bits: the visor, the frost, the fade ---------- */
   const st = document.createElement('style');
-  st.textContent = '#mxhelm{position:fixed;inset:0;pointer-events:none;z-index:4;opacity:0;transition:opacity 1.2s;'
-    + 'background:radial-gradient(ellipse 74% 66% at 50% 50%,rgba(0,0,0,0) 64%,rgba(6,8,12,.5) 82%,rgba(3,4,6,.95) 100%)}'
-    + '#mxhelm:before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 40% 22% at 28% 12%,rgba(200,220,255,.09),transparent 70%),radial-gradient(ellipse 30% 10% at 70% 90%,rgba(255,220,160,.05),transparent 70%)}'
-    + '#mxhelm:after{content:"";position:absolute;left:4%;right:4%;top:5%;bottom:5%;border-radius:50%/46%;box-shadow:inset 0 0 0 2px rgba(220,230,255,.06),inset 0 0 60px rgba(150,170,200,.05)}'
-    + '#mxfrost{position:fixed;inset:0;pointer-events:none;z-index:4;opacity:0;background-size:cover;mix-blend-mode:screen}'
+  st.textContent = '#mxfrost{position:fixed;inset:0;pointer-events:none;z-index:4;opacity:0;background-size:cover;mix-blend-mode:screen}'
     + '#mxfade{position:fixed;inset:0;pointer-events:none;z-index:5;background:#000;opacity:0;transition:opacity .35s}';
   document.head.appendChild(st);
-  const helmEl = document.createElement('div'); helmEl.id = 'mxhelm'; document.body.appendChild(helmEl);
   const frostEl = document.createElement('div'); frostEl.id = 'mxfrost'; document.body.appendChild(frostEl);
   const fadeEl = document.createElement('div'); fadeEl.id = 'mxfade'; document.body.appendChild(fadeEl);
   {
     const cv = document.createElement('canvas'); cv.width = 512; cv.height = 288; const g = cv.getContext('2d');
     const gr = g.createRadialGradient(256, 144, 60, 256, 144, 300); gr.addColorStop(0, 'rgba(200,225,255,0)'); gr.addColorStop(0.55, 'rgba(200,225,255,.25)'); gr.addColorStop(1, 'rgba(230,245,255,.85)'); g.fillStyle = gr; g.fillRect(0, 0, 512, 288);
-    g.strokeStyle = 'rgba(235,248,255,.55)'; g.lineWidth = 0.8;
-    for (let k = 0; k < 160; k++) {   // feathers of frost growing in from the edges
-      const a = Math.random() * Math.PI * 2, r0 = 200 + Math.random() * 120; let x = 256 + Math.cos(a) * r0 * 1.2, y = 144 + Math.sin(a) * r0 * 0.7, d = a + Math.PI + (Math.random() - 0.5);
-      g.beginPath(); g.moveTo(x, y); for (let q = 0; q < 6; q++) { const nx = x + Math.cos(d) * 12, ny = y + Math.sin(d) * 12; g.lineTo(nx, ny); g.moveTo(nx, ny); g.lineTo(nx + Math.cos(d + 0.8) * 6, ny + Math.sin(d + 0.8) * 6); g.moveTo(nx, ny); g.lineTo(nx + Math.cos(d - 0.8) * 6, ny + Math.sin(d - 0.8) * 6); g.moveTo(nx, ny); x = nx; y = ny; d += (Math.random() - 0.5) * 0.5; } g.stroke();
-    }
     frostEl.style.backgroundImage = 'url(' + cv.toDataURL() + ')';
   }
   const say = (t, s) => { if (window.Equip) window.Equip.say(t, s || 3); };
 
-  /* ---------- sound: breathing in the helmet, the locker, the light wall ---------- */
+  /* ---------- sound: the light wall, the edge ---------- */
   let ac = null, breath = null, nextBreath = 0;
   function audio() {
     try {
@@ -425,7 +403,6 @@ void main(){
   function clampPos(p) {
     if (p.y <= -4) {   // under the platform: the gantry, or nothing
       if (onDeckXZ(p) && p.y < DY + 1.15) { p.z = clamp(p.z, ZG - DHW + 0.3, ZG + DHW - 0.3); p.x = clamp(p.x, DX1 + 0.3, DX0 - 0.3); }
-      if (p.x > XLP - 0.3 && p.y > -24 - 1.8 - 0.05 && p.y < -20) p.y = -24 - 1.85;   // your head on the slab's underside
       inHut = false; return;
     }
     const u = xP - p.x, w = p.z - ZH;
@@ -449,10 +426,7 @@ void main(){
 
   /* ---------- E: what you are looking at, close by ---------- */
   const TGT = [
-    { at: () => new V3().copy(at((LK.u0 + LK.u1) / 2, 1.1, LK.w1 + 0.02)).add(hut.position), r: 1.7, ok: () => !LOCK.open, act: () => { LOCK.open = true; blip('locker'); } },
-    { at: () => LOCK.helmet.getWorldPosition(new V3()), r: 1.8, ok: () => LOCK.open && LOCK.a > 0.7 && !hasHelmet(), act: takeHelmet },
-    { at: () => new V3(XLP + 0.3, 0.9, ZG + 0.7), r: 2.6, ok: () => true, act: () => { blip('no'); say(window.Equip && window.Equip.has('grapple') ? 'The ladder is frozen solid.' : 'The ladder is frozen solid. You need another way down.', 3); } },
-    { at: () => POD.group.localToWorld(new V3(1.75, 0, 0)), r: 3.2, ok: () => !podActive(), act: boardPod },
+    { at: () => POD.group.localToWorld(new V3(1.75, 0, 0)), r: 3.8, ok: () => !podActive(), act: boardPod },
   ];
   let aimT = null;
   const _v = new V3(), _d = new V3();
@@ -460,13 +434,6 @@ void main(){
     camera.getWorldDirection(_d); let best = null, bs = 0;
     for (const t of TGT) { if (!t.ok()) continue; const p = t.at(), dist = p.distanceTo(camera.position); if (dist > t.r) continue; _v.copy(p).sub(camera.position).normalize(); const s = _v.dot(_d); if (s > 0.8 && s > bs) { bs = s; best = t; best._p = p; } }
     return best;
-  }
-  function takeHelmet() {
-    const E = window.Equip, prev = E ? E.sel() : null;
-    SAVE.set('evaHelmet', true); LOCK.helmet.visible = false; blip('take'); setTimeout(() => blip('seal'), 450);
-    if (E) { E.add('helmet'); if (prev && prev !== 'helmet') { const l = E.list(), i = l.indexOf(prev); if (i >= 0 && window.SCF_SAVE) { window.SCF_SAVE.set('itemSel', i); E.refresh(); } } }
-    if (window.SCF_PROG) window.SCF_PROG.mark('moon.helmet');
-    say('You put the helmet on.', 3);
   }
   function boardPod() {
     const detail = { pos: [POD.pos.x, POD.pos.y, POD.pos.z], dir: [POD.dir.x, POD.dir.y, POD.dir.z], group: POD.group };
@@ -485,7 +452,7 @@ void main(){
 
   /* ---------- every frame ---------- */
   let t0 = 0, crtT = 0, wasOut = outside(P.pos);
-  const api = { pod: { pos: POD.pos, dir: POD.dir, group: POD.group }, hasHelmet, zHut: ZH, deck: { y: DY, z: ZG, x0: DX0, x1: DX1 } };
+  const api = { pod: { pos: POD.pos, dir: POD.dir, group: POD.group }, hasGrapple, zHut: ZH, hut: { xP, uC, uE, zH: ZH }, deck: { y: DY, z: ZG, x0: DX0, x1: DX1 }, _grs: GRS, onDeck: onDeckXZ, setSafe(p) { safe = p.clone(); } };   // (setSafe: where a fall off the gantry puts you back; js/resume.js)
   function frame(dt) {
     t0 += dt;
     if (window.__moon && !window.__moon.mx) window.__moon.mx = api;
@@ -498,29 +465,24 @@ void main(){
     const cu = xP - camera.position.x, cw = camera.position.z - ZH, inside = cu > -0.05 && Math.abs(cw) < RW + 0.5 && cu < uE + 1 && camera.position.y < 4;
     cliffFace.visible = !inside;
     const kSun = inside ? 0 : 1; sun.intensity = LIT.sun * kSun; earth.intensity = LIT.earth * kSun; hemi.intensity = inside ? 0.05 : LIT.hemi;
-    // the light wall: frost as you come near it without the helmet; a shiver of light as you go through with it
-    const dz = P.pos.z - ZE, near = !hasHelmet() && !CAR.on ? clamp(1 - dz / 10, 0, 1) * (dz > -1 ? 1 : 0) : 0;
-    const carNear = !hasHelmet() && CAR.on ? clamp(1 - dz / 60, 0, 1) * 0.6 : 0;
+    // the light wall: it glares as you come near it without the grapple; a shiver of light as you go through with it
+    const dz = P.pos.z - ZE, near = !hasGrapple() && !CAR.on ? clamp(1 - dz / 6, 0, 1) * (dz > -1 ? 1 : 0) : 0;
+    const carNear = !hasGrapple() && CAR.on ? clamp(1 - dz / 60, 0, 1) * 0.6 : 0;
     const bumped = performance.now() - LW.bumpT < 120;
-    if (bumped) { if (LW.frost < 0.9) { blip('wall'); say('Too cold beyond the light. You cannot breathe out there.', 3); } LW.frost = 1; }
-    LW.frost = Math.max(near * 0.85, carNear, LW.frost - dt * 0.6);
+    if (bumped) { if (LW.frost < 0.9) { blip('wall'); say('You need the grapple launcher to go on. Win the projection booth at the cinema: it lies backstage, behind the screen.', 5); } LW.frost = 1; }
+    LW.frost = Math.max(near * 0.6, carNear, LW.frost - dt * 0.6);
     frostEl.style.opacity = LW.frost.toFixed(3);
     lwMat.uniforms.uNear.value = clamp(1 - Math.abs(dz) / 30, 0, 1);
     const out = outside(P.pos);
-    if (out !== wasOut) { wasOut = out; if (hasHelmet() && Math.abs(dz) < 3) { LW.passT = 1; blip('seal'); } }
+    if (out !== wasOut) { wasOut = out; if (Math.abs(dz) < 3) { LW.passT = 1; blip('seal'); } }
     LW.passT = Math.max(0, LW.passT - dt * 1.5); lwMat.uniforms.uPass.value = LW.passT;
-    // the helmet: the visor frame while you wear it, breathing past the light wall
-    helmEl.style.opacity = hasHelmet() ? '1' : '0';
-    if (breath && ac && hasHelmet() && (out || inHut) && ac.currentTime > nextBreath - 0.05) {
-      const t = Math.max(ac.currentTime, nextBreath), g = breath.gn.gain, k = out ? 1 : 0.5;
-      g.cancelScheduledValues(t); g.setValueAtTime(0.0001, t); g.linearRampToValueAtTime(0.035 * k, t + 1.0); g.linearRampToValueAtTime(0.0001, t + 1.5);
-      g.linearRampToValueAtTime(0.045 * k, t + 2.3); g.linearRampToValueAtTime(0.0001, t + 3.4);
-      breath.f.frequency.setValueAtTime(950, t); breath.f.frequency.linearRampToValueAtTime(700, t + 3.4);
-      nextBreath = t + 4.6;
-    }
+    // at the platform's far end, over the gantry: say how to get down (once each time you come to the edge)
+    const atEdge = !CAR.on && P.pos.y > -1 && P.pos.z < ZE && P.pos.x < XLP + 5;
+    if (atEdge && !LW.edgeSaid) { LW.edgeSaid = true; say(hasGrapple() ? 'A gantry hangs below. Aim at it and fire the grapple to get down.' : 'A gantry hangs below. You need the grapple launcher to get down.', 5); }
+    if (!atEdge && P.pos.x > XLP + 12) LW.edgeSaid = false;
     // the gantry: remember where you last stood; fall off and you are put back there
     if (P.ground && P.pos.y < -4 && onDeckXZ(P.pos)) { safe = P.pos.clone(); if (!deckSeen) { deckSeen = true; if (window.SCF_PROG) window.SCF_PROG.mark('moon.gantry'); } }
-    if (P.pos.y < -160 && !podActive()) respawn();
+    if (P.pos.y < DY - 24 && !podActive()) respawn();
     // the pod's lamp, ready
     POD.lamp.visible = Math.sin(t0 * 4) > -0.2;
     // the E over what you look at
@@ -543,10 +505,9 @@ void main(){
   /* ---------- test starts ---------- */
   if (Q.has('hut')) { P.pos.set(xP + 4, 0, ZH); P.yaw = Math.PI / 2; P.pitch = 0; }
   if (Q.has('gantry') || Q.has('podend')) {
-    SAVE.set('evaHelmet', true);
-    if (window.Equip) { if (!window.Equip.has('helmet')) window.Equip.add('helmet'); if (!window.Equip.has('grapple')) window.Equip.add('grapple'); }
-    if (Q.has('podend')) { P.pos.set(DX1 + 2.5, DY, ZG); P.yaw = Math.PI / 2; P.pitch = -0.1; safe = P.pos.clone(); }
-    else { P.pos.set(XLP + 1.2, 0, ZG); P.yaw = Math.PI / 2; P.pitch = -0.9; }
+    if (window.Equip && !window.Equip.has('grapple')) window.Equip.add('grapple', { quiet: true });
+    if (Q.has('podend')) { P.pos.set(DX1 + 0.6, DY, ZG); P.yaw = Math.PI / 2; P.pitch = -0.1; safe = P.pos.clone(); }
+    else { P.pos.set(XLP + 1.2, 0, ZG); P.yaw = Math.PI / 2; P.pitch = -0.75; }
   }
 
   return { grav, ground, clamp: clampPos, pull, e, frame, api };

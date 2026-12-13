@@ -616,6 +616,7 @@ export function initCombat(T) {
   function damage(n, from) {
     if (S.dead >= 0 || CINE.on || (HOOK.deep && HOOK.deep.locked())) return;
     if (window.SCF_INFHP && window.SCF_INFHP()) return;   // Admin settings: Unlimited health
+    if (window.SCF_WATCH && window.SCF_WATCH.inv()) return;   // rewinding (the pocket watch): nothing touches you
     S.hp -= n; S.hurtT = 1; S.lastHit = 0; S.shake = Math.max(S.shake, 0.9); SND.hurt(); if (from) { dmgFrom = from.clone(); dmgT = 1; } CP.hit(-0.6); CR.hit(rnd(-1, 1));
     if (S.hp <= 0) { S.hp = 0; S.dead = 0; prompt(null); }
   }
@@ -630,7 +631,15 @@ export function initCombat(T) {
 
   /* ================= input ================= */
   const paused = () => !!(window.SCF_G && window.SCF_G.isOpen());
-  canvas.addEventListener('mousedown', (e) => { if (paused() || INTRO.on || CINE.on || (HOOK.deep && HOOK.deep.locked()) || document.pointerLockElement !== canvas) return; if (e.button === 0) { S.trig = true; fire(); } else if (e.button === 2) S.adsHeld = true; });
+  // the pistol is a slot in the item bar (2026-12-13, user: with the watch in hand left click was the time stop and the pistol could not
+  // fire): the wheel or 1 2 switch between it and the pocket watch; left click acts for whichever is in hand (js/equip.js Equip.scene)
+  const gunHeld = () => !window.Equip || !window.Equip.scene || window.Equip.sel() === 'pistol';
+  if (window.Equip && window.Equip.scene) {
+    window.Equip.define('pistol', { name: 'Pistol', icon: '<path d="M4 11h29v8H17l-2 3"/><path d="M8 19l-3 14h7l3-11"/><path d="M33 13h4" opacity=".6"/><path d="M14 22c0 3 2 4 4 4" opacity=".6"/>' });
+    window.Equip.scene({ items: () => (S.has ? ['pistol'] : []), only: ['watch'], sel: 'pistol' });
+  }
+  let heldPrev = true;
+  canvas.addEventListener('mousedown', (e) => { if (paused() || INTRO.on || CINE.on || (HOOK.deep && HOOK.deep.locked()) || document.pointerLockElement !== canvas || !gunHeld()) return; if (e.button === 0) { S.trig = true; fire(); } else if (e.button === 2) S.adsHeld = true; });
   addEventListener('mouseup', (e) => { if (e.button === 0) S.trig = false; if (e.button === 2) S.adsHeld = false; });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   addEventListener('blur', () => { S.adsHeld = false; S.trig = false; });
@@ -639,13 +648,22 @@ export function initCombat(T) {
     if (paused() || INTRO.on || CINE.on || (HOOK.deep && HOOK.deep.locked()) || e.repeat) return;
     if (e.code === 'KeyE') { const w = what(); if (w === 'gun') take(); else if (w === 'lift') callLift(P.k); }
   });
-  function give() { S.has = true; GROUND.g.visible = false; S.draw = 0; S.mag = MAG; XH.style.display = 'block'; AMMO.style.display = 'block'; showAmmo(); pages(); }
-  function take() { S.has = true; GROUND.g.visible = false; S.draw = 0; S.mag = MAG; SND.pickup(); XH.style.display = 'block'; AMMO.style.display = 'block'; showAmmo(); pages(); }
+  function give() { S.has = true; GROUND.g.visible = false; S.draw = 0; S.mag = MAG; XH.style.display = 'block'; AMMO.style.display = 'block'; showAmmo(); pages(); if (window.Equip) window.Equip.refresh(); }
+  function take() {
+    const done = () => { S.has = true; S.draw = 0; S.mag = MAG; XH.style.display = 'block'; AMMO.style.display = 'block'; showAmmo(); pages(); if (window.Equip) window.Equip.refresh(); };
+    SND.pickup(); if (window.SCF_INSPECT) { S.lifting = true; window.SCF_INSPECT.pickup('pistol', { from: GROUND.g, camera, onTaken: () => { S.lifting = false; done(); } }); GROUND.g.visible = false; } else { GROUND.g.visible = false; done(); }   // up close first (js/inspect.js), then into your hands
+  }
+  // looking at things up close (js/inspect.js): the pistol is one of them; I looks at what is in your hands
+  if (window.SCF_INSPECT) {
+    window.SCF_INSPECT.define('pistol', { name: 'Pistol', desc: 'A 9 mm service pistol, cold and heavier than it looks. Three green dots glow on the sights. No serial number.', d: 0.36, look: [0.15, 1.45, 0], model: () => buildPistol(true).group });
+    window.SCF_INSPECT.held = () => (window.Equip && window.Equip.scene ? window.Equip.sel() : S.has ? 'pistol' : null);
+    window.SCF_INSPECT.canLook = () => !paused() && !INTRO.on && !CINE.on && S.dead < 0 && !(HOOK.deep && HOOK.deep.locked());   // (the tower stands still while you look: js/blacktower.js)
+  }
   // what E would do now
   function what() {
     if (S.dead >= 0 || (HOOK.deep && HOOK.deep.on)) return null;
     const c = camera.position, f = camera.getWorldDirection(new V3());
-    if (!S.has) { const d = GROUND.at.clone().sub(c); if (d.length() < 2.3 && d.normalize().dot(f) > 0.8) return 'gun'; }
+    if (!S.has && !S.lifting) { const d = GROUND.at.clone().sub(c); if (d.length() < 2.3 && d.normalize().dot(f) > 0.8) return 'gun'; }
     if (Math.hypot(P.pos.x, P.pos.z) < R_IN - 0.5) { const b = btnAt(P.k), d = b.clone().sub(c); if (d.length() < 1.7 && d.normalize().dot(f) > 0.85 && !S.lift && !(HOOK.deep && HOOK.deep.busy())) return 'lift'; }
     return null;
   }
@@ -653,8 +671,7 @@ export function initCombat(T) {
     if (!window.SCF_G) return;
     window.SCF_G.setPages(() => {
       const ps = [T.basePage];
-      if (S.has) ps.push({ t: 'The pistol', html: '<p>Hold left click to fire: it is fully automatic and never needs reloading. Hold right click to aim down the sights.</p><p>The lift is at the middle, on the platform past each bridge. <kbd>E</kbd> at its panel calls it.</p><p>The great black things on the wall pay you no attention.</p>' });
-      else ps.push({ t: 'By the pod', html: '<p>Something is lying on the walkway, a few steps from the open pod.</p><p><kbd>E</kbd> to pick things up.</p>' });
+      ps.push({ img: 'img/help-bt-lift.jpg', cap: 'the lift', t: 'The lift', b: '' });
       return ps;
     });
   }
@@ -686,14 +703,15 @@ export function initCombat(T) {
     T.grade.uniforms.uHurt.value = Math.max(S.hurtT * 0.9, (1 - S.hp / 100) * 0.75);
     HPB.update(dt, S.hp, 100); HPB.show(true); HPB.dim(INTRO.on || CINE.on);
     // the climbers, the lift, the drones, the bolts, the sparks
-    if (!(HOOK.deep && HOOK.deep.on)) for (const ph of phages) phageTick(ph, dt, t); else for (const ph of phages) if (ph.snd) ph.snd.set(ph.pos, 0, 0.32);
+    const FZ = !!(window.SCF_WATCH && window.SCF_WATCH.frozen()), fdt = FZ ? 0 : dt, ft = window.SCF_WATCH ? window.SCF_WATCH.ft(t) : t;   // the pocket watch's time stop (js/watch.js): climbers, drones, bolts hold still
+    if (!(HOOK.deep && HOOK.deep.on)) for (const ph of phages) phageTick(ph, fdt, ft); else for (const ph of phages) if (ph.snd) ph.snd.set(ph.pos, 0, 0.32);
     if (S.lift) {
-      S.lift.t += dt; LAMP.visible = (S.lift.t % 0.8) < 0.45;
+      S.lift.t += fdt; LAMP.visible = (S.lift.t % 0.8) < 0.45;
       if (!S.lift.spawned && S.lift.t > 0.9 && S.dead < 0) { S.lift.spawned = true; startCine(S.lift.k); }
       if (S.lift.spawned && drones.every((d) => d.dead >= 0)) { const k = S.lift.k; S.lift = null; LAMP.visible = false; if (HOOK.deep) HOOK.deep.waveCleared(k); }   // (and now the lift really comes)
     }
-    for (const d of drones) droneTick(d, dt, t); for (let i = drones.length - 1; i >= 0; i--) if (drones[i].gone) drones.splice(i, 1);
-    for (const b of bolts) boltTick(b, dt); for (let i = bolts.length - 1; i >= 0; i--) if (bolts[i].gone) bolts.splice(i, 1);
+    for (const d of drones) droneTick(d, fdt, ft); for (let i = drones.length - 1; i >= 0; i--) if (drones[i].gone) drones.splice(i, 1);
+    for (const b of bolts) boltTick(b, fdt); for (let i = bolts.length - 1; i >= 0; i--) if (bolts[i].gone) bolts.splice(i, 1);
     sparkTick(dt);
     U.uMuz.value.w = Math.max(0, U.uMuz.value.w - dt * 160);
     // the prompt
@@ -730,6 +748,7 @@ export function initCombat(T) {
     // the pistol in your hands
     S.cool = Math.max(0, S.cool - dt);
     if (S.queued && S.cool <= 0) { S.queued = false; if (live && !CINE.on && !paused()) fire(); }
+    { const gh = gunHeld(); if (!gh) { S.trig = false; S.adsHeld = false; S.queued = false; } else if (!heldPrev && S.has) S.draw = 0; heldPrev = gh; }   // (the watch in hand: the pistol is put away; back in hand: drawn again)
     if (S.trig && S.cool <= 0 && live && !CINE.on && !paused() && !(HOOK.deep && HOOK.deep.locked()) && document.pointerLockElement === canvas) fire();   // (held: full auto)
     if (S.flashT > 0 || S.flashF > 0) { S.flashT -= dt; S.flashF--; if (S.flashT <= 0 && S.flashF <= 0) VM.flash.visible = false; }
     vmTick(dt, t);
@@ -749,7 +768,7 @@ export function initCombat(T) {
   function vmTick(dt, t) {
     VM.cam.aspect = camera.aspect;
     { const f = lerp(70, 56, S.ads); if (Math.abs(VM.cam.fov - f) > 0.01) VM.cam.fov = f; VM.cam.updateProjectionMatrix(); }
-    VM.rig.visible = S.has && VM.ready && !INTRO.on && !CINE.on && S.dead < 0.6;
+    VM.rig.visible = S.has && VM.ready && !INTRO.on && !CINE.on && S.dead < 0.6 && gunHeld();
     if (!VM.rig.visible) return;
     const ads = S.ads, hip = 1 - ads;
     /* light, as it is where you stand */
@@ -807,7 +826,7 @@ export function initCombat(T) {
     tick,
     get frozen() { return S.dead >= 0 || CINE.on; },
     get cine() { return CINE.on; },
-    state: S, phages, drones, fire, take, callLift, respawn, VM, damage, hook: HOOK, gunDmg: GUN_DMG,
+    state: S, phages, drones, fire, take, callLift, respawn, VM, damage, hook: HOOK, gunDmg: GUN_DMG, ammoEl: AMMO,
     lamp(on, k) { LAMP.visible = on; if (on) LAMP.position.copy(btnAt(k)); },
   };
 }

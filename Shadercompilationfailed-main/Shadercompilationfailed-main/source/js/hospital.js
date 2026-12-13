@@ -1605,13 +1605,13 @@ function uploadTick(dt) {
 function pages() {
   if (!window.SCF_G) return;
   window.SCF_G.setPages(() => {
-    const ps = [{ t: 'Memory Care, 4F', html: '<p>A hospital floor: clean, quiet, sunny. Ward 407 is yours.</p><p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to walk, hold <kbd>Shift</kbd> to walk faster. <kbd>E</kbd> to read, use or talk, when you are close enough. Keypads take the number keys and <kbd>Enter</kbd>.</p>' }];
+    const ps = [];
     if (!GREYED) {
-      if (ST.hasFile) ps.push({ t: 'Your file', html: '<p>You have your file. Dr. Lin is waiting for it.</p>' });
-      else if (ST.talkedLin) ps.push({ t: 'The exercise', html: '<p>Bring Dr. Lin your file. It is in Records, next door to her office, in the cabinet marked 405 - 408.' + (ST.hasKey ? ' You have the key.' : ' Records is locked; the key is on your bed in 407.') + '</p>' });
-      else ps.push({ t: 'Dr. Lin', html: '<p>Her office is at the end of the hall.</p>' });
+      if (ST.hasFile || !ST.talkedLin) ps.push({ img: 'img/help-hosp-lin.jpg', cap: 'dr. lin', t: 'Dr. Lin', b: '' });
+      else { if (!ST.hasKey) ps.push({ img: 'img/help-hosp-key.jpg', cap: 'the key', t: 'The key', b: '' }); ps.push({ img: 'img/help-hosp-records.jpg', cap: 'cabinet 405 - 408', t: 'Cabinet 405 - 408', b: '' }); }
     } else {
-      ps.push({ t: 'Untextured', html: '<p>Nothing here was finished. Read things again: what is printed on them now is what was always underneath.</p>' + (D413.open ? '<p>413 is open.</p>' : ST.hasCard ? '<p>You have Dr. Lin\'s ID card. The door at the end of the hall, 413, has a card reader.</p>' : '<p>Dr. Lin\'s ID card is on her desk.</p>') });
+      if (!ST.hasCard) ps.push({ img: 'img/help-hosp-card.jpg', cap: 'the id card', t: 'The ID card', b: '' });
+      if (!D413.open) ps.push({ img: 'img/help-hosp-413.jpg', cap: 'door 413', t: 'Door 413', b: '' });
     }
     return ps;
   });
@@ -1656,6 +1656,28 @@ if (/twist/.test(HASH) || /deep/.test(HASH) || SAVE.get('hospTwist')) {
   pages();
 } else if (/nointro/.test(HASH)) { P.pos.copy(STAND.pos); P.yaw = STAND.yaw; toPlay(); }
 else startIntro();
+SAVE.set('scene', 'hospital');   // Continue on the main menu comes back here
+// Picking up where you left off (js/resume.js): noted only as you leave the page, and only while you walk (never in the waking up, a talk
+// that ends it, the credits or the upload). What the save does not keep does not hold on the way back: before the break the key and
+// Records are not kept (you wait in the hall outside Records); after it Dr. Lin's card is not kept (you wait at door 413).
+// A restore skips the waking up the way #nointro does. #twist / #deep starts never restore.
+if (window.SCF_RESUME) {
+  const R = window.SCF_RESUME, num = (v) => typeof v === 'number' && isFinite(v);
+  R.provide(() => ((ST.phase === 'play' || ST.phase === 'broken') ? { key: 'hospital', x: P.pos.x, y: 0, z: P.pos.z, yaw: P.yaw, pitch: P.pitch, grey: GREYED ? 1 : 0 } : null));
+  const got = /twist|deep/.test(HASH) ? null : R.take(['hospital']), r = got && got.rec;
+  if (r && num(r.x) && num(r.z)) {
+    const inR = (x0, x1, z0, z1) => r.x > x0 && r.x < x1 && r.z > z0 && r.z < z1;
+    const hall = inR(0.3, CX1 - 0.3, -CZ - 0.05, CZ + 0.05), w407 = inR(15.3, 19.7, -RZ + 0.3, -CZ), rec = inR(30.3, 34.7, -RZ + 0.3, -CZ);
+    const office = inR(35.3, 39.7, -RZ + 0.3, -CZ), south = inR(30.3, 39.7, CZ, RZ - 0.3);
+    let x = r.x, z = r.z, yaw = num(r.yaw) ? r.yaw : 0;
+    if (r.x >= CX1 - 0.3 && r.x < 200 && Math.abs(r.z) < 40) { x = 38.6; z = 0; yaw = -Math.PI / 2; }   // at or past 413: the card was not kept
+    else if (rec && !ST.recOpen) { x = 34; z = -0.9; yaw = 0; }                                         // Records is locked again
+    else if (office) DOORS.nOFF.open = true;                                                            // (a knock opens it anyway)
+    else if (!(hall || w407 || rec || south)) { x = STAND.pos.x; z = STAND.pos.z; yaw = STAND.yaw; }
+    P.pos.set(x, 0, z); P.yaw = yaw; P.pitch = num(r.pitch) ? clamp(r.pitch, -1.5, 1.5) : 0; P.vel.set(0, 0, 0);
+    if (ST.phase === 'intro') { SAY = null; SUB.style.opacity = '0'; VIEW.k = 0; LIDS.style.display = 'none'; toPlay(); }
+  }
+}
 if (ST.phase !== 'intro') setTimeout(achWake, 3000);   // (#nointro, #twist, a save past the twist: no eyelids, the achievement anyway)
 
 /* ================= what you carry: in your hand, in the bar, and up close ================= */
@@ -1794,7 +1816,7 @@ function selectHeld(n) { if (HD.mode !== 'idle' || !HD.inv[n] || HD.inv[n] === H
 const BAR = el('hbar'), INSP = el('hinsp');
 function bar(pop) {
   if (!HD.inv.length) { BAR.innerHTML = ''; BAR.style.opacity = '0'; return; }
-  BAR.innerHTML = (HD.cur ? '<div class="lab">' + IT[HD.cur].name + '<small>' + (HD.inv.length > 1 ? 'Wheel or 1-' + HD.inv.length + ' to switch · ' : '') + 'I to look closer</small></div>' : '')
+  BAR.innerHTML = (HD.cur ? '<div class="lab">' + IT[HD.cur].name + '<b class="kb" title="Look closer">I</b></div>' : '')
     + '<div class="row">' + HD.inv.map((id, n) => '<div class="it' + (id === HD.cur ? ' on' : '') + '"><b class="key">' + (n + 1) + '</b><svg width="34" height="34" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + SVG[id] + '</svg></div>').join('') + '</div>';   // lower right, like every level's bar
   if (pop) { BAR.classList.remove('pop'); void BAR.offsetWidth; BAR.classList.add('pop'); }
 }

@@ -948,13 +948,38 @@ function whoosh() {   // air going in: the pump's strokes
 function useE() {
   const E = EQ(), sel = E ? E.sel() : null;
   if (rocketAimed()) {
-    if (sel === 'pump') { whoosh(); hideRocket(); SV().set('rocketTaken', true); if (E) { E.add('rocket'); E.say('You pump the rocket up. It is light enough to carry.', 3.5); } }
+    if (sel === 'pump' || (E && E.holding && E.holding('pump'))) { whoosh(); hideRocket(); SV().set('rocketTaken', true); if (E) { E.add('rocket', { at: { x: rocket.x, y: (rocket.y0 + rocket.y1) / 2, z: rocket.z }, camera }); E.say('You pump the rocket up. It is light enough to carry.', 3.5); } }
     else if (E && E.has('pump')) E.say('It needs air.  (Scroll to the air pump.)', 3);
     else if (E) E.say('It needs air.', 2.5);
     return;
   }
 }
 
+// back where you left off (js/resume.js). Where you are in here, for the page that holds the house to note (and bounce.html itself):
+// in a crawl tube, just inside its room end facing in; in the air or climbing onto something, on what is under you.
+// Noted while the castle was coming down, it comes back blown up again, the way every visit starts.
+window.__bounceWhere = () => {
+  if (!on) return null;
+  const p = player.pos, m = player.mantle, i = portOf(p);
+  let x = m ? m.to.x : p.x, y = m ? m.to.y : p.y, z = m ? m.to.z : p.z, yaw = player.yaw;
+  if (i >= 0) { const P = ports[i]; x = P.hx + P.dx * 1.2; z = P.hz + P.dz * 1.2; y = 0; yaw = P.yawIn; }
+  else if (!m && !player.onGround) y = groundAt(x, z, y, 0.01);
+  return { key: 'bounce', x, y, z, yaw, pitch: player.pitch, entry, small: small ? 1 : 0, crouch: player.crouch ? 1 : 0 };
+};
+// and putting you back there, once the house has the screen. Refused (you stay where you came in) if that spot is off the house or inside something.
+window.__bouncePut = (r) => {
+  const num = (v) => typeof v === 'number' && isFinite(v);
+  if (!on || !r || !num(r.x) || !num(r.y) || !num(r.z) || r.x < X_MIN || r.x > X_MAX || r.y < 0 || r.y > CEIL) return false;
+  const k0 = scaleK, sm = r.small === undefined ? small : !!r.small; setScale(sm ? 0.42 : 1);
+  const y = groundAt(r.x, r.z, r.y, STEP), h = r.crouch ? H_CROUCH : H_STAND;
+  if (blockedAt(r.x, r.z, y, H_CROUCH) || ceilAt(r.x, r.z) - y < h + 0.03) { setScale(k0); return false; }
+  if (sm !== small) { small = sm; if (window.SCF_SAVE) window.SCF_SAVE.set('small', small); if (window.SizeGun && window.SizeGun.refresh) window.SizeGun.refresh(); }
+  entry = r.entry === 1 ? 1 : 0;
+  player.pos.set(r.x, y, r.z); player.vel.set(0, 0, 0); player.yaw = num(r.yaw) ? r.yaw : player.yaw; player.pitch = num(r.pitch) ? clamp(r.pitch, -1.5, 1.5) : 0;
+  player.crouch = !!r.crouch; cToggledOn = player.crouch; player.h = h; player.mantle = null; player.onGround = false; player.ground = 0; player.camY = y + h - EYE;
+  return true;
+};
+if (SOLO && window.SCF_RESUME) window.SCF_RESUME.provide(() => window.__bounceWhere());
 let ready = false;
 window.__bounce = { player, camera, keys, ports, solids, lamps, grade, U, rocket, powerCut, get fail() { return fail; }, set fail(v) { fail = v; }, get progress() { return bakeProgress; }, get on() { return on; }, get verts() { return nv; },
   // put the player somewhere and draw one frame (testing from the console)
@@ -973,4 +998,5 @@ window.__bounce = { player, camera, keys, ports, solids, lamps, grade, U, rocket
   try { renderer.compile(stage, camera); } catch (e) {}
   ready = true; window.__bounceReady = true;
   if (SOLO) { const go = () => window.__bounceStart({ port: 0, d: 1.2 }); go(); }
+  if (SOLO && window.SCF_RESUME) { if (window.SCF_SAVE) window.SCF_SAVE.set('scene', 'bounce'); const got = window.SCF_RESUME.take(['bounce']); if (got) window.__bouncePut(got.rec); }   // bounce.html: Continue / a reload puts you back
 })().catch((e) => { window.__bounceFailed = true; console.error('bounce house failed to build', e); if (window.__showErr) window.__showErr(e && e.message || e); });

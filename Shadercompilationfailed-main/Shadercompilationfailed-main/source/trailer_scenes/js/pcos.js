@@ -1,45 +1,18 @@
 // The computer behind the level-select screen, once it has power (js/hubpc.js opens this with window.PCOS.open()).
-// A full-screen Windows 95-style desktop, after the user's own DH Midterm project: My Computer, My Documents, the Recycle Bin,
-// Netscape, an MS-DOS prompt. The power button at the bottom left shuts it down and gives you back the field.
+// A full-screen 90s-style desktop (its own OS, Lucid 95: no real Windows names or marks, user 2026-12-10), after the user's own DH Midterm project: My Computer, My Documents, the Recycle Bin,
+// a web browser (NetWalker), a command prompt. The power button at the bottom left shuts it down and gives you back the field.
 // On the disk: the diary of the man this all belongs to (he has Alzheimer's, he is in hospital, he is stuck in this dream).
 // The way out of the dream: in the MS-DOS prompt, `su` with the root password (it is somewhere in his files) uploads his consciousness,
 // and he wakes: in a pod, in the black tower (blacktower.html, which opens with him pulling the tube out and pushing the lid open).
 // Load this before js/gmenu.js: while the computer is open it takes every key first (so typing a G does not open the book).
 'use strict';
 (function () {
-  const PASS = ['orion1979'];   // Tom's ship and the year it was lost (Unfulfilled Dream.txt + the note in the Recycle Bin); any capitals will do
+  const PASS = ['wakeup'];   // behind the door at the top of STAIRS.EXE, the game on his desktop (and the voice under the doctor's voice in the glitch, js/glitch.js); any capitals or spaces will do
   const T = (lines) => lines.join('\n');
   // ---------------------------------------------------------------- the disk
   const F = (name, text, date) => ({ type: 'file', name, text, date: date || '' });
   const D = (name, kids) => ({ type: 'dir', name, kids });
   const DIARY = [
-    F('Unfulfilled Dream.txt', T([
-      'When I was nine I told my father I was going to walk on the Moon.',
-      'He laughed, then he saw my face and stopped laughing, and bought me',
-      'a telescope the next Christmas. I still have it. Somewhere.',
-      '',
-      'I made it into the program in 1976. Flight engineer candidate,',
-      'fourth on the list. Tom Hale was second. Tom flew first.',
-      '',
-      'ORION went up on the morning of March 3rd, 1979, with Tom on board.',
-      'I watched it from the roof of Building 4 with a cup of coffee',
-      'going cold in my hand, until it was a star, and then not even that.',
-      '',
-      'On the ninth day the telemetry stopped. On the tenth, his voice.',
-      'They kept the channel open for two years. Every night somebody sat',
-      'by the receiver and listened. Some nights it was me.',
-      'ORION never answered. Tom never came home.',
-      'I still do not know where he is. Nobody does.',
-      '',
-      'They shelved the whole program "pending review".',
-      'The review took nineteen years. When they finally opened it again',
-      'I was fifty-eight. They sent me a kind letter and a pen.',
-      'I retired in 2003.',
-      '',
-      'I never went up. Not once.',
-      'I still look at the sky every night. I still want to go.',
-      'I think I will always want to go.',
-    ]), '04/11/2019'),
     F('The Stairs.txt', T([
       'Dr. Lin says I should write things down while I still can.',
       'So. Writing things down.',
@@ -64,23 +37,19 @@
       'I wish I could ride a rocket out of here.',
     ]), '09/02/2023'),
     F('03-14.txt', T([
-      'The old computer still works. Sarah set it up for me again and put',
-      'a password on the important part ("root", she calls it) so that I',
-      'do not "break anything". I wrote the password down.',
-      'Then I threw the note away so nobody would find it.',
-      'Then I forgot where I threw it.',
+      'The old computer still works. Dr. Lin had it set up for me.',
+      'There is a part of it I am not allowed into ("root", they call it).',
+      'Dr. Lin says I do not need it. Dr. Lin says that about a lot of things.',
       '',
-      'Sarah says it is what I would have picked anyway. Something I',
-      'would never forget. She does not know how much I forget now.',
+      'I feel like I knew the password once. A word on the tip of my',
+      'tongue every morning, gone by breakfast.',
     ]), '03/14/2023'),
     F('05-02.txt', T([
       'Made tea. Found a cup of tea already on the table, still warm.',
       'Drank both. Did not tell anyone.',
       '',
-      'Sarah brought the grandchildren. The little one asked if I was',
-      'really almost an astronaut. I said yes. She asked why I did not go.',
-      'I could not remember for a moment. Then I could, and I wished I',
-      'could not.',
+      'Dr. Lin asked if I still see the tower. I said no.',
+      'That was a lie. I am getting better at lying than at remembering.',
     ]), '05/02/2023'),
     F('07-19.txt', T([
       'They moved me to a new room. Window faces a wall.',
@@ -97,38 +66,56 @@
       '',
       'bed. bed. writing it here so it stays',
     ]), '11/30/2023'),
+    F('The game.txt', T([
+      'Dr. Lin put a game on the computer. STAIRS.',
+      'It is the dream. Grey steps going up, and me on them.',
+      '"Good for the memory," Dr. Lin says.',
+      '',
+      'I have never got to the top. I always end up at the bottom again.',
+      '',
+      'Dr. Lin says the password for the locked part of this computer',
+      'is up there, behind the door at the top. "As a joke," Dr. Lin',
+      'says. "Nobody gets to the top."',
+    ]), '12/02/2023'),
   ];
   const ROOT = D('C:', [
     D('My Documents', [D('Diary', DIARY), F('grocery list.txt', T(['milk', 'eggs', 'bread', 'milk', 'milk']), '06/08/2023')]),
-    D('Program Files', [D('Netscape', [F('readme.txt', 'Netscape Navigator 3.0\nThank you for choosing Netscape.')]), D('Accessories', [F('notepad.exe', '[program]')])]),
-    D('Windows', [F('win.ini', T(['[windows]', 'load=', 'run=', '', '[Desktop]', 'Wallpaper=field.bmp', 'TileWallpaper=0'])), F('system.ini', '[boot]\nshell=Explorer.exe'), F('field.bmp', '[image]')]),
-    F('autoexec.bat', T(['@ECHO OFF', 'PROMPT $P$G', 'PATH C:\\WINDOWS;C:\\WINDOWS\\COMMAND'])),
-    F('config.sys', T(['DEVICE=C:\\WINDOWS\\HIMEM.SYS', 'FILES=40'])),
+    D('Program Files', [D('NetWalker', [F('readme.txt', 'NetWalker 3.0\nThank you for choosing NetWalker.')]), D('Accessories', [F('notepad.exe', '[program]')])]),
+    D('Lucid', [F('lucid.ini', T(['[lucid]', 'load=', 'run=', '', '[Desktop]', 'Wallpaper=field.bmp', 'TileWallpaper=0'])), F('system.ini', '[boot]\nshell=Explorer.exe'), F('field.bmp', '[image]')]),
+    F('autoexec.bat', T(['@ECHO OFF', 'PROMPT $P$G', 'PATH C:\\LUCID;C:\\LUCID\\COMMAND'])),
+    F('config.sys', T(['DEVICE=C:\\LUCID\\HIMEM.SYS', 'FILES=40'])),
   ]);
-  const BIN = D('Recycle Bin', [
-    F('note to self.txt', T([
-      'ROOT PASSWORD',
-      '(because you WILL forget it, you old fool)',
-      '',
-      "  the name of Tom's ship",
-      '  + the year we lost him',
-      '',
-      '  no spaces.',
-      '',
-      'Now throw this away.',
-    ]), '03/14/2023'),
-    F('letter_1998.txt', T([
-      'Dear Mr. Weller,',
-      '',
-      'Following the conclusion of the program review, we are pleased to',
-      'announce that crewed flight operations will resume next year.',
-      'Regrettably, candidates from the 1976 selection group will not be',
-      'considered for assignment, owing to age requirements.',
-      '',
-      'Please accept the enclosed pen as a token of our gratitude for your',
-      'many years of service.',
-    ]), '10/06/1998'),
-  ]);
+  const BIN = D('Recycle Bin', []);   // empty: the old password note and letter belonged to the shelved rocket story
+  // The case notes: his "doctor's" session logs, left on his own disk by the care software (C:\Program Files\Lucid Care\sessions).
+  // The story is only hinted at: the patient has no name here, only a number, and the notes get stranger the further the save has got
+  // (window.SCF_GLITCH.stage(), js/glitch.js); with every level unlocked by Admin settings they are all there.
+  const HEAD = (n, date) => ['LUCID CARE  |  SESSION LOG', 'PATIENT: S-0417              ATTENDING: DR. LIN', 'SESSION: ' + n + '                   ' + date, '-----------------------------------------------', ''];
+  const NOTE = (n, date, lines) => F('session_' + n + '.log', T(HEAD(n, date).concat(lines)), date);
+  const NOTES = [
+    NOTE('01', '02/06/2023', ['Patient oriented to place, not to date.', 'Reports a recurring dream: "a tall black building".', 'Reports waking up "somewhere else" for a moment, then here.', '', 'Assessment: early-onset memory disorder, progressive.', 'Plan: structured memory training. Begin with the', 'checkerboard module. Encourage the diary.']),
+    NOTE('02', '03/14/2023', ['Patient completed the first module. Within expected range.', 'Asked why the sky "loads in late" in the mornings.', 'Reassured. Phrase noted.', '', 'Diary entries consistent with diagnosis.', 'Patient believes the diary. Good.']),
+    NOTE('03', '05/02/2023', ['Episode reported. Patient says the surfaces "lost their', 'colour" for several seconds. "Everything was grey, like', 'it was not finished."', 'Explained: a known symptom. Breathing exercise given.', '', 'Memory suppression dose increased   0.4 -> 0.6']),
+    NOTE('04', '07/19/2023', ['Patient again describes the black tower.', 'New details: rows of pods, red light, "people asleep', 'in them". Says one of the pods was his.', '', 'Patient asked whether I am real.', 'I said yes.', '', 'Note: do not let him ask that again.']),
+    NOTE('05', '09/02/2023', ['Patient found the grey stairwell. Not scheduled.', 'Asset coverage in that sector is below threshold.', 'Patch requested.', '', 'Dose increased   0.6 -> 0.9', 'Stamp integrity  71%']),
+    NOTE('06', '11/30/2023', ['Patient has stopped describing the tower.', 'He draws it instead. Every page.', '', 'Environment recompiled after every session now.', 'Compile errors are rising.', '', '  ERROR: shader compilation failed', '         subject memory mismatch']),
+    NOTE('07', '12/01/2023', ['Diagnosis: no abnormality.', '', '', 'Maintain diagnosis.']),
+  ];
+  // the breaches (js/save.js SCF_BREACH): each one the player opens leaves a log of its own after 07. Written by the care software, not by him.
+  const BRK = (id) => { try { if (window.SCF_BREACH) return SCF_BREACH.has(id); const d = window.SCF_SAVE && SCF_SAVE.all(); return !!(d && d[{ cinema: 'breachCinema', sat: 'breachSat', hub: 'breachHub' }[id]]); } catch (e) { return false; } };
+  const STAMP = () => { try { return window.SCF_BREACH ? SCF_BREACH.stamp() : 71; } catch (e) { return 71; } };
+  const LATE_NOTES = () => {
+    const out = [];
+    if (BRK('cinema')) out.push(NOTE('08', '12/02/2023', ['Subject synchronised with the projection.', 'Pool asset failed to recompile.', 'Do not show session footage to subject again.', '', 'Unscheduled access: BACKSTAGE.', 'Subject was seen above the rigging. Not alone.', '', 'Stamp integrity  ' + STAMP() + '%']));
+    if (BRK('sat')) out.push(NOTE('09', '12/03/2023', ['Relay 0417 offline.', 'Lunar asset reverted to placeholder colour.', 'Patch denied.', '', 'Subject fell back into the stairwell sector.', 'He did not ask where he had been.', '', 'Stamp integrity  ' + STAMP() + '%']));
+    return out;
+  };
+  const SESS = D('sessions', []);
+  ROOT.kids.find((k) => k.name === 'Program Files').kids.push(D('Lucid Care', [F('readme.txt', T(['Lucid Care Patient Monitor 2.1', '', 'This folder is kept up to date remotely.', 'Do not open. Do not move. Do not delete.']), '01/09/2023'), SESS]));
+  function syncNotes() {
+    let st = 0; try { st = window.SCF_GLITCH ? SCF_GLITCH.stage() : 0; } catch (e) { st = 0; }
+    const all = !!(window.SCF_SAVE && SCF_SAVE.get('allLevels')), n = all ? NOTES.length : Math.max(2, Math.min(NOTES.length, st - 1));
+    SESS.kids = NOTES.slice(0, n).concat(LATE_NOTES()); SESS.kids.forEach((k) => { k.parent = SESS; });
+  }
   ROOT.kids.forEach(function link(n) { if (n.type === 'dir') n.kids.forEach((k) => { k.parent = n; link(k); }); });
   ROOT.kids.forEach((k) => { k.parent = ROOT; });
   BIN.kids.forEach((k) => { k.parent = BIN; });
@@ -137,7 +124,11 @@
 
   // ---------------------------------------------------------------- look
   const ICON = {
-    computer: 'img/pc/computer.png', bin: 'img/pc/recycle_bin.png', netscape: 'img/pc/netscape.png',
+    stairs: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges"><rect x="2" y="2" width="28" height="28" fill="#111" stroke="#c0c0c0" stroke-width="2"/><path d="M5 26h6v-5h6v-5h6v-5h4v15z" fill="#8a8a8a"/><rect x="22" y="4" width="6" height="7" fill="#fffaf0"/></svg>'),
+    // (2026-12-10, user: no real Windows / Netscape marks, for copyright: these three are drawn here, the old PNGs in img/pc are no longer used)
+    computer: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges"><rect x="5" y="3" width="22" height="17" fill="#d8d0bc" stroke="#000"/><rect x="8" y="6" width="16" height="11" fill="#0a5a5a" stroke="#555"/><path d="M10 15h3v-3h3v-3h3v-2h2v8z" fill="#7fe0c8"/><rect x="12" y="20" width="8" height="3" fill="#bdb49e" stroke="#000"/><rect x="3" y="24" width="26" height="5" fill="#d8d0bc" stroke="#000"/><path d="M6 26h20M6 27.5h14" stroke="#7a735f"/><rect x="22" y="18" width="3" height="1" fill="#2b2"/></svg>'),
+    bin: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges"><path d="M6 8h20l-2 21H8z" fill="#c9c9c9" stroke="#000"/><path d="M10 9l1 19M14 9l.5 19M18 9l-.5 19M22 9l-1 19M7 14h18M7.5 20h17M8 25.5h16" stroke="#7d7d7d"/><rect x="4" y="5" width="24" height="3" fill="#e4e4e4" stroke="#000"/><path d="M12 3h8v2h-8z" fill="#9a9a9a" stroke="#000"/></svg>'),
+    netscape: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges"><circle cx="16" cy="16" r="13" fill="#1d5fb8" stroke="#000"/><path d="M16 3v26M3 16h26M5.5 9h21M5.5 23h21" stroke="#9cc8ff"/><ellipse cx="16" cy="16" rx="6" ry="13" fill="none" stroke="#9cc8ff"/><path d="M9 11l4-2 3 3-1 4-4 1-2-3zM19 17l5-1 2 4-4 4-3-2z" fill="#3fa34d" stroke="#1d5a28"/><path d="M22 5l7-2-2 7z" fill="#f2c94c" stroke="#000"/></svg>'),
     folder: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges"><path d="M2 8h11l2 3h15v17H2z" fill="#c8a400" stroke="#000"/><path d="M2 13h28v15H2z" fill="#fde26b" stroke="#000"/></svg>'),
     file: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges"><path d="M7 3h13l6 6v20H7z" fill="#fff" stroke="#000"/><path d="M20 3v6h6" fill="#ccc" stroke="#000"/><path d="M10 13h12M10 16h12M10 19h12M10 22h8" stroke="#000080"/></svg>'),
     dos: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges"><rect x="2" y="5" width="28" height="22" fill="#c0c0c0" stroke="#000"/><rect x="2" y="5" width="28" height="4" fill="#000080"/><rect x="4" y="11" width="24" height="14" fill="#000"/><path d="M6 15h4M6 19h10" stroke="#c0c0c0" stroke-width="2"/></svg>'),
@@ -164,7 +155,7 @@
 #pcos .bar{position:absolute;left:0;right:0;bottom:0;height:32px;display:flex;align-items:center;gap:4px;padding:0 3px;z-index:40;border-top:2px solid #fff}
 #pcos .pwr{width:30px;height:26px;padding:0;display:flex;align-items:center;justify-content:center;color:#b00;font-weight:bold;font-size:15px}
 #pcos .start{font-weight:bold;display:flex;align-items:center;gap:5px;height:26px}
-#pcos .start i{width:16px;height:14px;background:conic-gradient(#e33 0 25%,#3a3 0 50%,#ec3 0 75%,#36d 0);display:inline-block;transform:skewX(-8deg)}
+#pcos .start i{width:16px;height:14px;display:inline-block;background:url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 14%22 shape-rendering=%22crispEdges%22%3E%3Cpath d=%22M1 13h4V9h4V5h4V1h2v12z%22 fill=%22%23008080%22 stroke=%22%23000%22/%3E%3C/svg%3E') center/contain no-repeat}
 #pcos .tasks{display:flex;gap:3px;flex:1;overflow:hidden}
 #pcos .tasks button{width:160px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:26px}
 #pcos .tray{height:24px;display:flex;align-items:center;padding:0 10px}
@@ -222,7 +213,7 @@
     const icons = el('div', 'icons'); scr.appendChild(icons);
     const items = [
       ['computer', 'My Computer', () => explorer(ROOT)], ['folder', 'My Documents', () => explorer(find(ROOT, 'My Documents'))],
-      ['bin', 'Recycle Bin', () => explorer(BIN)], ['netscape', 'Netscape Navigator', netscape], ['dos', 'MS-DOS Prompt', dos],
+      ['bin', 'Recycle Bin', () => explorer(BIN)], ['netscape', 'NetWalker', netscape], ['dos', 'Command Prompt', dos], ['stairs', 'STAIRS.EXE', stairs],
     ];
     for (const [ic, name, fn] of items) icons.appendChild(iconEl(ic, name, fn, icons));
     const bar = el('div', 'bar bev'); scr.appendChild(bar);
@@ -230,7 +221,7 @@
     const start = el('button', 'start', '<i></i>Start'); bar.appendChild(start);
     bar.appendChild(el('div', 'tasks'));
     const tray = el('div', 'tray inset', ''); bar.appendChild(tray); clock(tray);
-    const menu = el('div', 'menu bev', '<div class="side">Windows 95</div><ul><li data-a="docs"><img src="' + ICON.folder + '">Documents</li><li data-a="dos"><img src="' + ICON.dos + '">MS-DOS Prompt</li><li data-a="np"><img src="' + ICON.netscape + '">Netscape Navigator</li><hr><li data-a="off"><img src="' + ICON.computer + '">Shut Down...</li></ul>');
+    const menu = el('div', 'menu bev', '<div class="side">Lucid 95</div><ul><li data-a="docs"><img src="' + ICON.folder + '">Documents</li><li data-a="dos"><img src="' + ICON.dos + '">Command Prompt</li><li data-a="np"><img src="' + ICON.netscape + '">NetWalker</li><hr><li data-a="off"><img src="' + ICON.computer + '">Shut Down...</li></ul>');
     menu.hidden = true; scr.appendChild(menu);
     start.onclick = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; start.classList.toggle('dn', !menu.hidden); };
     menu.onclick = (e) => { const li = e.target.closest('li'); if (!li) return; menu.hidden = true; start.classList.remove('dn'); ({ docs: () => explorer(find(ROOT, 'My Documents')), dos, np: netscape, off: shutDown })[li.dataset.a](); };
@@ -300,18 +291,109 @@
     W8.d.querySelector('div:last-child button').onclick = W8.close;
   }
   function netscape() {
-    const W8 = win('Netscape - [Welcome to World Wide Web]', ICON.netscape, 560, 400);
+    const W8 = win('NetWalker - [Welcome to World Wide Web]', ICON.netscape, 560, 400);
     W8.d.insertAdjacentHTML('beforeend', '<div class="mb"><span>File</span><span>Edit</span><span>View</span><span>Go</span><span>Help</span></div><div class="body inset" style="background:#000"><canvas class="static" width="140" height="100"></canvas></div><div class="status"><div class="inset">Document: Done</div></div>');
     const c = W8.d.querySelector('canvas'), g = c.getContext('2d'), img = g.createImageData(140, 100);
     const t = setInterval(() => { for (let i = 0; i < img.data.length; i += 4) { const v = Math.random() * 255 | 0; img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255; } g.putImageData(img, 0, 0); }, 120);
     W8.onClose = () => clearInterval(t);
   }
   // ---------------------------------------------------------------- MS-DOS
+  // ---------------------------------------------------------------- STAIRS.EXE: the game on his desktop
+  // The dream, as a little game: grey steps going up, the man hopping from one to the next (he bounces by himself; arrows or A/D steer,
+  // off one side and in at the other). Miss and fall off the bottom: "at the bottom again" (from step 30 on, back to the landing at 30).
+  // Step 60 is the top: a door of light, and behind it the root password (Dr. Lin put it there "as a joke"; see The game.txt).
+  // Won once (SCF_SAVE stairsTop), the title screen shows the password straight away.
+  const STAIRS_GOAL = 60, STAIRS_CHECK = 30;
+  function stairs() {
+    const W8 = win('STAIRS.EXE', ICON.stairs, 452, 500);
+    W8.d.insertAdjacentHTML('beforeend', '<div class="body inset" style="background:#000;overflow:hidden;display:flex;align-items:center;justify-content:center"><canvas width="420" height="440" style="image-rendering:pixelated;max-width:100%;max-height:100%"></canvas></div>');
+    const cv = W8.d.querySelector('canvas'), x = cv.getContext('2d'), CW = 420, CH = 440;
+    const won = () => { try { return !!(window.SCF_SAVE && SCF_SAVE.get('stairsTop')); } catch (e) { return false; } };
+    const LINES = { 12: 'Where are you going?', 24: 'There is no top. You know that.', 36: 'Come back down. Please.', 48: 'You will not like what is up there.', 56: 'Stop.' };
+    let G = null, keys = {}, raf = 0, last = 0, mode = 'title', msg = '', msgT = 0, check = 0, flick = 0;
+    function level(from) {   // the steps, from the floor (or the landing) up: each one a little higher than the last, narrower and livelier further up
+      const P = []; let y = CH - 30;
+      P.push({ x: CW / 2 - 60, y, w: 120, n: from, vx: 0, crumble: false, gone: false });
+      for (let n = from + 1; n <= STAIRS_GOAL; n++) {
+        const k = n / STAIRS_GOAL; y -= 62 + Math.random() * 30 * (0.5 + k);
+        const w = n === STAIRS_GOAL ? 110 : Math.max(46, 92 - k * 40 + Math.random() * 18);
+        P.push({ x: Math.random() * (CW - w), y, w, n, vx: n > 18 && n < STAIRS_GOAL && Math.random() < 0.25 + k * 0.3 ? (Math.random() < 0.5 ? -1 : 1) * (40 + 70 * k) : 0,
+          crumble: n > 26 && n < STAIRS_GOAL && n !== STAIRS_CHECK && Math.random() < 0.2, gone: false });
+      }
+      return P;
+    }
+    function start(from) {
+      const P = level(from);
+      G = { P, px: P[0].x + P[0].w / 2, py: P[0].y, vx: 0, vy: -620, cam: 0, best: from, t: 0 };
+      mode = 'play'; msg = from ? 'The landing. Step ' + from + '.' : ''; msgT = from ? 2 : 0;
+    }
+    function step(dt) {
+      const g = G; g.t += dt;
+      const dir = (keys.ArrowRight || keys.d ? 1 : 0) - (keys.ArrowLeft || keys.a ? 1 : 0);
+      g.vx += (dir * 320 - g.vx) * Math.min(1, dt * 10); g.px += g.vx * dt;
+      if (g.px < -8) g.px += CW + 16; if (g.px > CW + 8) g.px -= CW + 16;
+      const oy = g.py; g.vy += 1400 * dt; g.py += g.vy * dt;
+      for (const p of g.P) {
+        if (p.vx) { p.x += p.vx * dt; if (p.x < 0 || p.x + p.w > CW) { p.vx = -p.vx; p.x = Math.max(0, Math.min(CW - p.w, p.x)); } }
+        if (p.gone || g.vy <= 0 || oy > p.y || g.py < p.y || g.px < p.x - 6 || g.px > p.x + p.w + 6) continue;
+        g.py = p.y; g.vy = -620;
+        if (p.crumble) p.gone = true;
+        if (p.n > g.best) { g.best = p.n; if (LINES[p.n]) { msg = LINES[p.n]; msgT = 2.6; flick = 0.25; } if (p.n === STAIRS_CHECK) check = STAIRS_CHECK; }
+        if (p.n === STAIRS_GOAL) { mode = 'top'; g.vy = 0; try { if (window.SCF_SAVE) SCF_SAVE.set('stairsTop', true); if (window.SCF_BREACH) SCF_BREACH.set('hub'); } catch (e) {} return; }
+      }
+      const want = g.py - CH * 0.55; if (want < g.cam) g.cam = want;   // the view only ever goes up
+      if (g.py - g.cam > CH + 30) { mode = 'fell'; msgT = 0; }
+      if (msgT > 0) msgT -= dt; if (flick > 0) flick -= dt;
+    }
+    const txt = (s, y, size, col) => { x.fillStyle = col || '#ddd'; x.font = (size || 16) + 'px "Courier New",monospace'; x.textAlign = 'center'; x.fillText(s, CW / 2, y); };
+    function draw() {
+      x.fillStyle = '#0b0b0d'; x.fillRect(0, 0, CW, CH);
+      if (mode === 'title') {
+        txt('S T A I R S', 120, 34, '#e8e8e8'); txt('Climb to the top.', 170, 15, '#9a9a9a');
+        txt('<- ->  or  A D   to steer', 200, 14, '#9a9a9a'); txt('You jump by yourself.', 222, 14, '#9a9a9a');
+        txt('PRESS SPACE OR CLICK', 300, 16, (Date.now() / 500 | 0) % 2 ? '#fff' : '#777');
+        if (won()) { txt('You have been to the top.', 360, 14, '#cfc'); txt('ROOT PASSWORD:  WAKEUP', 386, 18, '#fff'); }
+        return;
+      }
+      const g = G, cam = g.cam;
+      // far stairs going every way, as in the dream: drawn, never reached
+      x.strokeStyle = '#1d1d22'; x.lineWidth = 2;
+      for (let i = 0; i < 9; i++) { const yy = ((i * 97 - cam * 0.3) % 700 + 700) % 700 - 100; x.beginPath(); for (let s = 0; s < 8; s++) { x.lineTo(i * 53 % CW + s * 14, yy - s * 10); x.lineTo(i * 53 % CW + s * 14 + 14, yy - s * 10); } x.stroke(); }
+      for (const p of g.P) {
+        if (p.gone) continue; const y = p.y - cam; if (y < -20 || y > CH + 20) continue;
+        if (p.n === STAIRS_GOAL) { const gr = x.createRadialGradient(p.x + p.w / 2, y - 40, 4, p.x + p.w / 2, y - 40, 90); gr.addColorStop(0, 'rgba(255,252,240,.95)'); gr.addColorStop(1, 'rgba(255,252,240,0)'); x.fillStyle = gr; x.fillRect(p.x - 60, y - 140, p.w + 120, 150); x.fillStyle = '#fffaf0'; x.fillRect(p.x + p.w / 2 - 16, y - 58, 32, 58); }
+        x.fillStyle = p.crumble ? '#5a5a5e' : p.n === STAIRS_CHECK ? '#8d8d92' : '#77777c'; x.fillRect(p.x, y, p.w, 9);
+        x.fillStyle = '#3c3c40'; x.fillRect(p.x, y + 9, p.w, 5);
+        if (p.crumble) { x.fillStyle = '#2a2a2e'; for (let i = 8; i < p.w; i += 13) x.fillRect(p.x + i, y + 1, 2, 7); }
+      }
+      // him: a small grey figure
+      const px = g.px, py = g.py - cam;
+      x.fillStyle = '#d8d8d8'; x.fillRect(px - 4, py - 18, 8, 11); x.beginPath(); x.arc(px, py - 22, 4.5, 0, 7); x.fill();
+      x.fillRect(px - 4, py - 7, 3, 7); x.fillRect(px + 1, py - 7, 3, 7);
+      x.fillStyle = 'rgba(0,0,0,.6)'; x.fillRect(0, 0, CW, 22); txt('STEP ' + g.best + ' / ' + STAIRS_GOAL, 16, 14, '#bbb');
+      if (msgT > 0) { x.globalAlpha = Math.min(1, msgT); txt(msg, CH - 22, 15, '#e9eef0'); x.globalAlpha = 1; }
+      if (flick > 0 && Math.random() < 0.5) { x.fillStyle = 'rgba(255,0,255,.18)'; x.fillRect(0, Math.random() * CH, CW, 20 + Math.random() * 60); }
+      if (mode === 'fell') { x.fillStyle = 'rgba(0,0,0,.7)'; x.fillRect(0, 0, CW, CH); txt('You are at the bottom again.', 190, 16, '#ddd'); txt('PRESS SPACE OR CLICK', 250, 14, '#888'); }
+      if (mode === 'top') {
+        x.fillStyle = 'rgba(255,252,240,.94)'; x.fillRect(0, 0, CW, CH);
+        txt('You reached the top.', 150, 18, '#333'); txt('Behind the door, a note:', 190, 14, '#555');
+        txt('ROOT PASSWORD', 250, 16, '#222'); txt('W A K E U P', 290, 30, '#000');
+        txt('Write it down. You will forget.', 350, 13, '#666');
+      }
+    }
+    function loop(ms) { const dt = Math.min(0.033, last ? (ms - last) / 1000 : 0.016); last = ms; if (mode === 'play') step(dt); draw(); raf = requestAnimationFrame(loop); }
+    function go() { if (mode === 'title') start(0); else if (mode === 'fell') start(check); else if (mode === 'top') { mode = 'title'; check = 0; } }
+    W8.onKey = (e) => { const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; keys[k] = true; if (k === ' ' || k === 'Enter') go(); };
+    W8.onKeyUp = (e) => { const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; keys[k] = false; };
+    cv.addEventListener('mousedown', go);
+    W8.onClose = () => cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(loop);
+  }
   function dos() {
-    const W8 = win('MS-DOS Prompt', ICON.dos, 640, 400);
+    const W8 = win('Command Prompt', ICON.dos, 640, 400);
     W8.d.insertAdjacentHTML('beforeend', '<div class="body dos"></div>');
     const out = W8.d.querySelector('.dos');
-    let cwd = ROOT, line = '', mode = 'cmd', tries = 0, hist = [], hi = 0, done = false, text = 'Microsoft(R) Windows 95\n   (C)Copyright Microsoft Corp 1981-1995.\n\n';
+    let cwd = ROOT, line = '', mode = 'cmd', tries = 0, hist = [], hi = 0, done = false, text = 'Lucid(R) 95\n   (C)Copyright Lucid Systems 1981-1995.\n\n';
     const prompt = () => (mode === 'pass' ? 'Password: ' : (cwd === ROOT ? 'C:\\' : pathOf(cwd)) + '>');
     const draw = () => { out.innerHTML = esc(text) + '<span class="ln">' + esc(prompt() + (mode === 'pass' ? '*'.repeat(line.length) : line)) + '</span>' + (done ? '' : '<span class="cur"></span>'); out.scrollTop = out.scrollHeight; };
     const say = (t) => { text += t + '\n'; };
@@ -321,7 +403,7 @@
       // help, HELP, -help, /help, ##help, /?, ?... any case, any marks around it
       if (c.replace(/[^a-z]/g, '') === 'help' || /^[\/\-#!?.]*\?$/.test(c)) { say('  DIR      list files\n  CD       change directory  (CD .. goes up, CD \\ to the top)\n  TYPE     show a text file\n  CLS      clear the screen\n  VER      version\n  SU       become root (administrator)\n  EXIT     close this window\n'); return; }
       if (c === 'cls') { text = ''; return; }
-      if (c === 'ver') { say('\nWindows 95. [Version 4.00.950]\n'); return; }
+      if (c === 'ver') { say('\nLucid 95. [Version 4.00.950]\n'); return; }
       if (c === 'exit') { W8.close(); return; }
       if (c === 'echo') { say(arg); return; }
       if (c === 'whoami') { say('user'); return; }
@@ -356,14 +438,27 @@
       const v = line; line = '';
       if (mode === 'pass') {
         text += 'Password: ' + '*'.repeat(v.length) + '\n'; mode = 'cmd';
-        if (PASS.includes(v.toLowerCase().replace(/[\s\-_.]/g, ''))) { upload(); return; }
-        tries++; say('su: Authentication failure' + (tries >= 3 ? '\n(He threw the note away. Things that are thrown away are not always gone.)' : '') + '\n'); return;
+        if (PASS.includes(v.toLowerCase().replace(/[\s\-_.]/g, ''))) { if (window.SCF_BREACH && !SCF_BREACH.canUpload()) blocked(); else upload(); return; }
+        tries++; say('su: Authentication failure' + (tries >= 1 ? '\n(The password is at the top of the stairs: STAIRS.EXE, on the desktop.)' : '') + '\n'); return;
       }
       text += prompt() + v + '\n'; if (v.trim()) { hist.push(v); hi = hist.length; } run(v);
     }
+    // The password is right, but the stamp still holds: fewer than SCF_BREACH.NEED breaches open (js/save.js). The one time the game
+    // shows the stamp's number. Each hook names its place only by a word or two; the lines under it hint at the ones still holding.
+    function blocked() {
+      const B = window.SCF_BREACH, pct = B.stamp(), dots = (s, n) => s + ' ' + '.'.repeat(Math.max(2, n - s.length)) + ' ';
+      const HOOKS = [['cinema', 'PROJECTION', 'The film is still playing.'], ['sat', 'RELAY 0417', 'Something above the moon is still broadcasting.'], ['hub', 'STAIRS', 'There is still a top to the stairs.']];
+      say('\nroot@localhost: access granted.\n\n' + dots('Verifying stamp integrity', 31) + pct + '%\n\nUPLOAD BLOCKED - STAMP INTEGRITY ' + pct + '%\n');
+      for (const h of HOOKS) say('  HOOK  ' + dots(h[1], 22) + (B.has(h[0]) ? 'BROKEN' : 'HOLDING'));
+      say('\n' + B.count() + (B.count() === 1 ? ' hook' : ' hooks') + ' broken. The upload needs ' + B.NEED + '.\n');
+      for (const h of HOOKS) if (!B.has(h[0])) say('(' + h[2] + ')');
+      say('');
+      try { if (window.SCF_SAVE) SCF_SAVE.set('uploadBlocked', true); } catch (e) {}
+    }
     // the way out
     function upload() {
-      done = true; const steps = ['', 'root@localhost: access granted.', '', 'Locating memory banks ........ OK', 'Mapping hippocampal index ..... FRAGMENTED', 'Rebuilding index from diary ... OK', '', 'UPLOADING CONSCIOUSNESS'];
+      try { const s = window.SCF_SAVE; if (s && window.SCF_BREACH) { s.set('uploadBreaches', SCF_BREACH.list()); s.set('uploadBlocked', false); } } catch (e) {}
+      done = true; const steps = ['', 'root@localhost: access granted.', '', 'Locating memory banks ........ OK', 'Mapping hippocampal index ..... FRAGMENTED', 'Rebuilding index from diary ... OK', 'Verifying diagnosis ........... MISMATCH', '', 'WARNING: shader compilation failed', '         subject memory mismatch', 'Ignoring warning .............. OK', '', 'UPLOADING CONSCIOUSNESS'];
       let i = 0, pct = 0; out.classList.add('up');
       const t1 = setInterval(() => {
         if (i < steps.length) { say(steps[i++]); draw(); return; }
@@ -389,18 +484,18 @@
     draw();
   }
   // ---------------------------------------------------------------- out: into the black tower
-  // The upload done, the screen goes white, then black, and he is somewhere else: blacktower.html, in a pod (its opening is his waking).
+  // The upload done, the screen goes white, then black, and he is somewhere else: hospital.html, in a hospital bed (and from there, the tower).
   function wake() {
     try { const s = window.SCF_SAVE; if (s) s.set('uploaded', true); } catch (e) {}
     const end = el('div', 'end', ''); root.appendChild(end);
     requestAnimationFrame(() => { end.style.opacity = '1'; });
     setTimeout(() => { scr.remove(); end.classList.add('dark'); }, 1800);
-    setTimeout(() => { (window.scfGo ? scfGo('blacktower.html') : (location.href = 'blacktower.html')); }, 2600);
+    setTimeout(() => { (window.scfGo ? scfGo('hospital.html') : (location.href = 'hospital.html')); }, 2600);   // first the hospital (js/hospital.js); its hidden computer leads on to the tower
   }
   // ---------------------------------------------------------------- on and off
   function shutDown() {
     for (const W8 of wins.slice()) W8.close();
-    const b = el('div', 'bye', 'Windows is shutting down...'); scr.appendChild(b);
+    const b = el('div', 'bye', 'Lucid is shutting down...'); scr.appendChild(b);
     setTimeout(() => { b.innerHTML = "It's now safe to turn off<br>your computer."; }, 1400);
     setTimeout(() => close(), 3200);
   }
@@ -410,11 +505,11 @@
     if (window.PCOS.onClose) window.PCOS.onClose();
   }
   function openOS() {
-    build(); if (openFlag) return; openFlag = true; root.hidden = false;
+    build(); if (openFlag) return; openFlag = true; root.hidden = false; syncNotes();
     try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) {}
     window.dispatchEvent(new Event('blur'));   // every scene lets go of held keys
     desktop(); scr.classList.add('on');
-    const sp = el('div', 'splash', 'Windows 95<small>Starting...</small><div class="pb"><i></i></div>'); scr.appendChild(sp);
+    const sp = el('div', 'splash', 'Lucid 95<small>Starting...</small><div class="pb"><i></i></div>'); scr.appendChild(sp);
     booting = setTimeout(() => sp.remove(), 1700);
   }
   // every key goes to the computer while it is open (registered before js/gmenu.js, so it hears them first)
@@ -424,6 +519,6 @@
     e.stopImmediatePropagation(); e.preventDefault();
     if (focusWin && focusWin.onKey) focusWin.onKey(e);
   }, true);
-  addEventListener('keyup', (e) => { if (openFlag && !/^F\d+$/.test(e.key)) e.stopImmediatePropagation(); }, true);
+  addEventListener('keyup', (e) => { if (openFlag && !/^F\d+$/.test(e.key)) { e.stopImmediatePropagation(); if (focusWin && focusWin.onKeyUp) focusWin.onKeyUp(e); } }, true);
   window.PCOS = { open: openOS, close, isOpen: () => openFlag, onClose: null };
 })();

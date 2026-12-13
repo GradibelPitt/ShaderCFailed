@@ -10,6 +10,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { MeshBVH } from 'three-mesh-bvh';
 import { buildRiverHall } from './riverhall.js';
 import { buildMirror } from './ps2mirror.js';
+import { makePoolFlood } from './poolflood.js';
 let MIR = null;   // the mirror pool behind the glass at the end of the low pink tube (js/ps2mirror.js), made once the room is built
 
 /* ------------------------------------------------------------------ */
@@ -301,13 +302,25 @@ floorPiece(-RX, PZ0, -PX, PZ1, 0, matDeck, deckReg);
 floorPiece(PX, PZ0, RX, PZ1, 0, matDeck, deckReg);
 
 // ceilings
-function ceiling(z0, z1) {
+// (hole: a square left open, { x, z, s } its middle and half-width, where a panel of its own sits until it comes down: js/poolflood.js)
+function ceiling(z0, z1, hole) {
   const cols = Math.round(2 * RX / 0.6), rows = Math.round((z1 - z0) / 0.6);
   const mat = std({ map: ceilingTex(cols, rows), roughness: 0.96, color: 0xa9b3ab });
-  const geo = new THREE.PlaneGeometry(2 * RX, z1 - z0); geo.rotateX(Math.PI / 2);
+  let geo;
+  if (!hole) { geo = new THREE.PlaneGeometry(2 * RX, z1 - z0); geo.rotateX(Math.PI / 2); }
+  else {
+    const W = 2 * RX, Dz = z1 - z0, zc = (z0 + z1) / 2, sh = new THREE.Shape(), hp = new THREE.Path(), lx = hole.x, ly = hole.z - zc, s = hole.s;
+    sh.moveTo(-W / 2, -Dz / 2); sh.lineTo(W / 2, -Dz / 2); sh.lineTo(W / 2, Dz / 2); sh.lineTo(-W / 2, Dz / 2); sh.closePath();
+    hp.moveTo(lx - s, ly - s); hp.lineTo(lx - s, ly + s); hp.lineTo(lx + s, ly + s); hp.lineTo(lx + s, ly - s); hp.closePath(); sh.holes.push(hp);
+    geo = new THREE.ShapeGeometry(sh); const ps = geo.attributes.position, uv = geo.attributes.uv;
+    for (let k = 0; k < ps.count; k++) uv.setXY(k, (ps.getX(k) + W / 2) / W, (ps.getY(k) + Dz / 2) / Dz);
+    geo.rotateX(Math.PI / 2);
+  }
   ceilMeshes.push(add(geo, mat, 0, H, (z0 + z1) / 2, { cast: false, col: true }));
+  return mat;
 }
-ceiling(Z0, Z1); ceiling(Z1, Z2);
+const CEIL_HOLE = { x: -2.1, z: 16.9, s: 0.3 };   // above the pool: the panel that falls when the lever is pulled (js/poolflood.js)
+ceiling(Z0, Z1); const poolCeilMat = ceiling(Z1, Z2, CEIL_HOLE);
 // portal between the two halls
 rbox(0.5, H, 0.5, 0.06, M.trim, -RX + 0.25, H / 2, Z1);
 rbox(0.5, H, 0.5, 0.06, M.trim, RX - 0.25, H / 2, Z1);
@@ -634,11 +647,14 @@ SAVE.set('scene', 'playroom');
 if (window.SCF_PROG) window.SCF_PROG.where(() => (RH.k > 0.5 ? 'river' : 'pool'));   // the G book's Progress page: up the shaft is the river, the rest is the pool   // Continue on the main menu brings you back here
 let small = !!SAVE.get('small');   // changes with the size gun (window.__sizeGunScene below)
 // Behind the pool: a round mesh door hanging open low on the deep-end wall, and behind it a pipe and a small flooded maze under the deck.
-// The way in is a circle GR.r across: someone your usual size (taller than it is wide) does not fit; shrunk, you swim straight in.
-const GR = { x: 2.0, y: -2.2, r: 0.24 };
-const MZ = { C: 0.7, NX: 7, NZ: 8, IN: 3, y0: -2.5, y1: -1.95, z0: PZ1 + 0.5 };
+// The way in is a circle GR.r across, wide enough to swim straight in at your usual size (user 2026-12-13: no shrinking needed to get in).
+const GR = { x: 2.0, y: -2.26, r: 0.29 };
+const MZ = { C: 0.7, NX: 7, NZ: 8, IN: 3, y0: -2.62, y1: -1.95, z0: PZ1 + 0.5 };
 MZ.x0 = GR.x - (MZ.IN + 0.5) * MZ.C; MZ.x1 = MZ.x0 + MZ.NX * MZ.C; MZ.z1 = MZ.z0 + MZ.NZ * MZ.C;
-const inMaze = (x, z) => z > PZ1 - 0.02 && z < MZ.z1 + 0.05 && x > MZ.x0 - 0.05 && x < MZ.x1 + 0.05;
+let PF = null;   // js/poolflood.js: the small door and the slots behind it, the lever, the flood (made below, with the maze)
+const inMaze = (x, z) => (z > PZ1 - 0.02 && z < MZ.z1 + 0.05 && x > MZ.x0 - 0.05 && x < MZ.x1 + 0.05) || (!!PF && PF.inNook(x, z));
+// the second, much smaller door: in the outer wall of one cell on the maze's right-hand side, halfway along (user 2026-12-13)
+const SDOOR = { cell: 4 * MZ.NX + 6, x: MZ.x1 - 0.035, z: MZ.z0 + 4.5 * MZ.C, y0: MZ.y0 };
 let lifebuoy;
 (function buildPool() {
   const rows = Math.round(-PBOT / TILE), lenCols = Math.round((PZ1 - PZ0) / TILE), widCols = Math.round(2 * PX / TILE);
@@ -682,9 +698,8 @@ let lifebuoy;
 /* ------------------------------------------------------------------ */
 // On the deck in the far left corner, past the deep end and away from the slides: a white plastic sun lounger, its back toward the wall
 // (E sits you down on it, E or a step gets you up), and around it alphabet blocks, some stacked into little staircases like the ones in the
-// checkerboard rooms. Crouch against one of those and your size changes, as it does there. Nothing says so.
+// checkerboard rooms. Just toys now (user 2026-12-13): crouching by them no longer changes your size.
 const LOUNGER = { x: -5.55, z0: 22.6, z1: 24.5, seatY: 0.34, seatZ: 23.2 };
-const ABC_STAIRS = [];   // { x, z, r }: where the little staircases stand (for the crouch)
 {
   const L = LOUNGER, W = 0.66, white = std({ color: 0xf2f2ee, roughness: 0.35 }), x0 = L.x - W / 2, x1 = L.x + W / 2, zh = 23.85;
   for (const x of [x0 + 0.04, x1 - 0.04]) { add(new THREE.BoxGeometry(0.04, 0.05, zh - L.z0), white, x, L.seatY - 0.03, (L.z0 + zh) / 2); for (const z of [L.z0 + 0.06, zh - 0.05]) add(new THREE.BoxGeometry(0.05, L.seatY - 0.04, 0.05), white, x, (L.seatY - 0.04) / 2, z); }   // rails and legs
@@ -709,7 +724,6 @@ const ABC_STAIRS = [];   // { x, z, r }: where the little staircases stand (for 
     const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
     for (let i = 0; i < 3; i++) { for (let j = 0; j <= i; j++) add(blockG, pickM(), (i - 1) * B, B / 2 + j * B, 0, { parent: g, col: false });
       add(new THREE.BoxGeometry(B, (i + 1) * B, B), blockMat[0], (i - 1) * B, (i + 1) * B / 2, 0, { parent: g, cast: false, col: true }).visible = false; }
-    ABC_STAIRS.push({ x, z, r: 0.28 });
   };
   stair(-6.45, 22.75, 0.5); stair(-4.75, 24.35, -2.3);
   for (const [x, y, z, rx, ry, rz] of [[-6.1, B / 2, 23.5, 0, 0.6, 0], [-6.25, B / 2, 23.62, 0, 1.3, 0], [-6.18, B * 1.5, 23.56, 0, 0.2, 0], [-4.9, B / 2, 22.85, 0, 0.9, 0], [-4.62, B * 0.62, 23.25, 0.5, 0.3, 0.9], [-6.7, B / 2, 24.2, 0, 2.1, 0], [-5.2, B / 2, 22.35, 0, 0.35, 0]])
@@ -745,6 +759,14 @@ const mazeMat = new THREE.ShaderMaterial({
   }`,
 });
 const mazePipeMat = mazeMat.clone(); mazePipeMat.uniforms = mazeUni; mazePipeMat.side = THREE.BackSide;
+PF = makePoolFlood({ scene, camera, addCollider, std, RX, H, Z0, Z1, Z2, WATER_Y, PX, PZ0, PZ1, PSTEP, PSHALLOW, PDEEP, CAUSTIC, mazeMat, SAVE: window.SCF_SAVE || { get: () => undefined, set() {} },
+  lampXZ: [LAMP1, LAMP2, LAMP3], door: SDOOR, hole: CEIL_HOLE, ceilMat: poolCeilMat, pixelRatio: () => renderer.getPixelRatio(),
+  audio: () => (AC ? { AC, out: acOut, rev: acRev } : null),
+  fade: (k) => { pfFade = k; },
+  onLeave: () => { try { sessionStorage.setItem('scfFrom', 'poolShaft'); } catch (e) {} if (window.scfGo) window.scfGo('sewer.html#frompool'); else location.href = 'sewer.html#frompool'; },
+  onFloodStart: () => { scene.traverse((m) => { if (m.isMesh && (m.material === waterTop || m.material === waterUnder || m.material === causticMat)) m.visible = false; }); },
+});
+let pfFade = 0;
 (function buildMaze() {
   const { C, NX, NZ, IN, y0, y1, z0, x0 } = MZ, rnd = mulberry32(2611);
   // a perfect maze, carved from the cell the pipe comes into
@@ -771,7 +793,7 @@ const mazePipeMat = mazeMat.clone(); mazePipeMat.uniforms = mazeUni; mazePipeMat
   const cx = (c) => x0 + (c % NX + 0.5) * C, cz = (c) => z0 + (((c / NX) | 0) + 0.5) * C, ym = (y0 + y1) / 2;
   gun.x = cx(far); gun.z = cz(far); gun.y = y0 + 0.07; SHAFT.x = gun.x; SHAFT.z = gun.z;
   // light, baked into the tiles: the pool's glow coming in at the pipe, a few dim green portholes along the way, the gun's glow
-  const lights = [{ x: GR.x, y: GR.y, z: z0 - 0.15, c: [0.42, 0.85, 0.78], r: 0.5, cell: IN }];
+  const lights = [{ x: GR.x, y: GR.y, z: z0 - 0.15, c: [0.42, 0.85, 0.78], r: 0.5, cell: IN }, { x: SDOOR.x - 0.02, y: SDOOR.y0 + 0.12, z: SDOOR.z, c: [0.42, 0.26, 0.2], r: 0.2, cell: SDOOR.cell }];   // (a warm glow out of the small door)
   const lamps = [];
   for (const f of [0.28, 0.52, 0.76]) { const c = path[Math.max(1, Math.min(path.length - 2, Math.round(f * (path.length - 1))))]; if (!lamps.includes(c)) lamps.push(c); }
   lamps.forEach((c, k) => { const fade = 1 - 0.28 * k; lights.push({ x: cx(c), y: y1 - 0.1, z: cz(c), c: [0.20 * fade, 0.55 * fade, 0.36 * fade], r: 0.42, cell: c, lamp: true }); });
@@ -809,7 +831,7 @@ const mazePipeMat = mazeMat.clone(); mazePipeMat.uniforms = mazeUni; mazePipeMat
     }
     // the walls have a thickness (WT): each face stands WH in from the line between two cells, and stops WH short of the corners, where a post fills in
     if (wx[j * (NX + 1) + i]) quad([xa + WH, y0, za + WH], [0, 0, C - WT], [0, H2, 0], [1, 0, 0], c);
-    if (wx[j * (NX + 1) + i + 1]) quad([xa + C - WH, y0, za + WH], [0, 0, C - WT], [0, H2, 0], [-1, 0, 0], c);
+    if (wx[j * (NX + 1) + i + 1] && c !== SDOOR.cell) quad([xa + C - WH, y0, za + WH], [0, 0, C - WT], [0, H2, 0], [-1, 0, 0], c);
     if (wz[(j + 1) * NX + i]) quad([xa + WH, y0, za + C - WH], [C - WT, 0, 0], [0, H2, 0], [0, 0, -1], c);
     if (wz[j * NX + i] && c !== IN) quad([xa + WH, y0, za + WH], [C - WT, 0, 0], [0, H2, 0], [0, 0, 1], c);
   }
@@ -833,6 +855,17 @@ const mazePipeMat = mazeMat.clone(); mazePipeMat.uniforms = mazeUni; mazePipeMat
     for (let k = 0; k < pa.length; k += 9) {
       const v = [0, 1, 2].map((m) => [pa[k + m * 3], pa[k + m * 3 + 1], z0 + WH]);
       tri(v[0], v[1], v[2], [0, 0, 1], IN); cp.push(...v[0], ...v[1], ...v[2]);
+    }
+    const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(cp, 3)); addCollider(cg, null);
+  }
+  // the small door's cell: its outer wall, with the little arched opening in it (js/poolflood.js builds what is behind)
+  {
+    const c = SDOOR.cell, j = (c / NX) | 0, za = z0 + j * C, sh = new THREE.Shape();
+    sh.moveTo(za + WH, y0); sh.lineTo(za + C - WH, y0); sh.lineTo(za + C - WH, y1); sh.lineTo(za + WH, y1); sh.closePath(); sh.holes.push(PF.doorShape());
+    const g = new THREE.ShapeGeometry(sh, 16).toNonIndexed(), pa = g.attributes.position.array, cp = [];
+    for (let k = 0; k < pa.length; k += 9) {
+      const v = [0, 1, 2].map((m) => [SDOOR.x, pa[k + m * 3 + 1], pa[k + m * 3]]);
+      tri(v[0], v[1], v[2], [-1, 0, 0], c); cp.push(...v[0], ...v[1], ...v[2]);
     }
     const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(cp, 3)); addCollider(cg, null);
   }
@@ -886,7 +919,7 @@ const mazePipeMat = mazeMat.clone(); mazePipeMat.uniforms = mazeUni; mazePipeMat
     grate.glow = [door.material, rim]; for (const m of grate.glow) { m.emissive = new THREE.Color(0xd8fff0); m.emissiveIntensity = 0; }   // a faint slow shimmer so it can be found (see frame)
     grate.pivot = pivot; pivot.rotation.y = -1.95 * grate.t;   // shut flat against the wall, or (once opened) hanging open out into the pool
     for (const m of [door, dr, hinge]) { m.castShadow = true; m.receiveShadow = true; }
-    // at your usual size you are taller than the opening is wide, so only the shrunk you fits through (and see stepPlayer: no growing in there)
+    // the opening is wide enough for you at your usual size, and for the shrunk you
   }
 })();
 // under the shaft's mouth and in it: drawn into the middle, the way water rising up a pipe would take you
@@ -897,19 +930,15 @@ function shaftAssist(dt) {
 }
 // near the round door and swimming at it: you are drawn into the middle of the opening, the way water pulls at a drain
 function grateAssist(dt) {
-  if (!small || !player.swim || !grate.open) return;
+  if (!player.swim || !grate.open) return;
   const p = player.pos, f = clamp((p.z - (PZ1 - 0.8)) / 0.8, 0, 1);
   if (f <= 0 || p.z > MZ.z0 + 0.1 || Math.abs(p.x - GR.x) > 0.5 || p.y < GR.y - 0.6 || p.y > GR.y + 0.5) return;
   const k = Math.min(1, dt * 4 * f); p.x += (GR.x - p.x) * k; p.y += (GR.y - H_STAND / 2 - p.y) * k;
 }
-// the shut door is in the way; the open one lets the shrunk you through, and tells the full-size you it is too narrow
+// the shut door is in the way; the open one lets you through at any size
 function grateBlock(dt) {
   const p = player.pos, inMouth = Math.abs(p.x - GR.x) < GR.r + 0.06 && p.y + player.h > GR.y - GR.r - 0.04 && p.y < GR.y + GR.r + 0.04;
   if (grate.t < 0.8 && inMouth && p.z > PZ1 - PR - 0.03 && p.z < PZ1 + 0.3) { p.z = PZ1 - PR - 0.03; if (player.vel.z > 0) player.vel.z = 0; }
-  if (grate.open && !small && player.swim && keys.KeyW && Math.abs(p.x - GR.x) < 0.4 && p.y < GR.y + 0.45 && p.y + player.h > GR.y - 0.45 && p.z > PZ1 - PR - 0.25) {
-    grate.push += dt;
-    if (grate.push > 0.7 && time - grate.toldAt > 9) { grate.toldAt = time; toast('It\'s too narrow for you.<br><span style="font-size:20px;color:#5b6b70">Something down there is glowing&hellip;</span>', 3600); }
-  } else grate.push = 0;
 }
 const grateNear = () => {
   if (grate.open) return false; camera.getWorldDirection(_cd); const c = camera.position, dx = GR.x - c.x, dy = GR.y - c.y, dz = PZ1 - c.z, d = Math.hypot(dx, dy, dz);
@@ -921,7 +950,7 @@ function openGrate() {
     o.type = 'sawtooth'; o.frequency.setValueAtTime(140, t); o.frequency.linearRampToValueAtTime(95, t + 0.5); o.frequency.linearRampToValueAtTime(160, t + 0.9);
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.05, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0005, t + 1.1); o.connect(f); f.connect(g); g.connect(acRev || acOut); o.start(t); o.stop(t + 1.2); } catch (e) { /* sound is optional */ }
 }
-const gunNear = () => !gun.got && gun.group && Math.hypot(camera.position.x - gun.x, camera.position.y - gun.y, camera.position.z - gun.z) < 0.42;
+const gunNear = () => !gun.got && gun.group && Math.hypot(camera.position.x - gun.x, camera.position.y - gun.y, camera.position.z - gun.z) < (small ? 0.42 : 0.62);
 let toastEl = null, toastTimer = 0;
 function toast(html, ms) {
   if (!toastEl) { toastEl = document.createElement('div'); toastEl.style.cssText = "position:fixed;left:0;right:0;top:22%;text-align:center;color:#e8dcd8;font:400 30px/1.3 'Times New Roman',Georgia,serif;letter-spacing:.24em;text-indent:.24em;text-shadow:0 0 18px rgba(0,0,0,.9),0 2px 3px #000;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .6s;z-index:9"; document.body.appendChild(toastEl); }
@@ -929,9 +958,11 @@ function toast(html, ms) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastEl.style.opacity = '0'; }, ms);
 }
 function takeGun() {
+  if (window.SCF_INSPECT) window.SCF_INSPECT.pickup('gun', { from: gun.group, camera });   // up close first (js/inspect.js); the words below wait for it
   gun.got = true; SAVE.set('gun', true); scene.remove(gun.group); gun.group = null; epEl.style.display = 'none'; if (window.SizeGun) window.SizeGun.refresh();
   if (AC) try { const t = AC.currentTime; for (const [f, d] of [[880, 0], [1320, 0.12], [1760, 0.24]]) { const o = AC.createOscillator(), g = AC.createGain(); o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(0.07, t + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0005, t + d + 0.9); o.connect(g); g.connect(acOut); o.start(t + d); o.stop(t + d + 1); } } catch (e) { /* sound is optional */ }
-  toast('SIZE GUN<br><span style="display:block;margin-top:12px;font:400 14px/1.4 \'Segoe UI\',system-ui,sans-serif;letter-spacing:.14em;text-indent:0;opacity:.8">Left click to get smaller, right click to get bigger</span>', 5200);
+  const words = () => toast('SIZE GUN<br><span style="display:block;margin-top:12px;font:400 14px/1.4 \'Segoe UI\',system-ui,sans-serif;letter-spacing:.14em;text-indent:0;opacity:.8">Right click to change your size</span>', 5200);
+  if (window.SCF_INSPECT) window.SCF_INSPECT.after(words); else words();
 }
 
 // the river hall, up the shaft (js/riverhall.js): built before the collision tree, since its walls go into it too
@@ -968,7 +999,8 @@ const capTest = {
 };
 const inBasin = (x, z) => x > -PX && x < PX && z > PZ0 && z < PZ1;
 // the water surface over a point, wherever there is water: the pool, the flooded maze (and the bottom of the shaft), the river hall
-const waterAt = (x, y, z) => (y < 1 && (inBasin(x, z) || inMaze(x, z)) ? WATER_Y : RH.waterY(x, y, z));
+const waterAt = (x, y, z) => { const f = PF.waterY(x, y, z); if (f !== null) return f; return y < 1 && (inBasin(x, z) || inMaze(x, z)) ? WATER_Y : RH.waterY(x, y, z); };   // (the hall flooding: js/poolflood.js)
+const ballWater = (x, y, z) => { const f = PF.waterY(x, y, z); return f !== null ? f : inBasin(x, z) ? WATER_Y : null; };
 
 /* ------------------------------------------------------------------ */
 /* player                                                              */
@@ -1020,6 +1052,7 @@ function freeAt(x, y, z, h) {
 function climbOut(dx, dz, wtop) {
   const p = player.pos, l = Math.hypot(dx, dz); if (l < 1e-4) return false;
   const ux = dx / l, uz = dz / l, ey = wtop !== null && wtop > 10 ? RH.edgeY : 0;
+  if (!ey && PF.flooding() && PF.level() > 0.02) return false;   // the hall under water: no edge to climb out on
   for (const d of [0.45, 0.6, 0.8, 1.0, 1.2]) for (const a of [0, 0.35, -0.35, 0.7, -0.7]) {
     const c = Math.cos(a), s = Math.sin(a), tx = p.x + (ux * c - uz * s) * d, tz = p.z + (ux * s + uz * c) * d;
     if (ey ? RH.inRiverXZ(tx, tz) : inBasin(tx, tz)) continue;
@@ -1100,7 +1133,7 @@ function stepPlayer(dt) {
     if (p.y > floatY && wy > 0) wy = 0;
     const spd = (sprint ? 2.0 : 1.2) * (small ? 0.7 : 1), k = 1 - Math.exp(-3.2 * dt);
     v.x += (wx * spd - v.x) * k; v.y += (wy * spd - v.y) * k; v.z += (wz * spd - v.z) * k;
-    const noDrift = small && p.z > PZ1 - 0.9 && p.z < MZ.z1 + 0.2 && p.y < 1;   // no drift up by the deep-end wall and in the flooded maze
+    const noDrift = !(PF.flooding() && p.y > -0.5) && p.z < MZ.z1 + 0.2 && p.y < 1 && (small ? p.z > PZ1 - 0.9 : p.z > PZ1 - 0.05 || (p.z > PZ1 - 0.9 && Math.abs(p.x - GR.x) < 0.6 && p.y < GR.y + 0.4));   // no drift up by the round door and in the flooded maze (shrunk: all along the deep-end wall)
     if (p.y < floatY) { if (!keys.KeyC && wy >= -0.05 && !noDrift) v.y += 1.6 * dt; } else v.y -= 5 * dt;
     if (!keys.KeyC && (RH.inShaft(p.x, p.y, p.z) || RH.underShaft(p.x, p.y, p.z))) v.y += (1.2 - v.y) * Math.min(1, dt * 4);   // the shaft lifts you: just let go
     const sx0 = p.x, sz0 = p.z, sw = Math.hypot(v.x, v.z) * dt;
@@ -1168,21 +1201,6 @@ function sitDown() {
   if (!(MIR && MIR.on) && window.SCF_ACH) window.SCF_ACH.unlock('chair');   // (in the real room, not its reflection)
 }
 function standUp() { player.mode = 'walk'; player.pos.set(LOUNGER.x + 0.62, 0.005, LOUNGER.seatZ); player.vel.set(0, 0, 0); player.onGround = true; player.rideCool = 0.3; }
-// crouch anywhere near one of the alphabet staircases (any side, still or moving): your size changes (as on the little stairs in the
-// checkerboard rooms). Once per crouch: stand up (or step away) and crouch again to change back.
-let abcArmed = true, abcCool = 0;
-function abcStep(dt) {
-  abcCool = Math.max(0, abcCool - dt);
-  const p = player.pos; let near = false;
-  for (const A of ABC_STAIRS) if (Math.hypot(A.x - p.x, A.z - p.z) < A.r + PR + 0.4) { near = true; break; }
-  if (!near || !player.crouch || player.mode !== 'walk' || player.swim) { abcArmed = true; return; }
-  if (!abcArmed || abcCool > 0 || !player.onGround) return;
-  abcArmed = false; abcCool = 0.6;
-  const to = !small, S = window.__sizeGunScene; if (!to && !S.can(false)) return;
-  S.apply(to); SAVE.set('small', to); if (window.SizeGun) window.SizeGun.refresh(); if (window.SCF_PROG) window.SCF_PROG.mark('pool.blocks');
-  if (AC) try { const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(to ? 660 : 330, t); o.frequency.exponentialRampToValueAtTime(to ? 1320 : 165, t + 0.25);
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.06, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3); o.connect(g); g.connect(acOut); o.start(t); o.stop(t + 0.35); } catch (e) { /* sound is optional */ }
-}
 function portalPlayer() {
   const p = player.pos, k = tunnelOf(p.x, p.y, p.z); if (k < 0) return;
   const a = TUN[k], b = TUN[1 - k], s = (p.x - a.mx) * a.ix + (p.z - a.mz) * a.iz; if (s < PORTAL_D) return;
@@ -1215,7 +1233,7 @@ function updatePlayer(dt) {
   }
   if (player.mode === 'sit') { if (keys.KeyW || keys.KeyS || keys.KeyA || keys.KeyD || keys.Space) standUp(); }
   else if (player.mode === 'ride') updateRide(dt);
-  else { const n = 4; for (let i = 0; i < n; i++) { if (player.mode !== 'walk' || player.mantle) break; stepPlayer(dt / n); } if (player.mode === 'walk' && !mirrorSlide()) { abcStep(dt); portalPlayer(); grateBlock(dt); grateAssist(dt); shaftAssist(dt); if (RH.warp(player.pos)) heldSnap = true; RH.blockDoor(player.pos, PR); riverPortal(); } }
+  else { const n = 4; for (let i = 0; i < n; i++) { if (player.mode !== 'walk' || player.mantle) break; stepPlayer(dt / n); } if (player.mode === 'walk' && !mirrorSlide()) { portalPlayer(); grateBlock(dt); grateAssist(dt); shaftAssist(dt); if (RH.warp(player.pos)) heldSnap = true; RH.blockDoor(player.pos, PR); riverPortal(); } }
   // crouch height
   let target = player.mode === 'sit' ? H_CROUCH * 1.2 : player.crouch ? H_CROUCH : H_STAND;   // (sitting on the lounger: low)
   if (target > player.h + 0.01 && player.mode === 'walk' && !player.swim && !canStand()) target = player.h;
@@ -1249,14 +1267,12 @@ window.__sizeGunScene = {
 const epEl = document.getElementById('ep'), _bp = new V3();
 // The welcome booklet is now the G book's first pages here: in the pool itself (not up the shaft, not through the glass, not off in the store).
 // Until this save has opened the G book once, a line low on the screen says to press G (older saves that read the booklet count as read).
+// the G book's pages here (user 2026-12-10: pictures, not instructions): what there is to find in the room, one photo each
 const POOL_PAGES = [
-  { t: 'Welcome back!', html: '<p>This was your favorite place to play when you were little.</p>'
-    + '<p>Walk up to a ball and press <kbd>E</kbd> to pick it up, then <kbd>E</kbd> again to throw it.</p>'
-    + '<p class="gbFun">Have fun throwing balls into different places!</p>'
-    + '<div class="gbDots"><i style="background:#d993c2"></i><i style="background:#c4d232"></i><i style="background:#7fe3a8"></i><i style="background:#e8742e"></i></div>' },
-  { t: 'The slides', html: '<p>Stand on a slide, or look at one up close, and press <kbd>E</kbd> to ride it down.</p>'
-    + '<p>The water is warm. Swim anywhere you like; <kbd>Space</kbd> takes you up, <kbd>C</kbd> down.</p>'
-    + '<p>There is more to this room than it looks. Look low, look in corners.</p>' },
+  { img: 'img/help-play-balls.jpg', cap: 'the ball pit', t: 'Balls', b: '' },
+  { img: 'img/help-play-slide.jpg', cap: 'the slide', t: 'The slide', b: '' },
+  { img: 'img/help-play-tube.jpg', cap: 'the low pink tube', t: 'The pink tube', b: '' },
+  { img: 'img/help-play-pool.jpg', cap: 'the pool', t: 'The pool', b: '' },
 ];
 const inPool = () => !awayStore && RH.k < 0.5 && !(MIR && MIR.on);
 if (window.SCF_G) window.SCF_G.setPages(() => (inPool() ? POOL_PAGES : []));
@@ -1276,10 +1292,11 @@ function interact() {
   if (gunNear()) { takeGun(); return; }
   if (grateNear()) { openGrate(); return; }
   if (RH.doorNear(camera.position, camera.getWorldDirection(_cd))) { openRiverDoor(); return; }
+  if (PF.interact()) return;   // a ball into its slot, the lever (js/poolflood.js)
   if (held >= 0) { throwBall(); return; }
   if (player.mode === 'sit') { standUp(); return; }
   if (chairNear()) { sitDown(); return; }
-  const b = pickBall(); if (b >= 0) { held = b; bsleep[b] = 0; return; }
+  const b = pickBall(); if (b >= 0 && !bfix[b]) { held = b; bsleep[b] = 0; return; }
   if (player.mode !== 'walk' || blink) return;
   for (const sl of slides) { const k = nearestOnSlide(sl, player.pos, 0.5); if (k >= 0 && sl.samples[k].s < sl.L - 0.5) { startRide(sl, sl.samples[k].s, 1.6); return; } }
   camera.getWorldDirection(_cd); const c = camera.position; let bestSl = null, bestA = 0.5;
@@ -1302,18 +1319,20 @@ const hsh = (ix, iy, iz) => (Math.imul(ix, 73856093) ^ Math.imul(iy, 19349663) ^
 const ballGeo = new THREE.SphereGeometry(BR, 22, 16);
 const ballMesh = new THREE.InstancedMesh(ballGeo, std({ color: 0xffffff, roughness: 0.32 }), NB);
 ballMesh.castShadow = true; ballMesh.receiveShadow = true; ballMesh.frustumCulled = false; scene.add(ballMesh);
+const ballPal = new Uint8Array(NB), bfix = new Uint8Array(NB), bscl = new Float32Array(NB).fill(1);   // colour (0 pink, 1 lime, 2 mint, 3 orange, 4 white); set in a slot (js/poolflood.js); drawn size
+let ballDirty = false;
 {
   const pal = [0xd993c2, 0xc4d232, 0x7fe3a8, 0xe8742e, 0xe8eee8, 0xd993c2, 0xc4d232, 0x7fe3a8];
   const col = new THREE.Color(), m4 = new THREE.Matrix4(); let n = 0;
   for (let layer = 0; n < NB; layer++) { const off = (layer % 2) * BD * 0.52; for (let z = PIT.z0 + BR + 0.02 + off; z < PIT.z1 - BR - 0.01 && n < NB; z += BD * 1.04) for (let x = PIT.x0 + BR + 0.02 + off; x < PIT.x1 - BR - 0.01 && n < NB; x += BD * 1.04) {
     bp[n * 3] = x + (rand() - 0.5) * 0.012; bp[n * 3 + 1] = 0.075 + BR + layer * BD * 0.76; bp[n * 3 + 2] = z + (rand() - 0.5) * 0.012;
-    col.setHex(pal[(rand() * pal.length) | 0]); ballMesh.setColorAt(n, col); m4.makeTranslation(bp[n * 3], bp[n * 3 + 1], bp[n * 3 + 2]); ballMesh.setMatrixAt(n, m4); n++;
+    { const pk = (rand() * pal.length) | 0; ballPal[n] = pk % 5; col.setHex(pal[pk]); } ballMesh.setColorAt(n, col); m4.makeTranslation(bp[n * 3], bp[n * 3 + 1], bp[n * 3 + 2]); ballMesh.setMatrixAt(n, m4); n++;
   } }
   ballMesh.instanceColor.needsUpdate = true;
 }
 let ballsAwake = NB, ballMaxV2 = 0, thrown = -1, thrownT = 0;
 const BG = 8, THROW = 15;   // light plastic balls, strong throw: reaches the slide hole from anywhere in the pit
-function wake(i) { bsleep[i] = 0; bcalm[i] = 0; }
+function wake(i) { if (bfix[i]) return; bsleep[i] = 0; bcalm[i] = 0; }
 const bIn = new Uint8Array(NB), bOut = new Uint8Array(NB), bcol = new Float32Array(ballMesh.instanceColor.array);
 function tintBall(i, f) { const a = ballMesh.instanceColor.array, o = i * 3; a[o] = bcol[o] * f; a[o + 1] = bcol[o + 1] * f; a[o + 2] = bcol[o + 2] * f; ballMesh.instanceColor.needsUpdate = true; }
 function ballStep(dt) {
@@ -1336,8 +1355,9 @@ function ballStep(dt) {
         bp[o] = B.mx + B.ix * BALL_D + B.iz * u; bp[o + 2] = B.mz + B.iz * BALL_D - B.ix * u; bv[o] = -B.ix * sp; bv[o + 2] = -B.iz * sp; bOut[i] = 1;
       }
     } else if (bIn[i]) { bIn[i] = 0; bOut[i] = 0; tintBall(i, 1); }
-    if (bp[o + 1] - BR < WATER_Y && inBasin(bp[o], bp[o + 2])) {
-      const sub = Math.min(1, (WATER_Y - (bp[o + 1] - BR)) / BD); bv[o + 1] += BG * 1.9 * sub * dt;
+    const bw = ballWater(bp[o], bp[o + 1], bp[o + 2]);
+    if (bw !== null && bp[o + 1] - BR < bw) {
+      const sub = Math.min(1, (bw - (bp[o + 1] - BR)) / BD); bv[o + 1] += BG * 1.9 * sub * dt;
       const f = 1 - Math.min(1, 3.2 * sub * dt); bv[o] *= f; bv[o + 1] *= f; bv[o + 2] *= f;
     }
     bspd[i] = Math.hypot(bv[o], bv[o + 1], bv[o + 2]);
@@ -1361,7 +1381,7 @@ function ballStep(dt) {
             const q = j * 3, dx = bp[q] - bp[o], dy = bp[q + 1] - bp[o + 1], dz = bp[q + 2] - bp[o + 2], d2 = dx * dx + dy * dy + dz * dz;
             if (d2 < BD2 * 1.12 && d2 > 1e-10) {
               const d = Math.sqrt(d2), ov = BD - d;
-              if (stat && j !== held && (bspd[i] > 0.45 || ov > 0.012)) { wake(j); stat = false; }
+              if (stat && j !== held && !bfix[j] && (bspd[i] > 0.45 || ov > 0.012)) { wake(j); stat = false; }
               if (ov > 0) {
                 const nx = dx / d, ny = dy / d, nz = dz / d;
                 if (stat) { bp[o] -= nx * ov; bp[o + 1] -= ny * ov; bp[o + 2] -= nz * ov; }
@@ -1407,7 +1427,7 @@ function ballStep(dt) {
     if (bp[o + 1] < -8) { bp[o] = 0.4 + (rand() - 0.5); bp[o + 1] = 1.2; bp[o + 2] = 2 + (rand() - 0.5); bv[o] = bv[o + 1] = bv[o + 2] = 0; }
   }
 }
-function syncBalls() { const a = ballMesh.instanceMatrix.array; for (let i = 0; i < NB; i++) { a[i * 16 + 12] = bp[i * 3]; a[i * 16 + 13] = bp[i * 3 + 1]; a[i * 16 + 14] = bp[i * 3 + 2]; } ballMesh.instanceMatrix.needsUpdate = true; }
+function syncBalls() { const a = ballMesh.instanceMatrix.array; ballDirty = false; for (let i = 0; i < NB; i++) { a[i * 16] = a[i * 16 + 5] = a[i * 16 + 10] = bscl[i]; a[i * 16 + 12] = bp[i * 3]; a[i * 16 + 13] = bp[i * 3 + 1]; a[i * 16 + 14] = bp[i * 3 + 2]; } ballMesh.instanceMatrix.needsUpdate = true; }
 const _cd = new V3();
 function pickBall() {
   camera.getWorldDirection(_cd); const c = camera.position; let best = -1, bt = 1.6;
@@ -1418,12 +1438,13 @@ function throwBall() {
   camera.getWorldDirection(_cd); const o = held * 3, c = camera.position;
   bp[o] = c.x + _cd.x * 0.05; bp[o + 1] = c.y + _cd.y * 0.05; bp[o + 2] = c.z + _cd.z * 0.05;   // release from the body line: never starts inside a wall or the pit rim
   bv[o] = _cd.x * THROW + player.vel.x * 0.5; bv[o + 1] = _cd.y * THROW + 2.0; bv[o + 2] = _cd.z * THROW + player.vel.z * 0.5; ballMaxV2 = 400;
-  wake(held); thrown = held; thrownT = 0.3; held = -1;
+  bscl[held] = 1; wake(held); thrown = held; thrownT = 0.3; held = -1;
 }
 function holdBall(dt) {
   if (held < 0) return; camera.getWorldDirection(_cd); const c = camera.position, o = held * 3;
   const rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
-  const tx = c.x + _cd.x * 0.32 + rx * 0.13, ty = c.y + _cd.y * 0.32 - 0.1, tz = c.z + _cd.z * 0.32 + rz * 0.13, k = heldSnap ? 1 : 1 - Math.exp(-22 * dt); heldSnap = false;
+  const sk = scaleK; bscl[held] = sk;   // shrunk, the ball in your hand shrinks with you
+  const tx = c.x + (_cd.x * 0.32 + rx * 0.13) * sk, ty = c.y + (_cd.y * 0.32 - 0.1) * sk, tz = c.z + (_cd.z * 0.32 + rz * 0.13) * sk, k = heldSnap ? 1 : 1 - Math.exp(-22 * dt); heldSnap = false;
   bp[o] += (tx - bp[o]) * k; bp[o + 1] += (ty - bp[o + 1]) * k; bp[o + 2] += (tz - bp[o + 2]) * k; bv[o] = bv[o + 1] = bv[o + 2] = 0;
 }
 
@@ -1661,7 +1682,7 @@ function startHum() {
   src.start(); o.start(); w.start(); hum = { g, nodes: [src, o, w] };
 }
 function startTeleport() {
-  if (leaving || RH.k > 0.2) return;   // not while you are up in the river hall
+  if (leaving || RH.k > 0.2 || PF.flooding()) return;   // not while you are up in the river hall, nor once the hall is flooding
   leaving = performance.now(); if (window.SCF_PROG) window.SCF_PROG.mark('pool.end');
   if (hum) { try { hum.g.gain.value = 0; } catch (e) {} }
   startCollapse();   // the playroom caves in on you in black and white blocks; the collapse section below sends you on to level1.html
@@ -1960,6 +1981,11 @@ function placeCamera(time) {
   camera.updateMatrixWorld();
 }
 placeCamera(0);
+PF.bind({ player, bvh, small: () => small, toast: (t, ms) => toast(t, ms),
+  balls: { held: () => held, colour: (i) => ballPal[i], release: () => { held = -1; }, pos: (i) => [bp[i * 3], bp[i * 3 + 1], bp[i * 3 + 2]], scale: (i) => bscl[i],
+    fix: (i, x, y, z, s) => { bfix[i] = 1; bsleep[i] = 1; bp[i * 3] = x; bp[i * 3 + 1] = y; bp[i * 3 + 2] = z; bv[i * 3] = bv[i * 3 + 1] = bv[i * 3 + 2] = 0; bscl[i] = s; ballDirty = true; },
+    findColour: (c) => { for (let i = 0; i < NB; i++) if (!bfix[i] && i !== held && ballPal[i] === c && bp[i * 3 + 2] < Z1) return i; return -1; } } });
+PF.patchMaterials(scene);   // under the water when the hall floods: tinted by the water you look through, caustics on everything
 {
   const cubeRT = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
   const cubeCam = new THREE.CubeCamera(0.1, 60, cubeRT); cubeCam.position.set(0.4, 1.6, -0.2); scene.add(cubeCam);
@@ -2028,7 +2054,7 @@ function stareFov() {
 /* loop                                                                */
 /* ------------------------------------------------------------------ */
 
-let last = -1, time = 0, frameNo = 0, gunHint = false, riverSeen = false;
+let last = -1, time = 0, frameNo = 0, gunHint = false, riverSeen = false, _pfq = null;
 const markVisited = (id) => { const v = Array.isArray(SAVE.get('visited')) ? SAVE.get('visited').slice() : []; if (!v.includes(id)) { v.push(id); SAVE.set('visited', v); } };   // the level-select hall shows a line for every place you have been to
 // playroom.html#river (the level-select hall's RIVER line): start up in the river hall, by the near end
 // playroom.html#mirror (the level-select hall's MIRROR POOL line): start in the reflection, just out of the glass
@@ -2077,6 +2103,32 @@ if (location.hash === '#cinema') { openRiverDoor(true); player.pos.copy(RH.corrP
 // arriving straight in the river hall (or at its door, out of the cinema): the store behind that door is built behind the loading screen too,
 // rather than in the background once you are walking about
 if ((location.hash === '#river' || location.hash === '#cinemadoor' || location.hash === '#cinema') && window.SCF_LOADING) { loadStore(); window.SCF_LOADING.hold(() => window.__storeReady || window.__storeFailed); }
+// back where you left off (js/resume.js): noted once, as you leave the page, never while you play. Three places here: the pool (the room,
+// the water, the flooded maze), the river hall up the shaft, and the mirror. Not noted while the room is busy with you (a slide, the ladder,
+// the lounger, climbing out, the blink, the room coming down) or while you are in the cinema's world (another page's coordinates):
+// then the last good note is kept. Your size is the save's own (small), so a place you only fit in small is only ever noted small.
+if (window.SCF_RESUME) {
+  const R = window.SCF_RESUME;
+  R.provide(() => {
+    if (awayStore) return window.__storeNote ? window.__storeNote() : null;   // in the cinema's world: js/store.js says where (its own coordinates, keys 'cinema' and 'store')
+    if (awayStore || CL || leaving || blink || player.frozen || player.mantle || player.mode !== 'walk' || PF.busy()) return null;
+    const key = MIR && MIR.on ? 'mirror' : RH.k > 0.5 ? 'river' : 'pool';
+    return { key, x: player.pos.x, y: player.pos.y, z: player.pos.z, yaw: player.yaw, pitch: player.pitch, crouch: player.crouch ? 1 : 0 };
+  });
+  const want = location.hash === '#river' ? ['river'] : location.hash === '#mirror' ? ['mirror'] : location.hash === '#cinema' ? ['cinema'] : location.hash ? [] : ['pool', 'river', 'mirror', 'cinema', 'store'];
+  const got = R.take(want), r = got && got.rec, num = (v) => typeof v === 'number' && isFinite(v);
+  if (r && (got.key === 'cinema' || got.key === 'store')) {   // the cinema's world: in through the white door's corridor as the CINEMA line does, and js/store.js puts you back (window.__cinemaResume)
+    if (location.hash !== '#cinema') { openRiverDoor(true); player.pos.copy(RH.corrPoint(RH.CORR.W0 + 0.05, 0, 0.005)); player.yaw = RH.CORR.yawIn; player.pitch = 0; player.vel.set(0, 0, 0); placeCamera(0); window.__cinemaJump = true; loadStore(); if (window.SCF_LOADING) window.SCF_LOADING.hold(() => window.__storeReady || window.__storeFailed); }
+    window.__cinemaResume = r;
+  } else if (r && num(r.x) && num(r.y) && num(r.z)) {
+    if (got.key === 'mirror' && MIR && !MIR.on) MIR.enter();
+    if (got.key !== 'mirror' && MIR && MIR.on) MIR.exit();
+    player.pos.set(r.x, r.y, r.z); player.vel.set(0, 0, 0); player.yaw = num(r.yaw) ? r.yaw : player.yaw; player.pitch = num(r.pitch) ? clamp(r.pitch, -1.5, 1.5) : 0;
+    player.mode = 'walk'; player.mantle = null; player.crouch = !!r.crouch; cToggledOn = player.crouch; player.h = player.crouch ? H_CROUCH : H_STAND;
+    if (got.key === 'river') { loadStore(); if (window.SCF_LOADING) window.SCF_LOADING.hold(() => window.__storeReady || window.__storeFailed); }
+    placeCamera(0);
+  }
+}
 function frame(now) {
   if (awayStore) return;   // the cinema has the screen
   requestAnimationFrame(frame);
@@ -2088,14 +2140,20 @@ function frame(now) {
   mirrorStep(dt);
   placeCamera(time);
   if (CL) collapseCamera(dt);
+  { const sh = PF.shake() * 0.012; if (sh > 0) { camera.position.x += (Math.random() - 0.5) * sh; camera.position.y += (Math.random() - 0.5) * sh; camera.rotation.z += (Math.random() - 0.5) * sh * 0.8; camera.updateMatrixWorld(); } }
   holdBall(dt);
   const moving = ballsAwake > 0 || held >= 0;
   { // fast balls get more sub-steps so they never skip through a wall
     const n = clamp(Math.ceil(Math.sqrt(ballMaxV2) * dt / 0.05), 2, 8); ballMaxV2 = 0;
     for (let i = 0; i < n; i++) ballStep(dt / n);
   }
-  if (moving || ballsAwake > 0) syncBalls();
-  if (lifebuoy) { lifebuoy.position.y = WATER_Y + 0.03 + Math.sin(time * 1.3) * 0.012; lifebuoy.rotation.y = Math.sin(time * 0.4) * 0.05; lifebuoy.rotation.z = time * 0.05; }
+  PF.update(dt, time);
+  if (PF.flooding()) {   // the balls float up with the water as it reaches them
+    const L = PF.level();
+    for (let i = 0; i < NB; i++) if (bsleep[i] && !bfix[i] && bp[i * 3 + 1] - BR < L && bp[i * 3 + 1] > L - 1.5 && Math.abs(bp[i * 3]) < RX && bp[i * 3 + 2] > Z0 && bp[i * 3 + 2] < Z2) wake(i);
+  }
+  if (moving || ballsAwake > 0 || ballDirty) syncBalls();
+  if (lifebuoy) { lifebuoy.position.y = Math.min(PF.level(), H - 0.12) + 0.03 + Math.sin(time * 1.3) * 0.012; lifebuoy.rotation.y = Math.sin(time * 0.4) * 0.05; lifebuoy.rotation.z = time * 0.05; }
   const cp = camera.position;
   const wt = waterAt(cp.x, cp.y, cp.z), uw = wt !== null && cp.y < wt ? 1 : 0; under += (uw - under) * Math.min(1, dt * 10);
   const inTunnel = cp.y > 1.9 && cp.y < 10 && (cp.z < Z0 - 0.3 || cp.x > RX + 0.3) ? 1 : 0;
@@ -2103,13 +2161,14 @@ function frame(now) {
   if (RH.k > 0.5 && !riverSeen) { riverSeen = true; markVisited('river'); loadStore(); }
   if (music) { const gn = music.out && music.out.gain; const mq = MIR && MIR.on ? 0 : 1;   /* no music at all in the mirror */ if (gn) { if (music.g0 === undefined) music.g0 = gn.value; gn.value = music.g0 * (1 - 0.85 * RH.k) * mq; } else if (music.el) music.el.volume = 0.3 * (1 - 0.85 * RH.k) * mq; }   // the playroom's music is far away up here
   wUni.uTime.value = time; wUni.uCam.value.copy(cp);
-  grade.uniforms.uTime.value = time; grade.uniforms.uUnder.value = under; grade.uniforms.uFade.value = leaving ? grade.uniforms.uFade.value : Math.max(fade, corrDark());
+  grade.uniforms.uTime.value = time; grade.uniforms.uUnder.value = under; grade.uniforms.uFade.value = leaving ? grade.uniforms.uFade.value : Math.max(fade, corrDark(), pfFade);
   gHint();   // "Press G for help", until the G book has been opened here once
   if (grate.glow) { const k = 0.5 + 0.5 * Math.sin(time * 2.1); const gi = 0.04 + 0.15 * k * k; for (const m of grate.glow) m.emissiveIntensity = gi; }   // the round door: a faint slow shimmer, never bright
   if (grate.open && grate.t < 1) { grate.t = Math.min(1, grate.t + dt / 1.2); const e = 1 - Math.pow(1 - grate.t, 3); grate.pivot.rotation.y = -1.95 * e - Math.sin(e * Math.PI) * 0.12; }
   if (gun.group) { gun.group.rotation.y = time * 0.9; gun.group.position.y = gun.y + Math.sin(time * 1.7) * 0.012; }
   if (gunNear()) { _bp.set(gun.x, gun.y + 0.05, gun.z).project(camera); epEl.style.display = 'block'; epEl.style.left = ((_bp.x * 0.5 + 0.5) * innerWidth) + 'px'; epEl.style.top = ((-_bp.y * 0.5 + 0.5) * innerHeight) + 'px'; gunHint = true; }
   else if (grateNear()) { _bp.set(GR.x, GR.y + GR.r + 0.05, PZ1).project(camera); epEl.style.display = 'block'; epEl.style.left = ((_bp.x * 0.5 + 0.5) * innerWidth) + 'px'; epEl.style.top = ((-_bp.y * 0.5 + 0.5) * innerHeight) + 'px'; gunHint = true; }
+  else if ((_pfq = PF.prompt())) { _bp.copy(_pfq).project(camera); epEl.style.display = 'block'; epEl.style.left = ((_bp.x * 0.5 + 0.5) * innerWidth) + 'px'; epEl.style.top = ((-_bp.y * 0.5 + 0.5) * innerHeight) + 'px'; gunHint = true; }
   else if (chairNear()) { _bp.copy(chairAt).project(camera); epEl.style.display = 'block'; epEl.style.left = ((_bp.x * 0.5 + 0.5) * innerWidth) + 'px'; epEl.style.top = ((-_bp.y * 0.5 + 0.5) * innerHeight) + 'px'; gunHint = true; }
   else if (RH.doorNear(cp, camera.getWorldDirection(_cd))) { _bp.copy(RH.doorAt).project(camera); epEl.style.display = 'block'; epEl.style.left = ((_bp.x * 0.5 + 0.5) * innerWidth) + 'px'; epEl.style.top = ((-_bp.y * 0.5 + 0.5) * innerHeight) + 'px'; gunHint = true; }
   else if (gunHint) { gunHint = false; epEl.style.display = 'none'; }
@@ -2119,9 +2178,20 @@ function frame(now) {
   updateDread(dt, now);
   grade.uniforms.uDark.value += (inTunnel - grade.uniforms.uDark.value) * Math.min(1, dt * 3);
   if (CL) updateCollapse(dt, now);
-  if (moving || ballsAwake > 0 || frameNo < 6 || CL) renderer.shadowMap.needsUpdate = true;
+  if (moving || ballsAwake > 0 || frameNo < 6 || CL || PF.flooding()) renderer.shadowMap.needsUpdate = true;
   stareFov(); MIR.frame(dt, time, { gray: grade.uniforms.uGray.value, under, fade: grade.uniforms.uFade.value }, () => composer.render());   // in the mirror, the PS2 picture instead
 }
 requestAnimationFrame(frame);
+// playroom.html#smalldoor / #slots / #lever / #flood / #floodfull: test starts for the small door, the slot room, the lever, the flood (js/poolflood.js)
+{
+  const h = location.hash, D = PF.door, put = (x, y, z, yaw, pitch) => { player.pos.set(x, y, z); player.vel.set(0, 0, 0); player.yaw = yaw; player.pitch = pitch; player.mode = 'walk'; placeCamera(0); };
+  const grab = (c) => { for (let i = 0; i < NB; i++) if (!bfix[i] && ballPal[i] === c) { held = i; bsleep[i] = 0; heldSnap = true; return; } };
+  window.__pr.pf = PF; window.__pr.grab = grab; window.__pr.balls = () => { let a = 0, s = 0, my = 0; for (let i = 0; i < NB; i++) { if (!bsleep[i]) a++; my = Math.max(my, bp[i * 3 + 1]); } return [a, my]; };
+  if (h === '#smalldoor') { put(D.x - 0.3, D.y0 + 0.02, D.z, -Math.PI / 2, 0.05); grab(0); }
+  if (h === '#slots') { if (!SAVE.get('gun')) SAVE.set('gun', true); small = true; SAVE.set('small', true); setScale(0.42); put(5.38, D.y0 + 0.01, D.z, -Math.PI / 2, 0.0); grab(0); }
+  if (h === '#lever') { PF.debug.setMask(7); put(PF.lever.x - 0.2, 0.01, PF.lever.z - 0.85, Math.PI + 0.2, 0.05); }
+  if (h === '#flood') { PF.debug.setMask(7); put(4.0, 0.01, 23.6, 0.75, 0.25); setTimeout(() => PF.debug.startFlood(false), 800); }
+  if (h === '#floodfull') { PF.debug.setMask(7); PF.debug.setFull(); put(CEIL_HOLE.x + 0.6, H - 0.6, CEIL_HOLE.z + 0.6, 0.6, 0.9); }
+}
 // playroom.html#collapse: skip the puzzle and watch the room come down (for testing the transition)
 if (location.hash === '#collapse') setTimeout(() => { dread = 9; grade.uniforms.uGray.value = 1; startTeleport(); }, 1200);

@@ -14,7 +14,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { initExplore } from './moonexplore.js';   // the hut and the EVA helmet, the light wall, the grapple, the gantry and the pod
+import { initExplore } from './moonexplore.js';   // the hut, the light wall, the grapple, the gantry and the pod
 import { initPod } from './podflight.js';   // the ejection pod out to RELAY 0417, flown by hand (js/podflight.js)
 
 const V3 = THREE.Vector3;
@@ -45,7 +45,7 @@ const pickPR = () => Math.min(window.devicePixelRatio || 1, Math.sqrt(2.6e6 / Ma
 renderer.setPixelRatio(pickPR()); renderer.setSize(innerWidth, innerHeight, false);
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0);
-const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.08, 2.6e6);   // far enough for the Moon's whole curve, out to its horizon, from up where the pod flies camera.rotation.order = 'YXZ';
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.08, 2.6e6); camera.rotation.order = 'YXZ';   // far enough for the Moon's whole curve, out to its horizon, from up where the pod flies
 
 /* ---------------- shared shader pieces ---------------- */
 const uTime = { value: 0 }, uCam = { value: new V3() };
@@ -875,7 +875,14 @@ const MNAME = { el: null, on: false, off: false };
   document.body.appendChild(el);
   const sm = el.querySelector('small'); sm.style.cssText = 'display:block;margin-top:10px;font-size:15px;letter-spacing:.6em;text-indent:.6em;color:#9fb0c2';
 }
-if (window.SCF_G) window.SCF_G.setPages(() => [{ t: 'Moon Station', html: '<p>A hall of the station over the Moon.</p><p>Walk to the light at the far end. It is a long way.</p><p>Hold <kbd>Shift</kbd> to run, or take the little tug by the door: <kbd>E</kbd> to get in.</p>' }]);
+// the G book: photos of what to look for, no instructions (user 2026-12-10)
+if (window.SCF_G) window.SCF_G.setPages(() => [
+  { img: 'img/help-moon-hall.jpg', cap: 'the light at the end', t: 'The light at the end', b: '' },
+  { img: 'img/help-moon-tug.jpg', cap: 'the tug', t: 'The tug', b: '' },
+  { img: 'img/help-moon-hut.jpg', cap: 'the crack in the cliff', t: 'The crack in the cliff', b: '' },
+  { img: 'img/help-moon-wall.jpg', cap: 'the light wall', t: 'The light wall', b: '' },
+  { img: 'img/help-moon-gantry.jpg', cap: 'the gantry', t: 'The gantry', b: '' },
+]);
 
 /* ---------------- the platform, and the Moon below ---------------- */
 // Past the end of the hall the floor runs on as a white platform: across the open end, and on out to the left, under the foot of the
@@ -1318,7 +1325,7 @@ function walkClamp(pos, m) {
   if (pos.z <= ZE - m) { pos.x = clamp(pos.x, XLP + 1 + m, XR - 700 - m); pos.z = clamp(pos.z, PZ1 + 1.2 + m, ZE - m); }
   else pos.x = Math.min(pos.x, XR - 700 - m);
   pos.z = Math.min(pos.z, ZB - 0.5 - m);
-  if (window.__mxWall) window.__mxWall(pos, m);   // the light wall at the open end, without the EVA helmet (js/moonexplore.js)
+  if (window.__mxWall) window.__mxWall(pos, m);   // the light wall at the open end, without the grapple launcher (js/moonexplore.js)
 }
 
 /* ---------------- the car ---------------- */
@@ -1489,8 +1496,43 @@ function carFrame(dt) {
 // flown by hand from the gantry under the platform out to RELAY 0417 (the tower with the broken ring); see js/podflight.js
 const POD = initPod({ scene, camera, canvas, megas, keys, sun: SUN, bounds: { x0: XLP, x1: XR + 900, z0: PZ1, z1: ZB } });
 
-// exploring the station (js/moonexplore.js): the watchman's hut and the EVA helmet, the light wall, the grapple, the gantry, the pod
+// exploring the station (js/moonexplore.js): the watchman's hut, the light wall, the grapple, the gantry, the pod
 const MX = initExplore({ THREE, scene, camera, P, keys, CAR, SAVE, EYE, GRAV, XL, XR, ZE, PZ1, XLP, cliffOut, cliffFace: CLIFF_FACE, walkClamp });
+
+/* ---------------- back where you left off (js/resume.js) ---------------- */
+// Noted once, as you leave the page (G book > Level select, the menu, closing the tab), never while you play. Coming back from the level-select
+// hall (or Continue) puts you there again: on foot, or in the tug where you left it, the tug parked where it was either way.
+// Mid-air in the hall counts as the floor below you; under the platform (on the grapple's line, falling) as the gantry; in the pod, as the
+// gantry's far end beside it. Coming back without the grapple launcher (Admin took it back), you are put on this side of the light wall.
+if (window.SCF_RESUME) {
+  const R = window.SCF_RESUME, D = MX.api.deck;
+  R.provide(() => {
+    const r = { key: 'moon', x: P.pos.x, y: P.pos.y, z: P.pos.z, yaw: P.yaw, pitch: P.pitch, cx: CAR.x, cz: CAR.z, cyaw: CAR.yaw, car: CAR.on ? 1 : 0 };
+    if (POD.active) { r.x = D.x1 + 0.6; r.y = D.y; r.z = D.z; r.yaw = Math.PI / 2; r.pitch = -0.1; r.car = 0; }
+    else if (CAR.on || r.y > -4) r.y = 0;
+    else if (MX.api.onDeck(P.pos)) r.y = D.y;
+    else { r.x = D.x0 - 1.2; r.y = D.y; r.z = D.z; r.yaw = Math.PI / 2; r.pitch = 0; }
+    return r;
+  });
+  const got = R.take(['moon']), r = got && got.rec, num = (v) => typeof v === 'number' && isFinite(v);
+  if (r && num(r.x) && num(r.y) && num(r.z)) {
+    const grapple = MX.api.hasGrapple();
+    if (num(r.cx) && num(r.cz)) {
+      CAR.x = r.cx; CAR.z = r.cz; CAR.yaw = num(r.cyaw) ? r.cyaw : CAR.yaw;
+      if (!grapple && CAR.z < ZE + 8) CAR.z = ZE + 8;
+      const q = { x: CAR.x, z: CAR.z }; walkClamp(q, 2.5); CAR.x = q.x; CAR.z = q.z;
+    }
+    P.yaw = num(r.yaw) ? r.yaw : P.yaw; P.pitch = num(r.pitch) ? clamp(r.pitch, -1.5, 1.5) : P.pitch; P.vel.set(0, 0, 0);
+    if (r.car) { CAR.on = true; CAR.hintT = 0; CAR.tipT = 0; CAR.bare = false; CAR.pT = null; CAR.steer = CAR.sv = CAR.yr = CAR.roll = 0; CAR.v = 0; P.pos.set(CAR.x, 0, CAR.z); }
+    else {
+      P.pos.set(r.x, r.y, r.z);
+      if (!grapple && (P.pos.z < ZE + 0.6 || P.pos.y < -4)) P.pos.set(clamp(P.pos.x, XL + 30, XR - 30), 0, ZE + 3);   // (the light wall holds)
+      if (P.pos.y < -4) { if (!MX.api.onDeck(P.pos)) P.pos.set(D.x0 - 1.2, D.y, D.z); MX.api.setSafe(P.pos); }
+      else { P.pos.y = 0; MX.clamp(P.pos); }
+      P.ground = true;
+    }
+  }
+}
 
 /* ---------------- loop ---------------- */
 canvas.style.display = 'block';

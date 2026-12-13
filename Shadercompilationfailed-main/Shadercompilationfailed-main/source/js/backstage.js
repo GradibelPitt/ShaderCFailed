@@ -8,8 +8,9 @@
 // up over the edge. Fall, and you are back where you last stood: nothing here can hurt you. Now and then the man from the ball pit
 // walks along the level above you, his back to you, and is gone.
 // At the top, in the loading gallery, a small door with a lamp over it (made to your size, like the one at the Moon's station).
-// Open it (E): the cinema's breach is open (SCF_BREACH 'cinema', save key breachCinema) and you step out onto the level-select hall's
-// grass behind the white screen, beside the old computer (hub.html#backstage, placed by js/main.js).
+// Open it (E): the cinema's breach is open (SCF_BREACH 'cinema', save key breachCinema) and you step through into the maze of old
+// televisions (tvmaze.html, js/tvmaze.js, since 2026-12-13); its way back to the level-select hall's grass is a set deep inside it.
+// ?nomaze keeps the old way: straight out onto the hall's grass behind the white screen (hub.html#backstage, placed by js/main.js).
 // Always first person. Debug: backstage.html?top (start at the top), ?mid, window.__bs.
 import * as THREE from 'three';
 
@@ -305,6 +306,28 @@ const player = { pos: new V3(0, 0.9, 6.3), vel: new V3(), yaw: 0, pitch: 0.05, o
 const START = /[?&]top\b/.test(location.search) ? 'top' : /[?&]mid\b/.test(location.search) ? 'mid' : '';
 if (START === 'top') { player.pos.set(7.5, 36.5, -2); player.safe.copy(player.pos); player.yaw = -Math.PI / 2; }
 if (START === 'mid') { player.pos.set(8.4, 16.5, 0); player.safe.copy(player.pos); player.yaw = Math.PI / 2; }
+if (SAVE && !START) SAVE.set('scene', 'backstage');   // Continue on the main menu comes back here (the door at the top sets 'hub' as you leave)
+// Picking up where you left off (js/resume.js): noted only as you leave the page. Never on the line or in the air: then it is the last
+// place you stood (player.safe, where a fall puts you back too). Not while the door at the top is taking you out, nor in the vision.
+// On the way back the spot must still stand on something, and high up only with the launcher still carried. ?top / ?mid never restore.
+if (window.SCF_RESUME) {
+  const RS = window.SCF_RESUME, num = (v) => typeof v === 'number' && isFinite(v);
+  RS.provide(() => {
+    if (leaving || (VIS.t >= 0 && !VIS.done)) return null;
+    const air = !player.onGround || respawnT > 0 || (window.SCF_GRAPPLE && SCF_GRAPPLE.busy()), q = air ? player.safe : player.pos;
+    return { key: 'backstage', x: q.x, y: q.y, z: q.z, yaw: player.yaw, pitch: player.pitch };
+  });
+  const got = START ? null : RS.take(['backstage']), r = got && got.rec;
+  if (r && num(r.x) && num(r.y) && num(r.z)) {
+    const inside = r.x > T.x0 + R && r.x < T.x1 - R && r.z > T.z0 + R && r.z < SCREEN.z - R && r.y > -0.5 && r.y < T.h - H;
+    const g = inside ? topUnder(r.x, r.y + 0.2, r.z) : -Infinity;
+    const carried = !!(window.Equip && window.Equip.has('grapple'));
+    if (g > -1 && (g < 2.5 || carried) && !hitAt(r.x, g + 0.001, r.z)) {
+      player.pos.set(r.x, g, r.z); player.safe.copy(player.pos); player.vel.set(0, 0, 0); player.onGround = true;
+      player.yaw = num(r.yaw) ? r.yaw : player.yaw; player.pitch = num(r.pitch) ? clamp(r.pitch, -1.5, 1.5) : player.pitch;
+    }
+  }
+}
 const keys = new Set();
 const typing = (e) => { const t = e.target; return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA'); };
 addEventListener('keydown', (e) => { if (typing(e)) return; keys.add(e.code); if (e.code === 'KeyE') interact(); if (e.code === 'Space') jumpQ = 0.15; });
@@ -384,12 +407,86 @@ function interact() {
   if (leaving) return;
   if (grapple.visible && looking(GR_AT)) {
     grapple.visible = false; hasGrapple = true;
-    if (window.Equip) { window.Equip.add('grapple'); window.Equip.say('A grapple launcher. Aim at the taped edges.', 4); }
+    // after the look at it (js/inspect.js) and a breath: the vision; the hint and the objective once it has gone
+    const after = () => { if (window.Equip) window.Equip.say('A grapple launcher. Aim at the taped edges.', 4); if (window.SCF_OBJ) window.SCF_OBJ('Climb to the top'); };
+    VIS.cb = after; if (VIS.done) visionEnd();
+    const taken = () => visionLater(1.6);
+    if (window.Equip) { window.Equip.add('grapple', { from: grapple, camera, onTaken: taken }); if (!window.SCF_INSPECT || !window.SCF_INSPECT.busy()) taken(); } else taken();
     tone(660, 0.12, 'triangle', 0.05); tone(990, 0.2, 'triangle', 0.04, 0.08);
-    if (window.SCF_OBJ) window.SCF_OBJ('Climb to the top');
     return;
   }
   if (looking(new V3(DOOR.x - 0.05, DOOR.y + 1.0, DOOR.z), 2.4, 0.8)) openDoor();
+}
+/* ---------------------------------------------------------------- */
+/* the vision (2026-12-13): a moment after you take the launcher, the grey goes and for a few seconds you stand somewhere else: inside   */
+/* the Spire's vault (js/spirevault.js, the room at the top of the central tower you have not seen yet), looking up the black spire of  */
+/* cable at the hooded shape under the round window. No words. Then the grey again, and the launcher still in your hand.               */
+/* Built only while the launcher is still on the bench (and behind the loading screen); ?vision shows it 3 s after arriving.           */
+/* ---------------------------------------------------------------- */
+const VIS = { scene: null, cam: null, V: null, ready: false, at: -1, t: -1, dur: 4.6, done: false, flash: null, cb: null };
+const VIS_DEBUG = /[?&]vision\b/.test(location.search);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;   // (only the vision's light casts shadows; drawn once)
+if (!hasGrapple || VIS_DEBUG) {
+  const ready = import('./spirevault.js').then((m) => {
+    const vs = new THREE.Scene(); vs.background = new THREE.Color(0x000000);
+    const list = cTex(1600, 600, (g, w, h) => { g.fillStyle = '#020604'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(120,255,170,0.35)'; for (let i = 0; i < 14; i++) g.fillRect(60, 40 + i * 38, 300 + ((i * 397) % 900), 14); });
+    const V = m.buildSpireVault({ scene: vs, renderer, listTex: list, lite: true, racks: [] });
+    // its own light to reflect: a cube map of the vault, as js/spire.js makes it
+    try {
+      const rt = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType }), cc = new THREE.CubeCamera(0.5, 300, rt); cc.position.set(0, 8, m.CZ + 14); vs.add(cc);
+      renderer.shadowMap.needsUpdate = true; cc.update(renderer, vs); vs.remove(cc);
+      const pm = new THREE.PMREMGenerator(renderer); vs.environment = pm.fromCubemap(rt.texture).texture; pm.dispose(); rt.dispose(); renderer.setRenderTarget(null);
+    } catch (e) { /* plain is fine */ }
+    const cam = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 400); cam.rotation.order = 'YXZ';
+    cam.position.set(0, 1.58, 2.4); cam.rotation.set(0.25, 0, 0); cam.updateMatrixWorld();
+    if (V.showAll) V.showAll(true);
+    try { V.tick(0.016, 0, cam); renderer.shadowMap.needsUpdate = true; renderer.compile(vs, cam); } catch (e) { console.warn('vision warm', e); }
+    if (V.showAll) V.showAll(false);
+    VIS.scene = vs; VIS.cam = cam; VIS.V = V; VIS.CZ = m.CZ; VIS.ready = true;
+  }).catch((e) => { console.warn('vision', e); VIS.done = true; });
+  if (window.SCF_LOADING && window.SCF_LOADING.hold) window.SCF_LOADING.hold(ready);
+} else VIS.done = true;   // (the launcher was carried in already: no vision)
+{ const f = document.createElement('div'); f.style.cssText = 'position:fixed;inset:0;z-index:30;pointer-events:none;opacity:0;background:#e8fff4;mix-blend-mode:screen'; document.body.appendChild(f); VIS.flash = f; }
+function visionLater(sec) { if (VIS.done || VIS.at >= 0) return; VIS.at = time + sec; }
+function hudHide(on) { for (const id of ['equip', 'grapple', 'eqsay']) { const e = document.getElementById(id); if (e) e.style.visibility = on ? 'hidden' : ''; } if (window.SCF_OBJ && window.SCF_OBJ.hold) window.SCF_OBJ.hold(on); }
+let visHum = null;
+function visSound(on) {
+  const A = audio(); if (!A) return;
+  if (on) {
+    const len = A.sampleRate * 2, b = A.createBuffer(1, len, A.sampleRate), d = b.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    const s = A.createBufferSource(); s.buffer = b; s.loop = true; const bp = A.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2600; bp.Q.value = 0.5;
+    const g = A.createGain(); g.gain.value = 0; s.connect(bp); bp.connect(g); g.connect(A.destination); s.start();
+    const o = A.createOscillator(); o.frequency.value = 41; const og = A.createGain(); og.gain.value = 0; o.connect(og); og.connect(A.destination); o.start();
+    const t = A.currentTime; g.gain.setValueAtTime(0.16, t); g.gain.exponentialRampToValueAtTime(0.012, t + 0.5); og.gain.setTargetAtTime(0.22, t, 0.4);
+    visHum = { s, o, g, og };
+  } else if (visHum) {
+    const t = A.currentTime, h = visHum; visHum = null; h.g.gain.cancelScheduledValues(t); h.g.gain.setValueAtTime(0.18, t); h.g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35); h.og.gain.setTargetAtTime(0, t, 0.08);
+    setTimeout(() => { try { h.s.stop(); h.o.stop(); } catch (e) {} }, 600);
+  }
+}
+// true while the vision is on screen (the frame then draws it instead of the tower)
+function stepVision(dt) {
+  if (VIS.done || VIS.at < 0 || time < VIS.at) return false;
+  if (!VIS.ready) { if (time > VIS.at + 6) { VIS.done = true; visionEnd(); } return false; }   // (never came: let it go)
+  if (VIS.t < 0) { VIS.t = 0; hudHide(true); visSound(true); thud(0.5); renderer.shadowMap.needsUpdate = true; }
+  VIS.t += dt; const t = VIS.t, u = t / VIS.dur;
+  if (u >= 1) { VIS.done = true; visionEnd(); return false; }
+  // first person, at the vault's door: a slow step in, the eyes going up the spire to the shape at its top
+  const c = VIS.cam; c.aspect = camera.aspect; c.fov = camera.fov + 6 * sstep(0, 1, u); c.updateProjectionMatrix();
+  c.position.set(Math.sin(t * 7.3) * 0.004, 1.58 + Math.sin(t * 1.7) * 0.01, 2.6 - 3.4 * sstep(0, 1, u));
+  c.rotation.set(0.12 + 0.62 * sstep(0.1, 0.85, u) + (Math.random() - 0.5) * 0.004, Math.sin(t * 0.5) * 0.03, Math.sin(t * 0.8) * 0.01);
+  c.updateMatrixWorld();
+  VIS.V.state.link = sstep(0.55, 1, u) * 0.6;
+  VIS.V.tick(dt, time, c);
+  // in on a burst of white, a few frames of the tower again half way, out on another burst
+  const fl = Math.max(1 - sstep(0, 0.35, t), sstep(VIS.dur - 0.3, VIS.dur, t)) + (Math.random() < 0.04 ? 0.25 : 0);
+  VIS.flash.style.opacity = String(Math.min(1, fl));
+  const back = (t > 2.05 && t < 2.13) || (t > 3.3 && t < 3.34);
+  return !back;
+}
+function visionEnd() {
+  hudHide(false); visSound(false); VIS.flash.style.opacity = '0'; renderer.toneMappingExposure = 1.05;
+  if (VIS.cb) { const f = VIS.cb; VIS.cb = null; f(); }
 }
 function openDoor() {
   leaving = 0.0001; tone(140, 0.35, 'square', 0.04); tone(95, 0.5, 'sine', 0.12, 0.05);
@@ -406,13 +503,23 @@ function stepDoor(dt) {
   door.rotation.y = -sstep(0, 1.2, leaving) * 1.9;
   if (leaving > 0.4) { const p = player.pos; p.x += (DOOR.x + 0.6 - p.x) * Math.min(1, dt * 1.2); p.z += (DOOR.z - p.z) * Math.min(1, dt * 2); player.yaw += (-Math.PI / 2 - player.yaw) * Math.min(1, dt * 3); player.pitch *= 1 - Math.min(1, dt * 3); }
   white.style.opacity = String(sstep(0.6, 2.0, leaving));
-  if (leaving > 2.1 && !stepDoor.went) { stepDoor.went = true; if (window.scfGo) window.scfGo('hub.html#backstage', { bg: '#fff' }); else location.href = 'hub.html#backstage'; }
+  if (leaving > 2.1 && !stepDoor.went) {
+    stepDoor.went = true;
+    const to = /[?&]nomaze\b/.test(location.search) ? 'hub.html#backstage' : 'tvmaze.html';
+    try { sessionStorage.setItem('scfFrom', 'backstage'); } catch (e) { /* fine */ }
+    if (window.scfGo) window.scfGo(to, { bg: '#fff' }); else location.href = to;
+  }
 }
 
 /* ---------------------------------------------------------------- */
 /* the G book page                                                   */
 /* ---------------------------------------------------------------- */
-if (window.SCF_G && window.SCF_G.setPages) window.SCF_G.setPages(() => [{ t: 'Backstage', html: '<p>Behind the screen. Everything here is grey.</p><p>Left click with the grapple launcher in your hand fires the hook; aim at the taped edges and pull yourself up. Right click or <kbd>Space</kbd> lets go. <kbd>E</kbd> to take things and open doors.</p><p>The way out is up.</p>' }]);
+// the G book: photos of what to look for, no instructions (user 2026-12-10)
+if (window.SCF_G && window.SCF_G.setPages) window.SCF_G.setPages(() => [
+  { img: 'img/help-bs-bench.jpg', cap: 'the workbench', t: 'The workbench', b: '' },
+  { img: 'img/help-bs-up.jpg', cap: 'taped edges', t: 'Taped edges', b: '' },
+  { img: 'img/help-bs-door.jpg', cap: 'the door at the top', t: 'The door at the top', b: '' },
+]);
 
 /* ---------------------------------------------------------------- */
 /* the frame                                                         */
@@ -425,7 +532,8 @@ function frame() {
   const busy = window.SCF_LOADING && window.SCF_LOADING.active;
   if (!busy) arrive += dt;
   jumpQ = Math.max(0, jumpQ - dt); mantled = Math.max(0, mantled - dt);
-  if (!busy && !leaving) { walkStep(dt); trackSafe(dt); }
+  const vision = stepVision(dt);
+  if (!busy && !leaving && VIS.t < 0 || VIS.done) { if (!busy && !leaving) { walkStep(dt); trackSafe(dt); } }
   stepDoor(dt); stepWalk(dt);
   // the tear you came through closes behind you
   slitM.uniforms.uW.value = 1 - sstep(1.0, 6.0, arrive); slitM.uniforms.uT.value = time;
@@ -442,9 +550,10 @@ function frame() {
   let ep = null;
   if (!leaving && grapple.visible && looking(GR_AT)) ep = GR_AT;
   else if (!leaving && looking(new V3(DOOR.x - 0.05, DOOR.y + 1.0, DOOR.z), 2.4, 0.8)) ep = new V3(DOOR.x - 0.05, DOOR.y + 1.2, DOOR.z);
-  if (window.Equip) { if (ep) { _pp.copy(ep).project(camera); window.Equip.prompt((_pp.x * 0.5 + 0.5) * innerWidth, (-_pp.y * 0.5 + 0.5) * innerHeight); } else window.Equip.prompt(null); }
-  renderer.render(scene, camera);
+  if (window.Equip) { if (ep && !vision) { _pp.copy(ep).project(camera); window.Equip.prompt((_pp.x * 0.5 + 0.5) * innerWidth, (-_pp.y * 0.5 + 0.5) * innerHeight); } else window.Equip.prompt(null); }
+  if (vision) { renderer.toneMappingExposure = 1.15; renderer.render(VIS.scene, VIS.cam); renderer.toneMappingExposure = 1.05; } else renderer.render(scene, camera);
 }
 if (window.SCF_LOADING && window.SCF_LOADING.hold) window.SCF_LOADING.hold(() => true);
+if (VIS_DEBUG) visionLater(3);
 requestAnimationFrame(frame);
-window.__bs = { player, P, solids, scene, camera, startWalk, openDoor, get hasGrapple() { return hasGrapple; } };
+window.__bs = { player, P, solids, scene, camera, startWalk, openDoor, VIS, vision: (s) => { VIS.done = false; VIS.t = -1; VIS.at = -1; visionLater(s || 0); }, get hasGrapple() { return hasGrapple; } };

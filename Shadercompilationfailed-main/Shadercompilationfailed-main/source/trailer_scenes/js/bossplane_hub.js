@@ -14,6 +14,10 @@
 // an unseen sheet at the ground keeps what sinks into the floor hidden; the screen is a real slab. All of it runs on dt (dt = 0: stopped).
 // Timeline (seconds after enter): 0-2.5 the hall as it was; 2.5 the crack snaps open, then goes on opening for most of a minute;
 // 4-55 the red spreads from it across the sky and down onto the grass; from 9 on, a line of the screen every 5 s turns to ERROR.
+// The breach (story plan 2026-12-08): the hall is one of the three places the player broke open in the dream, so under the lines the
+// screen carries one more, in grey: BLACK TOWER. It never turns to ERROR; every few seconds the KERNEL tries to patch it over (PATCHING)
+// and it springs back. The anchors are those patches: plane.patchBroken(left, total), called by the boss page as each anchor breaks,
+// gives the lines back one by one, and when the last anchor goes, BLACK TOWER lights up white.
 'use strict';
 import * as THREE from 'three';
 
@@ -175,7 +179,12 @@ export function buildPlane(T, opts = {}) {
   function readRows() {
     let v = [], all = false; try { if (window.SCF_SAVE) { const g = window.SCF_SAVE.get('visited'); if (Array.isArray(g)) v = g; all = !!window.SCF_SAVE.get('allLevels'); } } catch (e) {}
     rows = BASE.concat(LATER.filter((r) => all || v.includes(r[1])).map((r) => r[0])).slice(0, 5).map((label) => ({ label, shown: label, err: false, flip: -1 }));
+    rows.push({ label: 'BLACK TOWER', shown: 'BLACK TOWER', err: false, flip: -1, breach: true });
   }
+  const plain = () => rows.filter((r) => !r.breach), breachRow = () => rows.find((r) => r.breach);
+  let healTarget = 0, freed = false, patchT = 0, patchK = -1;
+  function scramble(from, to, k) { let s = ''; const n = Math.round(from.length + (to.length - from.length) * k);
+    for (let i = 0; i < n; i++) s += Math.random() < k ? (to[i] || ' ') : JUNK[Math.floor(Math.random() * JUNK.length)]; return s; }
   const FACE = 'px "VT323","Courier New",ui-monospace,monospace', JUNK = 'ERROR#%&01?/\\_';
   let cursor = -1, invert = false;
   function paint() {
@@ -185,7 +194,7 @@ export function buildPlane(T, opts = {}) {
     g.font = Math.round(Math.min(H * 0.27 * rowH / 0.2, 100 * (0.86 - 0.08) * W / wide)) + FACE; g.textAlign = 'center'; g.textBaseline = 'middle';
     rows.forEach((r, i) => { const y = (0.5 + (i - (n - 1) / 2) * gap) * H, on = (cursor === i) !== invert;
       if (cursor === i) { g.fillStyle = invert ? '#fff' : '#000'; g.fillRect(0.07 * W, y - rowH * H / 2, 0.86 * W, rowH * H); }
-      g.fillStyle = on ? '#fff' : '#000'; g.fillText(r.shown, W / 2, y + H * 0.008); });
+      g.fillStyle = r.breach && !freed && cursor !== i ? (invert ? '#5a5a5a' : '#a3a3a3') : on ? '#fff' : '#000'; g.fillText(r.shown, W / 2, y + H * 0.008); });
     tex.needsUpdate = true;
   }
   // the hall's pixel type (js/hub.js has it from its page); fetched here by hand so that being offline is silent: the screen then keeps the fallback face
@@ -201,7 +210,7 @@ export function buildPlane(T, opts = {}) {
   const F0 = C(1.3, 1.3, 1.3), F1 = C(1.3, 0.56, 0.50);
 
   let t = 0, running = false, cracked = false, snap = 0, glitchK = 0, paintT = 0, far0 = 0;
-  function reset() { t = 0; cracked = false; snap = 0; glitchK = 0; cursor = -1; invert = false; readRows(); paint(); apply(); }
+  function reset() { t = 0; cracked = false; snap = 0; glitchK = 0; cursor = -1; invert = false; healTarget = 0; freed = false; patchT = 0; patchK = -1; readRows(); paint(); apply(); }
   function apply() {
     const red = sstep(T_RED0, T_RED1, t), cr = t < T_CRACK ? 0 : 0.30 * sstep(T_CRACK, T_CRACK + 0.35, t) + 0.70 * sstep(T_CRACK + 0.35, T_CRACK + 42, t);
     U.uRed.value = red; U.uCrack.value = cr; U.uSnap.value = snap;
@@ -218,10 +227,28 @@ export function buildPlane(T, opts = {}) {
     // the lines turn, one after another: letters scrambling for a moment, then ERROR. When all have, the cursor wanders and the screen stutters
     let dirty = false; paintT -= dt;
     rows.forEach((r, i) => { const at = T_ROW0 + i * T_ROWGAP;
+      if (r.breach || r.healed) return;
       if (!r.err && t >= at) { if (r.flip < 0) { r.flip = 0; glitchK = Math.max(glitchK, 0.55); snap = Math.max(snap, 0.3); }
         r.flip += dt; if (r.flip >= 0.9) { r.err = true; r.shown = 'ERROR'; cursor = i; dirty = true; }
         else if (paintT <= 0) { let s = ''; const n = Math.round(r.label.length + (5 - r.label.length) * (r.flip / 0.9)); for (let k = 0; k < n; k++) s += Math.random() < r.flip / 0.9 ? 'ERROR'[k % 5] : JUNK[Math.floor(Math.random() * JUNK.length)]; r.shown = s; cursor = i; dirty = true; } } });
-    if (rows.length && rows.every((r) => r.err) && paintT <= 0 && dt > 0) { if (Math.random() < 0.5) { cursor = Math.floor(Math.random() * rows.length); dirty = true; } const inv = Math.random() < 0.06; if (inv !== invert) { invert = inv; dirty = true; if (inv) glitchK = Math.max(glitchK, 0.25); } }
+    // a patch broken: the lines it held come back, scrambling from ERROR to their own names (the most recent ERROR first)
+    if (dt > 0) { const pl = plain(); let healed = pl.filter((r) => r.healed).length;
+      while (healed < healTarget) { const r = pl.filter((x) => !x.healed && x.err).pop() || pl.find((x) => !x.healed); if (!r) break; r.healed = true; r.heal = r.err ? 0 : 0.6; healed++; glitchK = Math.max(glitchK, 0.4); snap = Math.max(snap, 0.35); }
+      pl.forEach((r) => { if (r.healed && r.heal !== undefined && r.heal < 0.6) { r.heal += dt; const i = rows.indexOf(r); cursor = i;
+        if (r.heal >= 0.6) { r.err = false; r.shown = r.label; cursor = -1; } else if (paintT <= 0) r.shown = scramble('ERROR', r.label, r.heal / 0.6); dirty = true; } }); }
+    // the breach line: the KERNEL keeps trying to paint over it and cannot; once every anchor is gone it stays lit
+    const br = breachRow();
+    if (br && dt > 0) { const bi = rows.indexOf(br);
+      if (freed) { if (cursor !== bi) { cursor = bi; br.shown = br.label; dirty = true; } }
+      else if (t >= T_ROW0) { patchT += dt;
+        if (patchK < 0 && patchT >= 4.2) { patchK = 0; patchT = 0; glitchK = Math.max(glitchK, 0.3); }
+        if (patchK >= 0) { patchK += dt;
+          if (patchK < 0.6) { if (paintT <= 0) { br.shown = scramble(br.label, 'PATCHING', patchK / 0.6); dirty = true; } }
+          else if (patchK < 1.2) { if (br.shown !== 'PATCHING') { br.shown = 'PATCHING'; dirty = true; } }
+          else { br.shown = br.label; patchK = -1; patchT = 0; snap = Math.max(snap, 0.45); glitchK = Math.max(glitchK, 0.5); dirty = true; } } } }
+    const pl0 = plain();
+    if (!freed && pl0.length && pl0.every((r) => r.err && !r.healed) && paintT <= 0 && dt > 0) { if (Math.random() < 0.5) { cursor = Math.floor(Math.random() * rows.length); dirty = true; } const inv = Math.random() < 0.06; if (inv !== invert) { invert = inv; dirty = true; if (inv) glitchK = Math.max(glitchK, 0.25); } }
+    if (freed && invert) { invert = false; dirty = true; }
     if (dirty || paintT <= 0) { if (dirty) paint(); paintT = 0.09; }
     apply();
   }
@@ -231,8 +258,11 @@ export function buildPlane(T, opts = {}) {
     root, floorY: 0, radius: 26, spawn: { x: 0, z: 9, yaw: 0 }, background: new THREE.Color(0x000000), fog: null,
     canStand: (x, z) => !blocked(x, z),
     tick,
-    enter(o) { running = true; reset(); if (o && o.at) { t = o.at; cracked = t >= T_CRACK; rows.forEach((r, i) => { if (t >= T_ROW0 + i * T_ROWGAP + 0.9) { r.err = true; r.shown = 'ERROR'; r.flip = 1; } }); paint(); apply(); } if (camera) { far0 = camera.far; } },
+    enter(o) { running = true; reset(); if (o && o.at) { t = o.at; cracked = t >= T_CRACK; rows.forEach((r, i) => { if (!r.breach && t >= T_ROW0 + i * T_ROWGAP + 0.9) { r.err = true; r.shown = 'ERROR'; r.flip = 1; } }); paint(); apply(); } if (camera) { far0 = camera.far; } },
     exit() { running = false; },
+    // called by the boss page each time an anchor breaks (left: how many still stand, total: how many there were)
+    patchBroken(left, total) { const n = plain().length; if (!total) return; healTarget = Math.min(n, Math.round(n * (total - left) / total));
+      if (left <= 0 && !freed) { freed = true; healTarget = n; snap = 1; glitchK = 0.8; const br = breachRow(); if (br) br.shown = br.label; paint(); } },
     dispose() { for (const k of keepers) if (k.dispose) k.dispose(); },
     phase: () => (t < T_CRACK ? 'calm' : U.uRed.value < 0.98 ? 'tearing' : 'open'),
     glitch: () => glitchK * 0.6,

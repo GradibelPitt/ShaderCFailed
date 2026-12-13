@@ -375,25 +375,37 @@ function updateHub(dt){
 function hubGo(i){
   windOff();ttlOff();lsOff();canvas.style.cursor='';HB.cur='';G.hint=0;
   const go=HUB_ROWS[i].go;
+  // ask the place to put you back where you last were in it (js/resume.js; noted only when you left it)
+  const ticket=(to)=>{try{sessionStorage.setItem('scfResume',JSON.stringify({k:go,to,t:Date.now()}));}catch(e){}};
+  if(go==='pool'||go==='cinema'||go==='river'||go==='mirror')ticket('playroom.html');else if(go==='moon')ticket('moonstation.html');
   if(go==='pool'){(window.scfGo?scfGo('playroom.html'):(location.href='playroom.html'));return;} // the playroom and its pool are a page of their own
   if(go==='moon'){(window.scfGo?scfGo('moonstation.html'):(location.href='moonstation.html'));return;} // the Moon's station, a page of its own
   if(go==='cinema'){(window.scfGo?scfGo('playroom.html#cinema'):(location.href='playroom.html#cinema'));return;} // the cinema's hall, just inside its top exit door (by the projection booth's door): through the river hall's white door on the playroom's page
   if(go==='river'){(window.scfGo?scfGo('playroom.html#river'):(location.href='playroom.html#river'));return;} // the river hall up the shaft over the size gun is built into the playroom's page
   if(go==='mirror'){(window.scfGo?scfGo('playroom.html#mirror'):(location.href='playroom.html#mirror'));return;} // the PS2 reflection behind the glass at the end of the playroom's low pink tube, built into the playroom's page
+  // the rest are on this same page, and going to one counts as arriving there (js/resume.js): the hall is noted, then that place is looked up.
+  // (The store puts you back itself, in js/store.js: it is told this is such an arrival and takes its own note.)
+  let back=null;if(window.SCF_RESUME){SCF_RESUME.note();SCF_RESUME.arrive(go);if(go!=='store')back=SCF_RESUME.take([go]);}
+  hubIn(go,back&&back.rec);
+}
+// into the first chamber's page from the hall; rec: where you last were in that place (js/resume.js), or nothing for its usual start
+function hubIn(go,rec){
   // both of the others are in the first chamber, on this same page
   Snd.mute=false;if(Snd.ctx){Snd.master.gain.setTargetAtTime(0.9,Snd.ctx.currentTime,0.5);Snd.pad.gain.setTargetAtTime(0.05,Snd.ctx.currentTime,0.5);}
   G.shock=0;G.fovAdd=0;G.fall=0;G.told=false;loadLevel(0);G.fade=1;G.mode='play';
-  if(go==='ladder'){toLadder(LADDER_MID);if(window.SCF_LOADING)SCF_LOADING.wait(()=>poolAllReady()||G.mode!=='play',{fadeIn:0});} // behind the loading screen until the pool below is built
-  if(go==='bounce'||go==='store'){toLadder(LADDER_MID);hubWarp(go);}
+  if(go==='room'&&rec)resumeRoom(rec);
+  if(go==='ladder'){if(!(rec&&resumeLadder(rec)))toLadder(LADDER_MID);if(window.SCF_LOADING)SCF_LOADING.wait(()=>poolAllReady()||G.mode!=='play',{fadeIn:0});} // behind the loading screen until the pool below is built
+  if(go==='bounce'||go==='store'){toLadder(LADDER_MID);hubWarp(go,rec);}
 }
 // The bounce house and the store are reached through the inverted pool (js/poolflip.js, which loads them both). Wait behind the white
 // until the pool and that place are built, then go down into the pool and straight through its ENTER hole (window.__poolWarpTo).
-function hubWarp(go){
+function hubWarp(go,rec){
   const ready=()=>window.__poolReady&&(go==='bounce'?(window.__bounceReady||window.__bounceFailed):(window.__storeReady||window.__storeFailed));
   const hold=()=>{
     if(G.mode!=='play')return;                        // gone somewhere else meanwhile
     if(!ready()){G.fade=1;requestAnimationFrame(hold);return;}
     window.__poolWarpTo=go;poolHandOver();
+    if(rec&&go==='bounce'&&window.__bouncePut)window.__bouncePut(rec); // and on from its crawl tube to where you last were in it
   };
   poolPreload();hold();
   if(window.SCF_LOADING&&!ready())SCF_LOADING.wait(()=>(ready()&&G.mode==='pool')||(G.mode!=='play'&&G.mode!=='pool'),{fadeIn:0});
@@ -405,6 +417,77 @@ function storeExitWarp(){
   const hold=()=>{if(G.mode!=='play')return;if(!window.__poolReady){G.fade=1;requestAnimationFrame(hold);return;}window.__poolWarpOut='store';poolHandOver();};
   hold();
   if(window.SCF_LOADING)SCF_LOADING.need(()=>(window.__poolReady&&G.mode==='pool')||(G.mode!=='play'&&G.mode!=='pool'));
+}
+/* ---------- back where you left off (js/resume.js) ---------- */
+// These pages hold several places: the hall, the checkered rooms, the ladder, the bounce house (through the inverted pool), the store, the stair void.
+// Where you are is noted only as you leave (the G book's Level select, a line on the white screen, closing or reloading the tab), and a line on
+// the screen, Continue or a reload puts you back there. Not noted (the last good note stands) on the main menu, under the hall's title, backing
+// through a window, through the red door, in the void's long fall or its questions. Mid-roll over a staircase, the spot before the roll is noted;
+// in the air, the ground under you; in the inverted pool, which has no line of its own, the ladder just above its water.
+const RS_KEYS=['hub','room','ladder','bounce','store','stairs'],rsNum=v=>typeof v==='number'&&isFinite(v);
+function resumeWhere(){
+  const m=G.mode;
+  if(m==='hub')return HB.menu||HB.title>=0?null:{key:'hub',x:HB.x,y:0,z:HB.z,yaw:P.yaw,pitch:P.pitch};
+  if(m==='void'){if(Qs.i>=0||G.plunge||!VD)return null;let y=V.y;if(!V.on){const g=vGround(V.x,V.z,V.y);if(!(V.y-g<VH))return null;y=g;}
+    return {key:'stairs',x:V.x,y,z:V.z,yaw:P.yaw,pitch:P.pitch};}
+  if(m==='pool'){
+    if(window.__bounce&&window.__bounce.on&&window.__bounceWhere)return window.__bounceWhere();
+    if(window.__store&&window.__store.on)return typeof window.__storeWhere==='function'?window.__storeWhere():null; // the store's own (js/store.js)
+    const M=G.M;return M?{key:'ladder',x:M.cx,y:WAT_Y+0.5,z:M.cz,yaw:Math.atan2(M.lx,M.lz),pitch:0.3,cu:WAT_Y+0.5,li:G.li,seed:G.seed}:null;}
+  if(m!=='play'||!lvl||xing)return null;
+  if(G.climb)return G.M?{key:'ladder',x:G.M.cx,y:G.cu,z:G.M.cz,yaw:P.yaw,pitch:P.pitch,cu:G.cu,li:G.li,seed:G.seed}:null;
+  const f=flip,M=G.plucked?G.M:null,bits=(a,on)=>a.reduce((s,o,i)=>on(o)?s+2**i:s,0);
+  return {key:'room',x:f?f.x0:P.x,y:0,z:f?f.z0:P.z,yaw:P.yaw,pitch:P.pitch,li:G.li,seed:G.seed,g:P.g,w:P.w,small:P.small?1:0,
+    orbs:bits(G.orbs,o=>o.got),md:bits(G.mdoors,d=>d.opened),door:G.doorOpen?1:0,told:G.told?1:0,lc:M?M.c:-1,lw:M?M.w:0,lnx:M?M.nx:0,lnz:M?M.nz:0};
+}
+if(window.SCF_RESUME)SCF_RESUME.provide(resumeWhere);
+function rsMaze(r){const li=rsNum(r.li)&&r.li>=0&&r.li<1000?Math.floor(r.li):G.li,seed=rsNum(r.seed)?r.seed:G.seed;if(li!==G.li||seed!==G.seed)loadLevel(li,seed);}
+// the hall: anywhere on the grass, never inside the screen
+function resumeHub(r){
+  if(!rsNum(r.x)||!rsNum(r.z))return false;
+  HB.x=wd(r.x,HP);HB.z=wd(r.z,HP);HB.y=0;HB.vy=0;if(Math.abs(HB.x)<SW+0.3&&Math.abs(HB.z)<ST+0.3)HB.z=HUB_Z;
+  P.yaw=rsNum(r.yaw)?r.yaw:0;P.pitch=rsNum(r.pitch)?clamp(r.pitch,-1.46,1.46):0;return true;
+}
+// a checkered room: the same chamber with what had been done in it (planets, little doors, the red door, the moon and its ladder), your size,
+// which way up and which side of the glass. A spot off the map or over a hole in what you stand on: the chamber's start instead.
+function resumeRoom(r){
+  if(!rsNum(r.x)||!rsNum(r.z))return false;
+  rsMaze(r);
+  const bit=(m,i)=>rsNum(m)&&Math.floor(m/2**i)%2===1;
+  G.orbs.forEach((o,i)=>{if(bit(r.orbs,i)&&!o.got){o.got=true;o.t=1;o.slot=G.got++;}});
+  G.mdoors.forEach((d,i)=>{if(bit(r.md,i)){d.opened=true;d.open=1;}});
+  if(r.door){G.doorOpen=true;G.door=1;}G.told=!!r.told;
+  P.small=!!r.small;P.size=P.small?0.28:1;SCF_SAVE.set('small',P.small);if(window.SizeGun&&SizeGun.refresh)SizeGun.refresh();
+  const x0=P.x,z0=P.z,yaw0=P.yaw;
+  P.x=r.x;P.z=r.z;P.g=r.g<0?-1:1;P.w=r.w?1:0;P.jy=0;P.vy=0;P.vx=P.vz=P.av=0;P.cr=0;
+  P.yaw=rsNum(r.yaw)?r.yaw:P.yaw;P.pitch=rsNum(r.pitch)?clamp(r.pitch,-1.46,1.46):0;
+  const c=curCell();if(c<0||blockedAt(lvl,c,P.g>0?0:1,P.w)){P.x=x0;P.z=z0;P.g=1;P.w=0;P.yaw=yaw0;P.pitch=0;}
+  if(rsNum(r.lc)&&r.lc>=0&&r.lc<lvl.W*lvl.H&&Math.abs(r.lnx|0)+Math.abs(r.lnz|0)===1){ // the moon had been taken: the ladder is down where it was, the ceiling open over it
+    const W=lvl.W,lc=r.lc|0,nx=r.lnx|0,nz=r.lnz|0;G.M={c:lc,w:r.lw?1:0,cx:(lc%W+0.5)*CELL,cz:(((lc/W)|0)+0.5)*CELL,nx,nz,lx:-nz,lz:nx,th:Math.atan2(-nz,nx)};
+    G.plucked=true;G.pk=-1;G.hit=true;G.crack=1;G.opening=true;G.open=1;G.hold=1;poolPreload();}
+  G.cool=0.6;bakeLight();return true;
+}
+// the ladder (and the black stair it turns into): the same height on it, kept out of the deep water and short of the stair's end
+function resumeLadder(r){
+  if(!rsNum(r.cu))return false;
+  rsMaze(r);toLadder(clamp(r.cu,WAT_Y+0.5,UEND-1.5));
+  if(rsNum(r.yaw))P.yaw=r.yaw;if(rsNum(r.pitch))P.pitch=clamp(r.pitch,-1.46,1.46);return true;
+}
+// the stair void: only onto something to stand on, with nothing in the way
+function resumeVoid(r){
+  if(!rsNum(r.x)||!rsNum(r.y)||!rsNum(r.z)||!VD)return false;
+  const x=r.x-VPX*Math.floor(r.x/VPX),z=r.z-VPZ*Math.floor(r.z/VPZ),y=r.y-VPY*Math.floor(r.y/VPY),g=vGround(x,z,y+0.3);
+  if(!(Math.abs(g-y)<0.5)||vBlocked(x,z,g))return false;
+  V.x=x;V.z=z;V.y=g;V.vy=0;V.on=true;V.air=0;P.yaw=rsNum(r.yaw)?r.yaw:P.yaw;P.pitch=rsNum(r.pitch)?clamp(r.pitch,-1.46,1.46):0;return true;
+}
+// at start-up (js/main.js), when this is an arrival that asks for it (Continue, Load Game, a reload): whichever of these places was noted last
+function resumeBoot(){
+  if(!window.SCF_RESUME||HB.menu)return;
+  const got=SCF_RESUME.take(RS_KEYS);if(!got)return;const k=got.key,r=got.rec;
+  if(k==='hub'){if(G.mode!=='hub')enterHub();resumeHub(r);}
+  else if(k==='stairs'){if(G.mode!=='void')enterVoid();resumeVoid(r);}
+  else if(k==='room'&&G.mode==='play')resumeRoom(r);
+  else hubIn(k,k==='store'?null:r);
 }
 function tickHub(dt){
   if(HB.title>=0&&!(window.SCF_LOADING&&SCF_LOADING.active)){HB.title+=dt;if(HB.title>=TTL_END){ttlOff();SCF_SAVE.set('titleSeen',true);}else ttlDraw(HB.title);}

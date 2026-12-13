@@ -1,5 +1,5 @@
 // Relay 0417 (the satellite over the Moon Station). The pod docks on top of it (moonstation.html, then this page).
-// Inside, it is one long maintenance shaft, nine metres across and 860 metres deep, with the broadcast room at the bottom.
+// Inside, it is one long maintenance shaft, nine metres across and 1860 metres deep, with the broadcast room at the bottom.
 // You open the hatch in the docking collar and drop. All the way down, things cross the shaft: beams, plates with holes (some turning),
 // rotors, pistons out of the walls, and grids of red broadcast light that switch on and off. The grapple launcher (js/equip.js 'grapple')
 // works differently here: the line does not reel you in to the spot, it holds you on a rope. Hook a wall to hang and wait, to swing across,
@@ -28,10 +28,13 @@ const TEST = /[?&]test\b/.test(location.search);
 const SAVE = window.SCF_SAVE || { get: () => undefined, set() {} };
 const BREACH = () => window.SCF_BREACH;
 const breached = () => { try { const B = BREACH(); return B ? !!B.has('sat') : !!SAVE.get('breachSat'); } catch (e) { return false; } };
+// Done here = the fuses were really pulled in this room (save key relayFuse). The breach alone (Admin's Breaches toggles, say) does not
+// count: the room is always met whole, broadcasting, the first time, and its door stays shut until the four fuses are out.
+const relayDone = () => !!SAVE.get('relayFuse');
 
 /* ---------------- measures (metres) ---------------- */
 const R = 9;               // the shaft's radius
-const FLOOR = 860;         // the broadcast room's floor is at y = -FLOOR (the collar's floor is y = 0)
+const FLOOR = 1860;         // the broadcast room's floor is at y = -FLOOR (the collar's floor is y = 0)
 const CR = 4, CH = 3.2;    // the docking collar: radius, height
 const HATCH = 1.7;         // the hatch in its floor
 const BR = 0.42, HH = 0.85, EYE = 1.62;   // you: radius, half height (centre = feet + HH), eyes over the feet
@@ -198,7 +201,7 @@ function drawCollarScreen(open) {
   const { g, t } = collar.screen; g.fillStyle = '#04130a'; g.fillRect(0, 0, 512, 320);
   g.font = 'bold 30px monospace'; g.fillStyle = '#5dff9a'; g.fillText('RELAY 0417', 24, 50);
   g.font = '22px monospace'; g.fillStyle = '#3fcf78';
-  g.fillText('STATUS  BROADCASTING', 24, 100); g.fillText('UPLINK  S-0417  71%', 24, 136); g.fillText('MAINT SHAFT  860 M', 24, 172);
+  g.fillText('STATUS  BROADCASTING', 24, 100); g.fillText('UPLINK  S-0417  71%', 24, 136); g.fillText('MAINT SHAFT  ' + FLOOR + ' M', 24, 172);
   g.fillStyle = open ? '#ffb347' : '#5dff9a'; g.fillText(open ? 'HATCH   OPEN' : 'HATCH   SEALED', 24, 220);
   g.fillStyle = 'rgba(0,0,0,.25)'; for (let y = 0; y < 320; y += 3) g.fillRect(0, y, 512, 1);
   t.needsUpdate = true;
@@ -286,30 +289,31 @@ function deck(y) {
   CHECKS.push({ y, ring: r });
 }
 // the course, top to bottom
-beam(-45, 0);
-beam(-78, 0.6); beam(-78.01, 0.6 + Math.PI / 2, { th: 0.78 });
-plate(-112, [[4.5, 0, 2.6], [-2.25, 3.9, 2.6], [-2.25, -3.9, 2.6]]);
-plate(-152, [[-4.6, 1.5, 2.5]]);
-laser(-192, 0.3, 3.4, 1.7, 0);
-beam(-228, 0, { spin: 0.55 });
-deck(-266);
-plate(-296, [[5, 0, 2.4], [-5, 0, 2.4]], { spin: 0.45 });
-plate(-318, [[0, 5, 2.4], [0, -5, 2.4]], { spin: -0.45 });
-beam(-344, 0.0); beam(-358, 1.05); beam(-372, 2.1); beam(-386, 0.52);
-laser(-414, 0.8, 2.8, 1.3, 0.6);
-plate(-428, [[0, 0, 2.3]]);
-beam(-458, 0, { spin: 0.95 }); beam(-466, Math.PI / 2, { spin: -0.95 });
-plate(-500, [[3.2, 3.2, 1.9]]);
-deck(-532);
-piston(-562, 0, 2.6, 0); piston(-562, Math.PI, 2.6, 0);
-piston(-586, Math.PI / 2, 2.6, 1.3); piston(-586, -Math.PI / 2, 2.6, 1.3);
-laser(-606, 1.2, 2.4, 1.1, 0.2);
-plate(-616, [[5.2, 0, 2.4]], { spin: 0.9 });
-for (let i = 0; i < 4; i++) piston(-650, i * Math.PI / 2 + 0.4, 3.0, i * 0.75, 6.2);
-rotor(-690, 3, 1.1);
-laser(-724, 0, 2.2, 1.0, 0); laser(-730, Math.PI / 2, 2.2, 1.0, 1.1);
-plate(-764, [[-4, -4, 2.3], [4, 4, 2.3]], { spin: -0.6 });
-deck(-784);
+// (spaced so that at full speed, about 32 m/s, there are two seconds or more between one thing and the next)
+beam(-60, 0);
+beam(-135, 0.6); beam(-135.01, 0.6 + Math.PI / 2, { th: 0.78 });
+plate(-210, [[4.5, 0, 2.6], [-2.25, 3.9, 2.6], [-2.25, -3.9, 2.6]]);
+plate(-285, [[-4.6, 1.5, 2.5]]);
+laser(-360, 0.3, 3.4, 1.7, 0);
+beam(-435, 0, { spin: 0.55 });
+deck(-500);
+plate(-565, [[5, 0, 2.4], [-5, 0, 2.4]], { spin: 0.45 });
+plate(-635, [[0, 5, 2.4], [0, -5, 2.4]], { spin: -0.45 });
+beam(-705, 0.0); beam(-760, 1.05); beam(-815, 2.1); beam(-870, 0.52);
+laser(-945, 0.8, 2.8, 1.3, 0.6);
+plate(-965, [[0, 0, 2.3]]);
+beam(-1040, 0, { spin: 0.95 }); beam(-1052, Math.PI / 2, { spin: -0.95 });
+plate(-1125, [[3.2, 3.2, 1.9]]);
+deck(-1190);
+piston(-1260, 0, 2.6, 0); piston(-1260, Math.PI, 2.6, 0);
+piston(-1320, Math.PI / 2, 2.6, 1.3); piston(-1320, -Math.PI / 2, 2.6, 1.3);
+laser(-1390, 1.2, 2.4, 1.1, 0.2);
+plate(-1410, [[5.2, 0, 2.4]], { spin: 0.9 });
+for (let i = 0; i < 4; i++) piston(-1490, i * Math.PI / 2 + 0.4, 3.0, i * 0.75, 6.2);
+rotor(-1570, 3, 1.1);
+laser(-1650, 0, 2.2, 1.0, 0); laser(-1660, Math.PI / 2, 2.2, 1.0, 1.1);
+plate(-1740, [[-4, -4, 2.3], [4, 4, 2.3]], { spin: -0.6 });
+deck(-1790);
 
 // the slowing field at the bottom: rings of blue light that pulse
 const brakeRings = [];
@@ -341,6 +345,8 @@ const room = {};
     room.fuses.push({ g: f, fuse, tube, grip, led, out: false, t: 0, world: new V3() });
   }
   room.panel = panel;
+  const pl = new THREE.PointLight(0xffb070, 6, 5, 1.3); pl.position.set(0, 2.4, 1.1); panel.add(pl); room.panelLight = pl;
+  const bl = new THREE.PointLight(0x7dffb0, 4, 6, 1.3); bl.position.set(0, 2.6, 1.4); bank.add(bl);
   // the door: slides up into the wall
   const door = new THREE.Group(); door.position.copy(at(AD, R - 0.1, F)); door.rotation.y = AD + Math.PI; scene.add(door);
   const dm = new THREE.Mesh(new THREE.BoxGeometry(2.3, 2.8, 0.25), hazMat); dm.position.y = 1.4; add(dm, true, door);
@@ -389,8 +395,10 @@ const sky = {};
   sky.red = 0;
 }
 function setRed(k) {   // 0 white Moon ... 1 blood moon
-  sky.red = k; sky.moon.material.color.setRGB(1, lerp(1, 0.22, k), lerp(1, 0.16, k)); sky.glow.material.color.setRGB(lerp(0.4, 1, k), lerp(0.4, 0.15, k), lerp(0.45, 0.1, k));
+  sky.red = k; const b = 0.62; sky.moon.material.color.setRGB(b * lerp(1, 1.3, k), b * lerp(1, 0.22, k), b * lerp(1, 0.16, k)); sky.glow.material.color.setRGB(lerp(0.4, 1, k), lerp(0.4, 0.15, k), lerp(0.45, 0.1, k));
 }
+
+setRed(0);
 
 /* ---------------- light ---------------- */
 scene.add(new THREE.HemisphereLight(0x8fa6c8, 0x1a1410, 0.35));
@@ -477,6 +485,8 @@ function snd(kind) {
     else if (kind === 'chime') { o.type = 'sine'; o.frequency.setValueAtTime(660, t); o.frequency.setValueAtTime(990, t + 0.12); env(0.06, 0.6); }
     else if (kind === 'clunk') { o.type = 'square'; o.frequency.setValueAtTime(90, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.18); env(0.2, 0.25); }
     else if (kind === 'alarm') { o.type = 'square'; for (let i = 0; i < 6; i++) o.frequency.setValueAtTime(i % 2 ? 440 : 330, t + i * 0.35); g.gain.setValueAtTime(0.05, t); g.gain.setValueAtTime(0.05, t + 2.0); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.1); o.start(t); o.stop(t + 2.15); }
+    else if (kind === 'tick') { o.type = 'square'; o.frequency.value = 3200; env(0.012, 0.025); }
+    else if (kind === 'pick') { o.type = 'triangle'; o.frequency.setValueAtTime(520, t); o.frequency.exponentialRampToValueAtTime(780, t + 0.15); env(0.05, 0.25); }
     else if (kind === 'door') { o.type = 'sawtooth'; o.frequency.setValueAtTime(60, t); o.frequency.linearRampToValueAtTime(90, t + 1.6); env(0.06, 1.7); }
     else { o.type = 'sine'; o.frequency.value = 300; env(0.03, 0.1); }
   } catch (e) { /* sound is optional */ }
@@ -500,11 +510,14 @@ const inHand = (id) => !!window.Equip && window.Equip.sel() === id;
 canvas.addEventListener('click', () => { audio(); if (!locked()) { try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) {} } });
 addEventListener('mousemove', (e) => {
   if (!locked() || S.dead > 0) return; const k = 0.0022 * sens();
+  if (S.turn && (Math.abs(e.movementX) > 2 || Math.abs(e.movementY) > 2)) S.turn = null;
+  if (watch.insp) { if (watch.insp.mode === 'look') { watch.insp.ry += e.movementX * k * 1.6; watch.insp.rx = clamp(watch.insp.rx + e.movementY * k * 1.6, -1.4, 1.4); } return; }
   S.yaw -= e.movementX * k; S.pitch = clamp(S.pitch - e.movementY * k, -1.52, 1.52);
 });
 addEventListener('keydown', (e) => {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
   keys.add(e.code);
+  if (watch.insp) { if (e.code === 'KeyE') takeWatch(); return; }
   if (e.code === 'Space') { if (H.phase) { letGo(true); } else if (S.ground && S.dead <= 0) { S.v.y = JUMP; S.ground = false; } }
   if (e.code === 'KeyE') interact();
 });
@@ -512,11 +525,106 @@ addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 // the hook (taken before js/grapple.js sees the click, see satellite.html)
 window.__SATHOOK = (e) => {
+  if (watch.insp && locked()) return true;
   if (!locked() || !inHand('grapple') || S.dead > 0 || S.phase === 'gone') return false;
   if (e.button === 0) { if (!H.phase) fire(); return true; }
   if (e.button === 2) { if (H.phase) letGo(true); return true; }
   return false;
 };
+
+
+/* ---------------- the pocket watch: on a stand in the middle of the broadcast room ---------------- */
+// The watch you carry into the last fight (js/finalboss.js: its time stop, R, needs it; save key watch, item 'watch' in js/equip.js).
+// Look at it, E: it comes up to your eyes and turns as you move the mouse (as things do in the hospital); E again and it is yours.
+const WATCH_ICON = '<circle cx="20" cy="23" r="12"/><path d="M20 11V8M17 6h6"/><path d="M20 23v-7M20 23l5 3"/><path d="M20 13.5v1.5M29.5 23H28M20 32.5V31M10.5 23H12" opacity=".6"/>';
+if (window.Equip) window.Equip.define('watch', { name: 'Pocket watch', icon: WATCH_ICON });
+const hasWatch = () => !!(SAVE.get('watch') || (window.Equip && window.Equip.has('watch')));
+function watchDial() {
+  const [c, g] = cv(256, 256); g.fillStyle = '#efe6cf'; g.beginPath(); g.arc(128, 128, 126, 0, 7); g.fill();
+  g.strokeStyle = '#2a2318'; g.lineWidth = 3; g.beginPath(); g.arc(128, 128, 112, 0, 7); g.stroke();
+  for (let i = 0; i < 60; i++) { const a = i / 60 * Math.PI * 2, r0 = i % 5 ? 104 : 96; g.lineWidth = i % 5 ? 1.5 : 4; g.beginPath(); g.moveTo(128 + Math.sin(a) * r0, 128 - Math.cos(a) * r0); g.lineTo(128 + Math.sin(a) * 111, 128 - Math.cos(a) * 111); g.stroke(); }
+  g.fillStyle = '#2a2318'; g.font = 'bold 28px Georgia,serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  [['XII', 0], ['III', 3], ['VI', 6], ['IX', 9]].forEach(([t, h]) => { const a = h / 12 * Math.PI * 2; g.fillText(t, 128 + Math.sin(a) * 76, 128 - Math.cos(a) * 76); });
+  g.font = '11px Georgia,serif'; g.fillText('S-0417', 128, 168);
+  g.strokeStyle = '#2a2318'; g.beginPath(); g.arc(128, 92, 14, 0, 7); g.lineWidth = 1; g.stroke();   // the little seconds dial
+  const hand = (a, len, w) => { g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); g.moveTo(128, 128); g.lineTo(128 + Math.sin(a) * len, 128 - Math.cos(a) * len); g.stroke(); };
+  hand((4 + 17 / 60) / 12 * Math.PI * 2, 52, 5); hand(17 / 60 * Math.PI * 2, 82, 3);   // stopped at 4:17
+  g.fillStyle = '#2a2318'; g.beginPath(); g.arc(128, 128, 6, 0, 7); g.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+const watch = { g: new THREE.Group(), stand: null, taken: false, insp: null };
+{
+  const gold = new THREE.MeshStandardMaterial({ color: 0xd4a94e, roughness: 0.28, metalness: 1, emissive: 0x3a2508, emissiveIntensity: 0.12 });
+  const W = watch.g, R0 = 0.05;
+  const caseM = new THREE.Mesh(new THREE.CylinderGeometry(R0, R0, 0.016, 48), gold); caseM.rotation.x = Math.PI / 2; W.add(caseM);
+  const bezel = new THREE.Mesh(new THREE.TorusGeometry(R0 - 0.002, 0.0045, 10, 48), gold); bezel.position.z = 0.008; W.add(bezel);
+  const back = bezel.clone(); back.position.z = -0.008; W.add(back);
+  const face = new THREE.Mesh(new THREE.CircleGeometry(R0 - 0.005, 48), new THREE.MeshStandardMaterial({ map: watchDial(), roughness: 0.5, metalness: 0, emissive: 0x332c20, emissiveIntensity: 0.25 })); face.position.z = 0.0085; W.add(face);
+  const glass = new THREE.Mesh(new THREE.SphereGeometry(R0 - 0.004, 32, 8, 0, Math.PI * 2, 0, 0.5), new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.12, roughness: 0.02, metalness: 0.3, depthWrite: false }));
+  glass.rotation.x = Math.PI / 2; glass.scale.set(1, 0.45, 1); W.add(glass);
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.014, 12), gold); stem.position.y = R0 + 0.006; W.add(stem);
+  const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.008, 16), gold); crown.position.y = R0 + 0.016; W.add(crown);
+  const bow = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.0025, 8, 24), gold); bow.position.y = R0 + 0.034; W.add(bow);
+  // a short chain, falling away from the bow
+  for (let i = 0; i < 14; i++) { const l = new THREE.Mesh(new THREE.TorusGeometry(0.006, 0.0016, 6, 12), gold); l.position.set(0.006 * Math.sin(i * 0.5), R0 + 0.055 + i * 0.0095, -0.004 * i * i * 0.05); l.rotation.y = i % 2 ? Math.PI / 2 : 0; W.add(l); }
+  W.userData.parts = [caseM, face];
+  // the stand: a short black column with a warm light over it, in the middle of the landing ring
+  const F = -FLOOR, stand = new THREE.Group(); stand.position.set(0, F, 0); scene.add(stand);
+  const col = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 0.95, 24), darkMetal); col.position.y = 0.475; add(col, true, stand);
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.05, 24), metal); top.position.y = 0.97; stand.add(top);
+  const glowRing = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.012, 6, 40), cpMat); glowRing.rotation.x = Math.PI / 2; glowRing.position.y = 0.995; stand.add(glowRing);
+  const spot = new THREE.PointLight(0xffd59a, 1.6, 3.5, 1.5); spot.position.set(0, 1.9, 0); stand.add(spot);
+  W.position.set(0, 1.003, 0.02); W.rotation.set(-Math.PI / 2 + 0.12, 0, 0.5); stand.add(W);
+  watch.stand = stand;
+  const standBox = new THREE.Group(); standBox.position.set(0, F + 0.5, 0); scene.add(standBox);
+  OBS.push({ obj: standBox, y: F + 0.5, col: { box: [0.3, 0.5, 0.3] }, hurt: 0 });
+}
+// the words under it while you look (the hospital's way of showing a thing, in this game's HUD look)
+const inspEl = document.createElement('div');
+inspEl.style.cssText = "position:fixed;left:50%;bottom:9%;transform:translateX(-50%);z-index:9;width:min(620px,86vw);text-align:center;pointer-events:none;user-select:none;color:#e8dcd8;text-shadow:0 0 6px rgba(0,0,0,.9);opacity:0;transition:opacity .3s";
+inspEl.innerHTML = "<div style=\"font:400 22px/1 'Times New Roman',Georgia,serif;letter-spacing:.24em;text-transform:uppercase\">Pocket watch</div>"
+  + "<div style=\"margin:10px 0 14px;font:400 14px/1.5 'Segoe UI',system-ui,sans-serif;letter-spacing:.06em;opacity:.85\">Gold, still warm. It ticks, but the hands do not move: they stay on 4:17.</div>"
+  + "<div style=\"display:flex;gap:22px;justify-content:center;font:400 12px/1 'Segoe UI',system-ui,sans-serif;letter-spacing:.1em\"><span><kbd style=\"display:inline-block;margin-right:7px;padding:3px 6px;border:1px solid rgba(255,230,220,.6);background:rgba(10,8,10,.55);color:#fff;font:600 11px/1 'Segoe UI',system-ui,sans-serif\">E</kbd>Take</span><span style=\"opacity:.55\">Move the mouse to turn it</span></div>";
+document.body.appendChild(inspEl);
+let tickT = 0;
+// a dark veil behind it while you look, so it reads against the bright room
+const veil = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+veil.position.set(0, 0, -0.4); veil.renderOrder = 1; veil.visible = false; camera.add(veil);
+function watchTick(dt) {
+  const I = watch.insp;
+  const want = I && I.mode !== 'take' ? 0.6 : 0; veil.material.opacity += (want - veil.material.opacity) * Math.min(1, dt * 6); veil.visible = veil.material.opacity > 0.01;
+  if (!I) return;
+  I.k = Math.min(1, I.k + dt / (I.mode === 'take' ? 0.45 : 0.6));
+  const e = I.k * I.k * (3 - 2 * I.k);
+  if (I.mode === 'fly') {
+    watch.g.position.lerpVectors(I.from, I.to, e); watch.g.quaternion.slerpQuaternions(I.q0, I.q1, e);
+    if (I.k >= 1) { I.mode = 'look'; I.k = 0; inspEl.style.opacity = '1'; }
+  } else if (I.mode === 'look') {
+    watch.g.quaternion.setFromEuler(new THREE.Euler(I.rx, I.ry, 0));
+    tickT -= dt; if (tickT <= 0) { tickT = 0.5; snd('tick'); }
+  } else if (I.mode === 'take') {
+    watch.g.position.lerpVectors(I.to, I.away, e); watch.g.scale.setScalar(1 - e * 0.8);
+    if (I.k >= 1) { watch.g.visible = false; watch.insp = null; }
+  }
+}
+function lookAtWatch() {
+  if (watch.taken || watch.insp) return;
+  letGo(false); S.v.set(0, 0, 0);
+  const wp = watch.g.getWorldPosition(new V3()), wq = watch.g.getWorldQuaternion(new THREE.Quaternion());
+  camera.updateMatrixWorld(); camera.attach(watch.g);   // from here on it moves with your eyes
+  const q1 = new THREE.Quaternion();
+  watch.insp = { mode: 'fly', k: 0, from: watch.g.position.clone(), to: new V3(0, -0.005, -0.22), away: new V3(0.32, -0.3, -0.5), q0: watch.g.quaternion.clone(), q1, rx: 0.15, ry: -0.25 };
+  q1.setFromEuler(new THREE.Euler(0.15, -0.25, 0));
+  snd('pick'); if (window.Equip) window.Equip.prompt(null);
+}
+function takeWatch() {
+  const I = watch.insp; if (!I || I.mode !== 'look') return;
+  I.mode = 'take'; I.k = 0; I.to = watch.g.position.clone(); inspEl.style.opacity = '0'; watch.taken = true;
+  SAVE.set('watch', true);
+  if (window.Equip) { window.Equip.define('watch', { name: 'Pocket watch', icon: WATCH_ICON }); window.Equip.add('watch', { quiet: true }); }   // (it was just looked at, above)
+  snd('chime');
+}
+if (hasWatch()) { watch.taken = true; watch.g.visible = false; }
 
 /* ---------------- the hook ---------------- */
 const rc = new THREE.Raycaster(); const ropeMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 1, 5, 1, true), new THREE.MeshStandardMaterial({ color: 0x2a2622, roughness: 0.8 }));
@@ -569,7 +677,7 @@ function hit(n, pen, ob) {
   const vn = S.v.dot(n);
   if (vn < 0) {
     const impact = -vn; S.v.addScaledVector(n, -vn);
-    if (n.y > 0.6) S.ground = true;
+    if (n.y > 0.6) { S.ground = true; S.gMove = !!(ob && ob.tick); }
     let dmg = impact > 11 ? (impact - 11) * 1.7 : 0;
     if (ob && ob.hurt) dmg = Math.max(dmg, ob.hurt);
     if (impact > 6) snd('thud');
@@ -578,6 +686,7 @@ function hit(n, pen, ob) {
 }
 function damage(d, n) {
   if (S.inv > 0 || S.dead > 0) return;
+  if (window.SCF_WATCH && window.SCF_WATCH.inv()) return;   // rewinding (the pocket watch): nothing touches you
   S.inv = 0.7; S.hurt = 1;
   if (n) { S.v.x += n.x * 5; S.v.z += n.z * 5; if (n.y < -0.5) S.v.y = Math.min(S.v.y, -3); }
   if (window.SCF_INFHP && window.SCF_INFHP()) return;
@@ -660,6 +769,7 @@ function lookingAt(p, rad, reach) {
 function target() {
   if (S.phase === 'collar' && !S.hatchOpen) { const p = collar.lever.getWorldPosition(new V3()); if (lookingAt(p, 0.6, 2.6)) return { kind: 'hatch', p }; }
   if (S.phase === 'room' || S.phase === 'fall') {
+    if (!watch.taken && !watch.insp) { const wp = watch.g.getWorldPosition(new V3()); if (lookingAt(wp, 0.3, 2.6)) return { kind: 'watch', p: wp }; }
     for (const f of room.fuses) { if (f.out) continue; f.grip.getWorldPosition(f.world); if (lookingAt(f.world, 0.22, 2.4)) return { kind: 'fuse', f, p: f.world.clone() }; }
   }
   return null;
@@ -668,6 +778,7 @@ function interact() {
   if (S.dead > 0 || !started) return; const t = target(); if (!t) return;
   if (t.kind === 'hatch') openHatch();
   if (t.kind === 'fuse') pullFuse(t.f);
+  if (t.kind === 'watch') lookAtWatch();
 }
 function openHatch() {
   S.hatchOpen = true; snd('clunk'); snd('door'); drawCollarScreen(true); collar.lever.rotation.x = 0.8;
@@ -683,7 +794,7 @@ function pullFuse(f) {
   S.done = true; snd('alarm');
   try { const B = BREACH(); if (B) B.set('sat'); else SAVE.set('breachSat', true); } catch (e) { SAVE.set('breachSat', true); }
   SAVE.set('relayFuse', true);
-  if (window.Equip) { window.Equip.define('fuse', { name: 'Relay fuse', icon: FUSE_ICON }); window.Equip.add('fuse'); }
+  if (window.Equip) { window.Equip.define('fuse', { name: 'Relay fuse', icon: FUSE_ICON }); window.Equip.add('fuse', { from: f.fuse, camera }); }
   try { window.SCF_OBJ && window.SCF_OBJ.done(); } catch (e) {}
   setTimeout(() => { snd('door'); room.opening = true; }, 1600);
   setTimeout(() => obj('Step outside'), 3200);
@@ -703,12 +814,28 @@ function checkpoints() {
 
 /* ---------------- one frame ---------------- */
 const tmpV = new V3();
-let last = -1, clock = 0, prevPhase = '';
+let last = -1, clock = 0, prevPhase = '', obClock = 0;   // obClock: the obstacles' own time, which the pocket watch can stop
+// the pocket watch (js/watch.js): its time stop holds the rotors, pistons, spinning plates and laser grids where they are (a grid that is on stays on);
+// with the watch in hand (mouse wheel) left click stops them, right click runs you back up the shaft 3 s (the rope lets go). Not while looking at the watch, dead, or on the way out.
+if (window.SCF_WATCH) window.SCF_WATCH.join({ stop: true,
+  snap: () => [S.p.x, S.p.y, S.p.z],
+  load(a) { S.p.set(a[0], a[1], a[2]); S.v.set(0, 0, 0); },
+  onRewind() { letGo(false); },
+  canUse: () => started && !watch.insp && !(S.dead > 0) && !S.turn && S.phase !== 'gone',
+});
 function step(dt) {
   clock += dt; S.t += dt;
-  for (const ob of OBS) if (ob.tick) ob.tick(clock);
-  for (const L of LASERS) L.tick(clock);
+  if (!(window.SCF_WATCH && window.SCF_WATCH.frozen())) obClock += dt;
+  for (const ob of OBS) if (ob.tick) ob.tick(obClock);
+  for (const L of LASERS) L.tick(obClock);
   S.inv = Math.max(0, S.inv - dt); S.hurt = Math.max(0, S.hurt - dt * 1.8); S.glitch = Math.max(0, S.glitch - dt * 1.6);
+  watchTick(dt);
+  if (window.SCF_WATCH && window.SCF_WATCH.frame(dt)) return;   // (being carried back by the watch: no walking, no falling)
+  if (S.turn) {   // on landing the head turns to the fuse panel (the screens are beside it); any mouse movement and it is yours again
+    S.turn.t += dt; let d = S.turn.yaw - S.yaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
+    const k = Math.min(1, dt * 3); S.yaw += d * k; S.pitch += (-0.04 - S.pitch) * k; if (S.turn.t > 1.4) S.turn = null;
+  }
+  if (watch.insp || (window.SCF_INSPECT && window.SCF_INSPECT.busy())) return;   // (a thing held up close: no walking, no falling)
   if (S.dead > 0) { S.dead -= dt; S.black = Math.min(1, S.black + dt * 2); if (S.dead <= 0) respawn(); return; }
   if (S.phase !== 'gone') S.black = Math.max(0, S.black - dt * 1.2);
 
@@ -730,21 +857,22 @@ function step(dt) {
   ropeTick(dt);
   // move in short steps (you can be falling at 30 m/s)
   const n = Math.max(1, Math.ceil(S.v.length() * dt / 0.3));
-  S.ground = false;
+  S.ground = false; S.gMove = false;
   for (let i = 0; i < n; i++) { S.p.addScaledVector(S.v, dt / n); collideObs(); walls(); floorCheck(); }
   ropeConstrain(); walls();
   // red light: hurts while it is on (it does not stop you)
   const cy = S.p.y + HH;
   for (const L of LASERS) if (L.on && Math.abs(L.y - cy) < HH + 0.05) { if (S.inv <= 0) { snd('zap'); } damage(20, null); }
-  checkpoints();
+  checkpoints(); footTick();
 
   // where the story is
-  if (S.phase === 'fall' && S.p.y < -FLOOR + 3 && S.ground) { S.phase = 'room'; obj(breached() && S.done ? 'Step outside' : 'Pull the fuses', breached() && S.done ? undefined : (4 - S.pulled) + ' left'); }
+  if (S.phase === 'fall' && S.p.y < -FLOOR + 3 && S.ground) { S.phase = 'room'; obj(S.done ? 'Step outside' : 'Pull the fuses', S.done ? undefined : (4 - S.pulled) + ' left'); if (!S.done) { say('Four fuses. Pull them.', 3); const pp = room.panel.getWorldPosition(new V3()); S.turn = { yaw: Math.atan2(-(pp.x - S.p.x), -(pp.z - S.p.z)), t: 0 }; } }
   if (room.opening && room.doorT < 1) { room.doorT = Math.min(1, room.doorT + dt / 1.8); room.door.position.y = -FLOOR + room.doorT * 2.9; }
   if (S.done && S.redAmb < 1) { S.redAmb = Math.min(1, S.redAmb + dt * 0.6); if (!S.wentRed) { S.wentRed = true; goRed(); } }
   if (S.phase !== 'gone' && S.p.y < -FLOOR - 2.5) leave();
   if (S.phase === 'gone') { S.white = Math.min(1, S.white + dt * 0.55); if (S.white >= 1 && !S.went) { S.went = true; SAVE.set('scene', 'level2'); (window.scfGo ? window.scfGo('level2.html#level-2', { bg: '#fff' }) : (location.href = 'level2.html#level-2')); } }
   // fuses sliding out
+  for (const f of room.fuses) if (!f.out) f.led.material.emissiveIntensity = Math.sin(clock * 6) > 0 ? 3 : 0.4;
   for (const f of room.fuses) if (f.out && f.t < 1) { f.t = Math.min(1, f.t + dt * 3); f.fuse.position.z = f.t * 0.28; f.fuse.rotation.x = f.t * 0.25; }
 }
 function leave() { S.phase = 'gone'; obj(null); letGo(false); snd('door'); }
@@ -769,7 +897,7 @@ function render(dt) {
   const depth = Math.max(0, Math.round(-S.p.y));
   const showDepth = S.phase === 'fall' || (S.phase === 'room' && !S.done);
   hud.style.opacity = showDepth ? '1' : '0'; if (showDepth) { const t = 'RELAY 0417  ·  ' + depth + ' M'; if (hud.textContent !== t) hud.textContent = t; }
-  const tg = started && S.dead <= 0 ? target() : null;
+  const tg = started && S.dead <= 0 && !watch.insp ? target() : null;
   if (window.Equip) { if (tg) { const q = tg.p.clone().project(camera); window.Equip.prompt((q.x * 0.5 + 0.5) * innerWidth, (-q.y * 0.5 + 0.5) * innerHeight); } else window.Equip.prompt(null); }
   composer.render(dt);
 }
@@ -781,17 +909,49 @@ function frame(now) {
   const menu = !!(window.SCF_G && window.SCF_G.isOpen && window.SCF_G.isOpen());
   const paused = loading || menu || (!TEST && started && !locked() && S.phase !== 'gone');
   pause.style.display = !loading && !menu && started && !TEST && !locked() && S.phase !== 'gone' ? 'flex' : 'none';
-  if (!started && !loading) { started = true; grappleReady(); obj(breached() ? 'Go down the shaft' : 'Open the hatch'); if (breached()) { openHatch(); } }
+  if (!started && !loading) { started = true; grappleReady(); obj(relayDone() ? 'Go down the shaft' : 'Open the hatch'); if (relayDone()) { openHatch(); } SAVE.set('scene', 'satellite'); resumeAt(); }
   if (!paused) step(dt);
   render(paused ? 0 : dt);
 }
 
 /* ---------------- coming back after the breach: the fuses are out, the Moon is red ---------------- */
-if (breached()) {
+if (relayDone()) {
   for (const f of room.fuses) { f.out = true; f.t = 1; f.fuse.position.z = 0.28; f.fuse.rotation.x = 0.25; f.led.material.emissiveIntensity = 0; f.tube.material.emissiveIntensity = 0; }
   S.pulled = 4; S.done = true; setRed(1); room.opening = true; room.doorT = 1; room.door.position.y = -FLOOR + 2.9; S.redAmb = 1; S.wentRed = true; goRed();
 }
 if (window.SCF_PROG) { try { window.SCF_PROG.where(() => 'moon'); } catch (e) {} }
+
+/* ---------------- back where you left off (js/resume.js) ---------------- */
+// Noted once, as you leave the page (G book > Level select, the menu, closing the tab), never while you play. Never a spot in the air or
+// on the rope: the last thing you stood on that does not move (the collar, a still beam or plate, the room's floor), copied in memory only.
+// The save keeps no half-pulled fuses (relayFuse is all four), so until then the room comes back whole, and the platform outside the door
+// counts only once the door is open (else you are put just inside). Coming back into the shaft or the room opens the hatch behind you.
+const FOOT = new V3(0, 0, 2.6);
+function footTick() { if (S.ground && !S.gMove && H.phase !== 'on' && !(S.dead > 0) && !watch.insp) FOOT.copy(S.p); }
+if (window.SCF_RESUME) window.SCF_RESUME.provide(() => {
+  if (!started || S.phase === 'gone' || S.dead > 0) return null;
+  return { key: 'satellite', x: FOOT.x, y: FOOT.y, z: FOOT.z, yaw: S.yaw, pitch: S.pitch };
+});
+function resumeAt() {
+  const got = window.SCF_RESUME && window.SCF_RESUME.take(['satellite']), r = got && got.rec, num = (v) => typeof v === 'number' && isFinite(v);
+  if (!r || !num(r.x) || !num(r.y) || !num(r.z)) return;
+  const p = new V3(r.x, r.y, r.z), rad = Math.hypot(p.x, p.z), fit = (lim) => { if (rad > lim) { p.x *= lim / rad; p.z *= lim / rad; } };
+  if (p.y > -1) { p.y = 0; fit(CR - BR - 0.05); }   // the collar
+  else if (p.y < -FLOOR + 3) {   // the broadcast room (or the platform, once the fuses are out)
+    p.y = -FLOOR;
+    const onPlat = relayDone() && Math.abs(p.x) < 1.2 && p.z > 0 && p.z < R + 4.8;
+    if (!onPlat) fit(R - 1);
+    if (!S.hatchOpen) openHatch();
+    S.phase = 'room'; obj(S.done ? 'Step outside' : 'Pull the fuses', S.done ? undefined : (4 - S.pulled) + ' left');
+  } else {   // on something still in the shaft: the rings above count as passed
+    fit(R - BR - 0.05); p.y += 0.02;
+    if (!S.hatchOpen) openHatch();
+    for (const c of CHECKS) if (p.y < c.y - 1) { c.passed = true; S.check = { y: c.y, collar: false }; }
+  }
+  S.p.copy(p); S.v.set(0, 0, 0); FOOT.copy(p); S.ground = true; letGo(false);
+  if (num(r.yaw)) S.yaw = r.yaw;
+  if (num(r.pitch)) S.pitch = clamp(r.pitch, -1.4, 1.4);
+}
 
 // debug
 window.__sat = {
@@ -802,6 +962,7 @@ window.__sat = {
   fuse(i) { const f = room.fuses[i]; return f.grip.getWorldPosition(new V3()); },
   target: () => { const t = target(); return t && t.kind; }, interact, V3,
   pullAll() { for (const f of room.fuses) if (!f.out) pullFuse(f); },
+  watch: () => watch, takeWatch, lookAtWatch, watchPos: () => watch.g.getWorldPosition(new V3()),
   look(yaw, pitch) { S.yaw = yaw; S.pitch = pitch; },
   fire, letGo, step, keys,
 };

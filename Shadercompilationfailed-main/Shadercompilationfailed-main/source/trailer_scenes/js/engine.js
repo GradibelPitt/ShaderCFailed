@@ -27,7 +27,24 @@ function modelOrb(tx,ty,tz,th,sc){const c=Math.cos(th),s=Math.sin(th),tc=Math.co
 /* ---------- WebGL ---------- */
 const canvas=$('gl');
 // desynchronized: lets the browser hand frames to the screen without waiting a compositor frame (lower input-to-photon latency)
-const gl=canvas.getContext('webgl2',{antialias:false,alpha:false,powerPreference:'high-performance',desynchronized:true});
+// If the preferred settings are refused (some drivers turn down desynchronized or the discrete GPU), ask again with plainer ones.
+let glWhy='';
+canvas.addEventListener('webglcontextcreationerror',e=>{if(e.statusMessage)glWhy=e.statusMessage;},false);
+const gl=(()=>{for(const a of [{antialias:false,alpha:false,powerPreference:'high-performance',desynchronized:true},{antialias:false,alpha:false,powerPreference:'high-performance'},{antialias:false,alpha:false},{}]){
+  try{const g=canvas.getContext('webgl2',a);if(g)return g;}catch(e){glWhy=String(e&&e.message||e);}}return null;})();
+// The graphics driver can reset (the GPU process restarts). Everything on the GPU is gone then, so the page starts again once it is back;
+// if it does not come back, say so instead of leaving a frozen picture.
+canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();
+  setTimeout(()=>{if(gl&&gl.isContextLost())showNoGL('lost');},4000);},false);
+canvas.addEventListener('webglcontextrestored',()=>{location.reload();},false);
+// The message over a black screen when nothing can be drawn, saying what actually went wrong.
+function showNoGL(kind,detail){const el=$('nogl');if(!el)return;
+  const msg={nogl:'This browser could not start WebGL2'+(glWhy?' ('+glWhy+')':'')+'. Make sure hardware acceleration is on in the browser settings, update the graphics driver, then restart the browser.',
+    shader:'The graphics card refused to build the shaders. Updating the graphics driver usually fixes this.',
+    lost:'The graphics driver stopped responding. Reload the page; if it keeps happening, restart the browser.'}[kind]||kind;
+  el.textContent='';const a=document.createElement('span');a.textContent=msg;el.appendChild(a);
+  if(detail){const d=document.createElement('small');d.style.cssText='display:block;margin-top:12px;opacity:.6;font-size:12px;white-space:pre-wrap;max-height:40vh;overflow:auto';d.textContent=String(detail).slice(0,1500);el.appendChild(d);}
+  el.style.flexDirection='column';el.hidden=false;}
 function compile(vs,fs){
   const mk=(ty,src)=>{const s=gl.createShader(ty);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error('shader: '+gl.getShaderInfoLog(s));return s;};
   const p=gl.createProgram();gl.attachShader(p,mk(gl.VERTEX_SHADER,vs));gl.attachShader(p,mk(gl.FRAGMENT_SHADER,fs));gl.linkProgram(p);
@@ -37,9 +54,9 @@ function compile(vs,fs){
 }
 let progMain,progSky,progMerge,progBright,progKuw,progBlur,progPost,vao,vbo,vaoSky,lightTex=[],FB=null;
 function initGL(){
-  if(!gl)return false;
+  if(!gl){showNoGL('nogl');return false;}
   try{progMain=compile(VS_MAIN,FS_MAIN);progSky=compile(VS_SKY,FS_SKY);progMerge=compile(VS_QUAD,FS_MERGE);progBright=compile(VS_QUAD,FS_BRIGHT);progKuw=compile(VS_QUAD,FS_KUW);progBlur=compile(VS_QUAD,FS_BLUR);progPost=compile(VS_QUAD,FS_POST);}
-  catch(e){console.error(e);return false;}
+  catch(e){console.error(e);showNoGL(gl.isContextLost()?'lost':'shader',e&&e.message);return false;}
   vao=gl.createVertexArray();vbo=gl.createBuffer();gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,vbo);
   const st=13*4;
   gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,st,0);
@@ -184,11 +201,15 @@ function resize(){
   const cw=canvas.clientWidth||2,ch=canvas.clientHeight||2,dpr=Math.min(window.devicePixelRatio||1,1.5);
   const w=Math.max(2,Math.floor(cw*dpr)),h=Math.max(2,Math.floor(ch*dpr));
   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
-  const key=cw+'x'+ch+'x'+renderScale.toFixed(3);
+  const key=cw+'x'+ch+'x'+renderScale.toFixed(3)+(realLook()?'r':'');
   if(key!==lastCss||!FB){lastCss=key;
-    const lh=Math.round(clamp(ch*0.72,360,760)*renderScale),lw=Math.min(1600,Math.max(200,Math.round(lh*cw/ch)));
+    // the realistic checkerboard rooms are drawn near the screen's own resolution (edges smoothed in the last pass); the rest keeps its soft low-resolution print
+    const lh=Math.round((/[?&]lores/.test(location.search)?(+(/lores=(\d+)/.exec(location.search)||[0,140])[1]):realLook()?clamp(ch*dpr*0.85,420,1080):clamp(ch*0.72,360,760))*renderScale),lw=Math.min(2400,Math.max(200,Math.round(lh*cw/ch)));
     setupTargets(lw,lh);}
 }
+// the checkerboard rooms (level1.js) have the realistic look: marble, true reflections, shafts of light, a filmic picture
+const NOREAL=/[?&]noreal/.test(location.search); // ?noreal: the old painted look, for comparison
+const realLook=()=>(G.mode==='play'||G.mode==='leaving')&&!NOREAL;
 function quad(prog,target,w,h){gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.viewport(0,0,w,h);gl.useProgram(prog.p);}
 function bindTex(unit,tex,loc){gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,tex);gl.uniform1i(loc,unit);}
 function render(time,dt){
@@ -202,16 +223,17 @@ function render(time,dt){
   if(vd)sceneVoid(C,VP,time);else if(hb)sceneHub(C,VP,fovy,asp,time);else sceneMaze(C,VP,fovy,asp,time);
   let next=FB.s2;
   // 2b. the painted room is laid down as gouache
-  if(G.print>0.02&&G.kuw!==0&&!vd){quad(progKuw,FB.s1.fb,lw,lh);bindTex(0,FB.s2.tex,progKuw.u.uA);gl.uniform2f(progKuw.u.uPx,1/lw,1/lh);gl.uniform1f(progKuw.u.uAmt,G.print*0.85);gl.drawArrays(gl.TRIANGLES,0,3);next=FB.s1;}
+  const rl=realLook()&&!vd&&!hb;
+  if(G.print>0.02&&G.kuw!==0&&!vd&&!rl){quad(progKuw,FB.s1.fb,lw,lh);bindTex(0,FB.s2.tex,progKuw.u.uA);gl.uniform2f(progKuw.u.uPx,1/lw,1/lh);gl.uniform1f(progKuw.u.uAmt,G.print*0.85);gl.drawArrays(gl.TRIANGLES,0,3);next=FB.s1;}
   // 3. halation
   const b0=FB.bl[0],b1=FB.bl[1],bw=FB.bw,bh=FB.bh;
-  quad(progBright,b0.fb,bw,bh);bindTex(0,next.tex,progBright.u.uA);gl.uniform2f(progBright.u.uPx,1/lw,1/lh);gl.uniform1f(progBright.u.uPrint,G.print);gl.drawArrays(gl.TRIANGLES,0,3);
+  quad(progBright,b0.fb,bw,bh);bindTex(0,next.tex,progBright.u.uA);gl.uniform2f(progBright.u.uPx,1/lw,1/lh);gl.uniform1f(progBright.u.uPrint,G.print);gl.uniform1f(progBright.u.uReal,rl?1:0);gl.drawArrays(gl.TRIANGLES,0,3);
   for(let i=0;i<2;i++){const sp=i?2.4:1.2;
     quad(progBlur,b1.fb,bw,bh);bindTex(0,b0.tex,progBlur.u.uA);gl.uniform2f(progBlur.u.uDir,sp/bw,0);gl.drawArrays(gl.TRIANGLES,0,3);
     quad(progBlur,b0.fb,bw,bh);bindTex(0,b1.tex,progBlur.u.uA);gl.uniform2f(progBlur.u.uDir,0,sp/bh);gl.drawArrays(gl.TRIANGLES,0,3);}
   // 4. print it
   quad(progPost,null,canvas.width,canvas.height);bindTex(0,next.tex,progPost.u.uScene);bindTex(1,b0.tex,progPost.u.uBloom);
-  gl.uniform2f(progPost.u.uLow,lw,lh);gl.uniform1f(progPost.u.uTime,tm);gl.uniform1f(progPost.u.uFade,clamp(G.fade,0,1));gl.uniform3fv(progPost.u.uTint,vd?[1,1,1]:hb?HUB_TINT:moodOf(P.w).tint);gl.uniform1f(progPost.u.uMono,vd?1:0);gl.uniform1f(progPost.u.uPrint,G.print);
+  gl.uniform2f(progPost.u.uLow,lw,lh);gl.uniform1f(progPost.u.uTime,tm);gl.uniform1f(progPost.u.uFade,clamp(G.fade,0,1));gl.uniform3fv(progPost.u.uTint,vd?[1,1,1]:hb?HUB_TINT:moodOf(P.w).tint);gl.uniform1f(progPost.u.uMono,vd?1:0);gl.uniform1f(progPost.u.uPrint,G.print);gl.uniform1f(progPost.u.uReal,rl?1:0);
   gl.uniform1f(progPost.u.uHint,G.hint);gl.uniform1f(progPost.u.uSea,vd||hb?0:(G.sea||0));gl.uniform1f(progPost.u.uDrown,vd||hb?0:(G.drown||0));
   gl.uniform1f(progPost.u.uShock,reducedMotion?G.shock*0.3:G.shock);gl.uniform3f(progPost.u.uFlash,1.0,0.52,0.38);gl.uniform1f(progPost.u.uFlashA,G.flashA);gl.uniform1f(progPost.u.uDark,G.dark);gl.uniform1f(progPost.u.uPix,G.pix);gl.uniform1f(progPost.u.uFall,vd?G.fall:0);
   gl.drawArrays(gl.TRIANGLES,0,3);
@@ -273,7 +295,7 @@ function frame(ms){
   const now=ms/1000;let dt=now-last;last=now;if(!(dt>0))dt=0.016;
   // keep the frame rate up: drop resolution when frames run long, win it back slowly when there is headroom
   if(dt<0.25&&!(window.SCF_LOADING&&SCF_LOADING.active)){avgDt+=(dt-avgDt)*0.08;
-    if(avgDt>0.0195&&renderScale>0.5){if(++slow>30&&G.kuw!==0&&G.print>0.5){G.kuw=0;slow=0;}else if(slow>30){scaleCap=Math.max(0.5,renderScale*0.97);renderScale=Math.max(0.5,renderScale*0.86);slow=0;fast=0;}}else if(slow>0)slow--;
+    if(avgDt>0.0195&&renderScale>0.5){if(++slow>30&&G.kuw!==0&&G.print>0.5&&!realLook()){G.kuw=0;slow=0;}else if(slow>30){scaleCap=Math.max(0.5,renderScale*0.97);renderScale=Math.max(0.5,renderScale*0.86);slow=0;fast=0;}}else if(slow>0)slow--;
     if(avgDt<0.0175&&renderScale<scaleCap){if(++fast>360){renderScale=Math.min(scaleCap,renderScale*1.05);fast=0;}}else fast=0;}
   dt=Math.min(dt,0.05);G.clock+=dt;
   const two=G.mode==='void'||G.mode==='end',hub=G.mode==='hub';

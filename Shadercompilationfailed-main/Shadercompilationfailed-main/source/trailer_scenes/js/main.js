@@ -3,7 +3,7 @@
 'use strict';
 const startLevel=()=>{const h=/^#(?:level-([12])|(hub))$/.exec(location.hash);return h?h[1]||h[2]:document.documentElement.dataset.level||'1';};
 function boot(data){
-  if(!initGL()){$('nogl').hidden=false;return;}
+  if(!initGL())return; // initGL has put up the message saying why
   try{if(document.fonts&&document.fonts.load)document.fonts.load('32px "VT323"').catch(()=>{});}catch(e){}
   bindInput();
   restoreMaze(data&&data.v===3?data:null); // scene one is always built: it is where scene two leads back to
@@ -13,6 +13,7 @@ function boot(data){
   try{canvas.focus({preventScroll:true});}catch(e){}
   requestAnimationFrame(frame);
   if(location.hash==='#store-exit'&&typeof storeExitWarp==='function'){try{history.replaceState(null,'',location.pathname);}catch(e){}storeExitWarp();} // out of the store, from the playroom's page
+  if(location.hash==='#backstage'&&G.mode==='hub'){try{history.replaceState(null,'',location.pathname);}catch(e){}HB.x=1.35;HB.z=-1.3;P.yaw=-Math.PI/2;P.pitch=0;} // out of the backstage's little door (js/backstage.js): on the grass behind the white screen, beside the old computer, facing it
   const hot=window.claude&&window.claude.hot;
   if(hot&&hot.snapshot)hot.snapshot(()=>Object.assign({v:3,vd:G.mode==='void',hb:G.mode==='hub'},snapshotMaze()));
 }

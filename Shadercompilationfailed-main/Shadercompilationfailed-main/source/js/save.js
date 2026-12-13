@@ -18,12 +18,15 @@
 //   infHP      true while Admin settings' Unlimited health is on: no damage, no dying (ask window.SCF_INFHP())
 //   noclip     true while Admin settings' Noclip / Free fly is on: through walls, no gravity (ask window.SCF_NOCLIP(); scenes move with SCF_FLY)
 //   adminUsed  true once Admin settings has unlocked all levels in this save, even if it was turned off again
-//   gun        true once the size gun (伸缩枪) at the end of the flooded passages behind the pool has been found (js/sizegun.js: Z smaller, X bigger)
+//   gun        true once the size gun (伸缩枪) at the end of the flooded passages behind the pool has been found (js/sizegun.js: right click flips big / small)
 'use strict';
 (function () {
   const KEY = 'scf.saves.v2', OLD = 'scf.save.v1', FORMAT = 'scf-saves';
   const FRESH = () => ({ scene: 'playroom', li: 0, small: false, moons: 0, skyMoons: 0, grate: false, gun: false, allLevels: false });
-  const PAGES = { playroom: 'playroom.html', level1: 'level1.html', level2: 'level2.html', hub: 'hub.html', moon: 'moonstation.html' };
+  // (2026-12-13: every place you can be left in, so Continue goes back there; js/resume.js then puts you where you were in it)
+  const PAGES = { playroom: 'playroom.html', level1: 'level1.html', level2: 'level2.html', hub: 'hub.html', moon: 'moonstation.html',
+    bounce: 'bounce.html', store: 'store.html', satellite: 'satellite.html', tower: 'blacktower.html', towertop: 'towertop.html',
+    hospital: 'hospital.html', spire: 'spire.html', backstage: 'backstage.html', sewer: 'sewer.html', tvmaze: 'tvmaze.html' };
   let db = null;
   function load() {
     let d = null; try { d = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { d = null; }

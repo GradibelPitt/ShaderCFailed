@@ -226,8 +226,13 @@ for (const bx of [7.1, 4.8, 2.5]) { box(bx - 0.36, bx + 0.36, 0, 0.08, GZ1 + 0.0
 // signs
 aisleSign(7.95, 4.5, '1', 'DAIRY  ·  EGGS', 'BREAD'); aisleSign(5.95, 4.5, '2', 'HOME  ·  HARDWARE', 'BATTERIES'); aisleSign(3.65, 4.5, '3', 'SNACKS  ·  DRINKS', 'CANDY'); aisleSign(1.4, 4.5, '4', 'SEASONAL  ·  POOL', 'OUTDOOR');
 // checkouts at the front, one lane light still on
+const CO = { lam: std({ color: 0x45433f, roughness: 0.42, metalness: 0.05 }), band: std({ color: 0xa8302a, roughness: 0.5 }), panel: std({ color: 0x35332f, roughness: 0.55 }) };   // the checkouts' finishes
 for (const cx of [2.2, 5.6]) {
-  box(cx - 0.32, cx + 0.32, 0, 0.62, 13.3, 14.7, M.dark, true); box(cx - 0.3, cx + 0.3, 0.62, 0.64, 13.32, 14.4, M.rubber);
+  solid(cx - 0.32, cx + 0.32, 13.3, 14.7, 0, 0.62);   // the counter: laminate body on a recessed rubber kick, steel nosing and corners, a red band, an inset panel each side
+  box(cx - 0.3, cx + 0.3, 0.1, 0.6, 13.32, 14.68, CO.lam); box(cx - 0.27, cx + 0.27, 0, 0.1, 13.36, 14.64, M.rubber); box(cx - 0.32, cx + 0.32, 0.6, 0.62, 13.3, 14.7, M.metal);
+  for (const sx of [-1, 1]) { for (const z of [13.32, 14.68]) box(cx + sx * 0.3 - 0.012, cx + sx * 0.3 + 0.012, 0.1, 0.6, z - 0.012, z + 0.012, M.metal);
+    box(cx + sx * 0.3 - 0.003, cx + sx * 0.3 + 0.003, 0.46, 0.5, 13.34, 14.66, CO.band); box(cx + sx * 0.3 - 0.002, cx + sx * 0.3 + 0.002, 0.15, 0.42, 13.44, 14.56, CO.panel); }
+  box(cx - 0.3, cx + 0.3, 0.62, 0.64, 13.32, 14.4, M.rubber);
   box(cx - 0.2, cx + 0.1, 0.64, 0.86, 14.42, 14.66, std({ color: 0x3b3d42, roughness: 0.5 }));
   box(cx + 0.29, cx + 0.31, 0.64, 1.25, 14.6, 14.62, M.metal);
   const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.08, 12), cx > 4 ? std({ color: 0x000, emissive: 0x6bff8a, emissiveIntensity: 1.6 }) : M.dark); lamp.position.set(cx + 0.3, 1.29, 14.61); stage.add(lamp);
@@ -467,11 +472,23 @@ const HATCH2 = { x: DUCT_PATH[DUCT_PATH.length - 1][0], z: DUCT_PATH[DUCT_PATH.l
 const FC = FOYER.c, WH = 1.0;   // the foyer's ceiling; the height of its panelling
 
 // -- the box office, in the front corner: beige walls, linoleum, a counter under three ticket windows, one hanging lamp that cannot hold steady
+const BOW = wmat({ map: canvasTex(256, 256, (g, w) => {   // its walls: old beige emulsion over plaster, mottled, roller laps, the odd scuff and pin hole
+  g.fillStyle = '#8a8270'; g.fillRect(0, 0, w, w);
+  for (let i = 0; i < 70; i++) { const x = Math.random() * w, y = Math.random() * w, r = 10 + Math.random() * 34, gr = g.createRadialGradient(x, y, 0, x, y, r), v = Math.random() < 0.5; gr.addColorStop(0, v ? 'rgba(160,150,128,0.05)' : 'rgba(70,62,48,0.045)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; for (const dx of [-w, 0, w]) for (const dy of [-w, 0, w]) g.fillRect(x - r + dx, y - r + dy, 2 * r, 2 * r); }
+  for (let x = 0; x < w; x += 22 + Math.random() * 10) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '0,0,0' : '255,250,235'},0.025)`; g.fillRect(x, 0, 14 + Math.random() * 6, w); }
+  for (let i = 0; i < 4200; i++) { const v = Math.random() < 0.5 ? 60 : 170; g.fillStyle = `rgba(${v},${v - 6},${v - 18},0.07)`; g.fillRect(Math.random() * w, Math.random() * w, 1, 1); }
+  for (let i = 0; i < 6; i++) { g.strokeStyle = 'rgba(40,34,26,0.10)'; g.lineWidth = 1; g.beginPath(); const x = Math.random() * w, y = Math.random() * w; g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 30, y + (Math.random() - 0.5) * 6); g.stroke(); }
+  for (let i = 0; i < 5; i++) { g.fillStyle = 'rgba(30,26,20,0.35)'; g.fillRect(Math.random() * w, Math.random() * w, 1.5, 1.5); }
+}, true), roughness: 0.92 }, 1.6);
+const BOBASE = wmat({ color: 0x2a2622, roughness: 0.6 }, 1);   // a dark vinyl cove base all round
 slab(BOX.x0, BOX.x1, BOX.z0, BOX.z1, 0.002, MC.boFloor, false);
 slab(BOX.x0, BOX.x1, BOX.z0, BOX.z1, BOX.c, M.ceil, true, [HATCH2.x, HATCH2.z, HATCH_HW]);
-wallX(BOX.x1, BOX.z0, BOX.z1, BOX.c, MC.boWall); wallZ(BOX.z1, BOX.x0, BOX.x1, BOX.c, MC.boWall);
-wallZ(BOX.z0, BOX.x0, BOX.x1, BOX.c, MC.boWall, [[-3.1, -2.4, 0, 2.1]]);                       // its door, into the foyer
-wallX(BOX.x0, BOX.z0, BOX.z1, BOX.c, MC.boWall, [[11.3, 13.7, 0.72, 1.42]]);                     // the ticket windows, onto the foyer
+wallX(BOX.x1, BOX.z0, BOX.z1, BOX.c, BOW, [], 0.15, mbox); wallZ(BOX.z1, BOX.x0, BOX.x1, BOX.c, BOW, [], 0.15, mbox);
+wallZ(BOX.z0, BOX.x0, BOX.x1, BOX.c, BOW, [[-3.1, -2.4, 0, 2.1]], 0.15, mbox);                       // its door, into the foyer
+wallX(BOX.x0, BOX.z0, BOX.z1, BOX.c, BOW, [[11.3, 13.7, 0.72, 1.42]], 0.15, mbox);                     // the ticket windows, onto the foyer
+{ const t = 0.012, h = 0.1, a = BOX.x0 + 0.075, b = BOX.x1 - 0.075, c = BOX.z0 + 0.075, d = BOX.z1 - 0.075;   // the cove base, and a door frame
+  mbox(a, a + t, 0, h, c, d, BOBASE); mbox(b - t, b, 0, h, c, d, BOBASE); mbox(a, b, 0, h, d - t, d, BOBASE); mbox(a, -3.1, 0, h, c, c + t, BOBASE); mbox(-2.4, b, 0, h, c, c + t, BOBASE);
+  for (const x of [-3.1, -2.4]) mbox(x - 0.04 * (x < -2.8 ? 1 : 0), x + 0.04 * (x < -2.8 ? 0 : 1), 0, 2.14, BOX.z0 - 0.115, BOX.z0 + 0.09, MC.frame); mbox(-3.14, -2.36, 2.1, 2.14, BOX.z0 - 0.115, BOX.z0 + 0.09, MC.frame); }
 box(BOX.x0 - 0.01, BOX.x0 + 0.01, 0.72, 1.42, 11.3, 13.7, MC.ticketGlass);
 for (const z of [12.1, 12.9]) mbox(BOX.x0 - 0.04, BOX.x0 + 0.04, 0.72, 1.42, z - 0.025, z + 0.025, MC.frame);
 for (const zc of [11.7, 12.5, 13.3]) { const m = new THREE.Mesh(new THREE.CircleGeometry(0.05, 16), MC.frame); m.position.set(BOX.x0 + 0.012, 1.08, zc); m.rotation.y = Math.PI / 2; stage.add(m);   // speaking holes
@@ -492,7 +509,7 @@ vbox(BOX.x0 + 0.22, BOX.x0 + 0.48, 0.9, 0.98, 12.38, 12.62, std({ color: 0x1a2a2
 { const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.1, 16), std({ color: 0xc94a3a, roughness: 0.7 })); roll.rotation.z = Math.PI / 2; roll.position.set(BOX.x0 + 0.35, 0.76, 11.5); stage.add(roll); }   // a roll of tickets
 for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.09, 0.05), MC.paper); m.rotation.x = -Math.PI / 2; m.rotation.z = rand() * 6; m.position.set(BOX.x0 + 0.2 + rand() * 0.35, 0.702 + i * 0.0003, 13.0 + rand() * 0.8); stage.add(m); }   // stubs on the counter
 for (let i = 0; i < 16; i++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.09, 0.05), MC.paper); m.rotation.x = -Math.PI / 2; m.rotation.z = rand() * 6; m.position.set(BOX.x0 + 0.8 + rand() * 2.6, 0.004 + i * 0.0003, 10.6 + rand() * 3.6); stage.add(m); }   // and torn ones on the floor
-{ const st = new THREE.Group(); const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.04, 16), MC.velvet); seat.position.y = 0.52; st.add(seat); const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.02, 0.5, 8), MC.iron); leg.position.y = 0.26; st.add(leg); st.position.set(BOX.x0 + 1.0, 0.14, 13.2); st.rotation.z = 1.45; stage.add(st); }   // the stool, knocked over
+{ const st = new THREE.Group(); const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.04, 16), MC.velvet); seat.position.y = 0.52; st.add(seat); const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.02, 0.5, 8), MC.iron); leg.position.y = 0.26; st.add(leg); const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.02, 14), MC.iron); foot.position.y = 0.01; st.add(foot); st.position.set(BOX.x0 + 0.95, 0.08, 13.2); st.rotation.set(0, 0.5, -1.45); stage.add(st); }   // the stool, knocked over, lying clear of the counter
 vbox(BOX.x1 - 0.5, BOX.x1 - 0.08, 0, 1.1, 13.5, 14.5, std({ color: 0x5a5c4e, roughness: 0.6, metalness: 0.4 })); solid(BOX.x1 - 0.5, BOX.x1 - 0.08, 13.5, 14.5, 0, 1.1);   // a filing cabinet
 for (let i = 0; i < 3; i++) vbox(BOX.x1 - 0.51, BOX.x1 - 0.5, 0.12 + i * 0.34, 0.4 + i * 0.34, 13.6, 14.4, std({ color: 0x4a4c40, roughness: 0.5, metalness: 0.4 }));
 vbox(BOX.x0 + 0.1, BOX.x0 + 0.5, 0.05, 0.6, 13.95, 14.45, std({ color: 0x2c2e30, roughness: 0.4, metalness: 0.6 })); solid(BOX.x0 + 0.1, BOX.x0 + 0.5, 13.95, 14.45, 0, 0.6);   // the safe
@@ -530,15 +547,15 @@ mbox(DOORS[0] + 0.4, DOORS[1] - 0.4, 0, 0.012, FOYER.z1 - 1.3, FOYER.z1 - 0.1, M
 for (const z of [6.9, 8.8, 10.7, 12.7]) mbox(FOYER.x0, z < BOX.z0 ? FOYER.x1 : BOX.x0, FC - 0.24, FC, z - 0.12, z + 0.12, MX.beam);
 for (const x of [-16.0, -13.6, -11.2, -8.8, -6.4, -4.1]) mbox(x - 0.12, x + 0.12, FC - 0.24, FC, FOYER.z0, x > BOX.x0 ? BOX.z0 : FOYER.z1, MX.beam);
 { const xs = [-17.0, -14.8, -12.4, -10.0, -7.6, -5.2, -3.15], zs = [5.95, 7.85, 9.75, 11.7, 13.65]; let n = 0;
-  for (const x of xs) for (const z of zs) { if (inR(BOX, x, z)) continue; n++; downlight(x, FC - 0.25, z, n % 7 === 3 ? MX.lampDim : MX.lampOff); } }
+  for (const x of xs) for (const z of zs) { if (inR(BOX, x, z)) continue; n++; downlight(x, FC - 0.004, z, n % 7 === 3 ? MX.lampDim : MX.lampOff); } }
 // a pendant over the middle (the foyer's one working light), sconces on the bare walls
 const lobbyLamp = new THREE.PointLight(0xffb070, 7.0, 15, 1.0); lobbyLamp.position.set(-11.0, 2.85, 9.8); stage.add(lobbyLamp);
-{ vbox(-11.004, -10.996, 3.0, FC - 0.24, 9.796, 9.804, MC.frame); const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.34, 0.26, 20, 1, true), std({ color: 0xffe0b0, emissive: 0xffc070, emissiveIntensity: 0.9, side: THREE.DoubleSide })); sh.position.set(-11.0, 2.9, 9.8); stage.add(sh); }
+{ vbox(-11.004, -10.996, 3.0, FC, 9.796, 9.804, MC.frame); mgeo(MC.gold, new THREE.CylinderGeometry(0.06, 0.06, 0.03, 16), -11.0, FC - 0.015, 9.8); const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.34, 0.26, 20, 1, true), std({ color: 0xffe0b0, emissive: 0xffc070, emissiveIntensity: 0.9, side: THREE.DoubleSide })); sh.position.set(-11.0, 2.9, 9.8); stage.add(sh); }
 for (const z of [7.2, 9.8, 12.4]) sconce(FOYER.x0 + 0.105, 2.3, z, '+x', z === 9.8 ? MX.lampOn : MX.lampDim);
 sconce(-8.0, 2.3, FOYER.z0 + 0.105, '+z', MX.lampOn); sconce(-6.0, 2.3, FOYER.z0 + 0.105, '+z', MX.lampOff);
 // two round columns with brass bands
-for (const x of [-14.2, -7.8]) { const z = 9.4; mgeo(MX.maroon, new THREE.CylinderGeometry(0.28, 0.28, FC - 0.24, 20), x, (FC - 0.24) / 2, z); mgeo(MX.beam, new THREE.CylinderGeometry(0.33, 0.35, 0.3, 20), x, 0.15, z);
-  for (const y of [WH + 0.02, FC - 0.55]) mgeo(MC.gold, new THREE.CylinderGeometry(0.3, 0.3, 0.05, 20), x, y, z); mgeo(MX.beam, new THREE.CylinderGeometry(0.38, 0.3, 0.2, 20), x, FC - 0.34, z); solid(x - 0.33, x + 0.33, z - 0.33, z + 0.33, 0, FC); }
+for (const x of [-14.2, -7.8]) { const z = 9.4; mgeo(MX.maroon, new THREE.CylinderGeometry(0.28, 0.28, FC - 0.2, 24), x, (FC - 0.2) / 2, z); mgeo(MX.beam, new THREE.CylinderGeometry(0.33, 0.35, 0.3, 24), x, 0.15, z);   // (shaft, capital and abacus run right up into the coffer: nothing hangs short of the ceiling)
+  for (const y of [WH + 0.02, FC - 0.42]) mgeo(MC.gold, new THREE.CylinderGeometry(0.3, 0.3, 0.05, 24), x, y, z); mgeo(MX.beam, new THREE.CylinderGeometry(0.38, 0.29, 0.2, 24), x, FC - 0.16, z); mbox(x - 0.42, x + 0.42, FC - 0.06, FC, z - 0.42, z + 0.42, MX.beam); mgeo(MC.gold, new THREE.CylinderGeometry(0.385, 0.385, 0.02, 24), x, FC - 0.27, z); solid(x - 0.33, x + 0.33, z - 0.33, z + 0.33, 0, FC); }
 // benches along the west wall
 for (const [z0, z1] of [[6.4, 8.4], [10.6, 12.6]]) { mbox(FOYER.x0 + 0.15, FOYER.x0 + 0.62, 0.38, 0.46, z0, z1, MX.maroon, true); mbox(FOYER.x0 + 0.105, FOYER.x0 + 0.2, 0.46, 0.92, z0, z1, MX.maroon);
   for (const z of [z0 + 0.1, z1 - 0.1]) mbox(FOYER.x0 + 0.2, FOYER.x0 + 0.58, 0, 0.38, z - 0.03, z + 0.03, MC.gold); }
@@ -721,7 +738,11 @@ const cdoor = { open: !!(window.SCF_SAVE && window.SCF_SAVE.get('cinemaDoor')), 
   if (cdoor.open) { cdoor.t = 1; pv.rotation.y = 1.5; solid(XD0 - 0.03, XD0 + 0.06, HALL.z0 - 1.42, HALL.z0 - 0.08, YD, YD + 2.5); }
   else cdoor.shut = solid(XD0, XD1, HALL.z0 - 0.075, HALL.z0 + 0.075, YD, YD + 2.5); }
 { // behind it: a bare service corridor, painted block, a caged bulb by the door, a conduit along the ceiling, and then only the dark
-  const svc = wmat({ color: 0x585a52, roughness: 0.92 }, 1), lino = wmat({ color: 0x33342f, roughness: 0.55 }, 1), { x0, x1, z0, z1, c } = DCOR;
+  const svc = wmat({ map: canvasTex(256, 256, (g, w) => {   // painted concrete block, 40 by 20 cm, as on the booth's stair
+    g.fillStyle = '#5a5c54'; g.fillRect(0, 0, w, w); const bh = w / 6, bw = w / 3;
+    for (let r = 0; r < 6; r++) for (let c = -1; c < 3; c++) { const x = c * bw + (r % 2 ? bw / 2 : 0), y = r * bh, v = (Math.random() - 0.5) * 10; g.fillStyle = `rgb(${90 + v},${92 + v},${84 + v})`; g.fillRect(x + 2, y + 2, bw - 4, bh - 4); g.fillStyle = 'rgba(255,255,245,0.05)'; g.fillRect(x + 2, y + 2, bw - 4, 2); }
+    for (let i = 0; i < 3000; i++) { const v = Math.random() < 0.5 ? 40 : 140; g.fillStyle = `rgba(${v},${v},${v - 6},0.08)`; g.fillRect(Math.random() * w, Math.random() * w, 1.5, 1.5); }
+  }, true), roughness: 0.92 }, 1.2), lino = wmat({ color: 0x33342f, roughness: 0.55 }, 1), { x0, x1, z0, z1, c } = DCOR;
   mbox(x0 - 0.15, x1 + 0.15, YD - 0.2, YD, z0 - 0.15, z1, lino, true);
   mbox(x0 - 0.15, x0, YD, c, z0, z1, svc, true); mbox(x1, x1 + 0.15, YD, c, z0, BL.DOOR.z0, svc, true); mbox(x1, x1 + 0.15, YD, c, BL.DOOR.z1, z1, svc, true); mbox(x1, x1 + 0.15, BL.DOOR.y1, c, BL.DOOR.z0, BL.DOOR.z1, svc);   // (the booth's door in it) mbox(x0, x1, YD, c, z0 - 0.15, z0, svc, true);
   mbox(x0 - 0.15, x1 + 0.15, c, c + 0.15, z0 - 0.15, z1, svc);
@@ -981,7 +1002,14 @@ addEventListener('resize', resize);
 /* player (as in the bounce house, without the bounce)                 */
 /* ------------------------------------------------------------------ */
 let small = !!(window.SCF_SAVE && window.SCF_SAVE.get('small')), scaleK = small ? 0.42 : 1, PR, H_STAND, H_CROUCH, EYE;
-function setScale(k) { scaleK = k; const PS = PS0 * k; PR = 0.28 * PS; H_STAND = 1.7 * PS; H_CROUCH = 0.86 * PS; EYE = 0.1 * PS; }
+function setScale(k) { scaleK = k; const PS = PS0 * k; PR = Math.min(0.28 * PS, 0.11); H_STAND = 1.7 * PS; H_CROUCH = 0.86 * PS; EYE = 0.1 * PS; }   // (full size, slim enough to pass along a row of seats and to take the booth's steep stair)
+// In the cinema you are full size (1.7 m, over the seat backs), however small you came down the duct; on a ladder, as you were (to fit the duct);
+// back to that size again walking off down the dark corridor behind the exit door, before it hands you over to the river hall.
+const CINE_K = 1 / PS0;
+function sizeTarget() {
+  const base = small ? 0.42 : 1, p = player.pos; if (!(p.x < -0.3 && player.mode === 'walk' && !inDuctY(p.y))) return base;
+  const w = cinemaW(); return w > 0 ? CINE_K + (base - CINE_K) * sstep(2.0, DCW0 - 0.8, w) : CINE_K;
+}
 setScale(scaleK);
 const player = { pos: new V3(), vel: new V3(), yaw: 0, pitch: 0, h: H_STAND, crouch: false, onGround: false, ground: 0, bob: 0, camY: 0, mode: 'walk', lad: null };
 const keys = Object.create(null);
@@ -1015,7 +1043,7 @@ function stepPlayer(dt) {
 }
 const GR_SCENE = { THREE, scene: stage, camera };   // for the grapple launcher (js/grapple.js)
 function updatePlayer(dt) {
-  { const kt = small ? 0.42 : 1; if (scaleK !== kt) setScale(Math.abs(kt - scaleK) < dt * 1.6 ? kt : scaleK + Math.sign(kt - scaleK) * dt * 1.6); }
+  { const kt = sizeTarget(), rate = Math.max(kt, scaleK) > 1.2 ? 3.2 : 1.6; if (scaleK !== kt) setScale(Math.abs(kt - scaleK) < dt * rate ? kt : scaleK + Math.sign(kt - scaleK) * dt * rate); }
   if (window.SCF_PULL && SCF_PULL(GR_SCENE, player.pos, dt, player.vel, player.h)) { if (player.mode === 'ladder') { player.mode = 'walk'; player.lad = null; } player.onGround = false; player.ground = 0; return; }   // the grapple launcher's line has you (js/grapple.js)
   if (window.SCF_NOCLIP && SCF_NOCLIP()) { if (player.mode === 'ladder') { player.mode = 'walk'; player.lad = null; } SCF_FLY(player.pos, player.yaw, player.pitch, dt, player.vel, 3.0); player.onGround = false; player.ground = 0; player.h = H_STAND; return; }   // Admin settings: Noclip / Free fly
   tryMountLadder();
@@ -1169,7 +1197,7 @@ function interact() {
   if (cdoorAimed() && !aimed()) { openCDoor(); return; }
   const Hv = hatchAimed(); if (Hv && !aimed()) { openHatch(Hv); return; }
   const P = aimed(); if (!P) return;
-  P.g.visible = false; if (window.Equip) { window.Equip.add(P.id); window.Equip.say(P.got, 3.5); } pickSound();
+  P.g.visible = false; if (window.Equip) { window.Equip.add(P.id, { from: P.g, camera }); window.Equip.say(P.got, 3.5); } pickSound();
   if (P.id === 'socket') startFall();
 }
 function syncPickups() { for (const P of pickups) P.g.visible = !(window.Equip && window.Equip.has(P.id)); const SV = window.SCF_SAVE, gave = SV && Array.isArray(SV.get('adminItems')) ? SV.get('adminItems') : [];
@@ -1229,7 +1257,7 @@ const markVisited = (id) => { const s = window.SCF_SAVE; if (!s) return; const v
 // Down the corridor behind the exit door, past where it becomes the river hall's: back to the river hall (handed over on the playroom's page,
 // which builds this scene in the background), or, on a page without it (the level pages, store.html), to the playroom page, arriving there.
 function toRiver(w) {
-  const p = player.pos, v = player.vel, st = { w, u: p.x - XDM, y: Math.max(0, p.y - YD), yawRel: player.yaw, pitch: player.pitch, vin: -v.z, vlat: v.x, vy: v.y, h: player.h, crouch: player.crouch, small, scale: scaleK, held: Object.keys(keys).filter((k) => keys[k]) };
+  const p = player.pos, v = player.vel, st = { w, u: p.x - XDM, y: Math.max(0, p.y - YD), yawRel: player.yaw, pitch: player.pitch, vin: -v.z, vlat: v.x, vy: v.y, h: Math.min(player.h, 1.7 * PS0 * (small ? 0.42 : 1)), crouch: player.crouch, small, scale: small ? 0.42 : 1, held: Object.keys(keys).filter((k) => keys[k]) };   // the size you are outside the cinema
   on = false; for (const k in keys) keys[k] = false;
   try { if (AC && AC.state === 'running') AC.suspend(); } catch (e) {}
   if (window.Equip) window.Equip.prompt(null);
@@ -1257,6 +1285,70 @@ window.__storeStart = (st) => {
   canvas.style.display = 'block'; grade.uniforms.uFade.value = 1; initAudio();
   requestAnimationFrame(frame); return true;
 };
+
+/* ------------------------------------------------------------------ */
+/* back where you left off (js/resume.js)                              */
+/* ------------------------------------------------------------------ */
+// Two places in this world: 'store' (the shop, its back corridor, the duct) and 'cinema' (west of the shop: the foyer, the box office,
+// the hall, the corridor behind its exit door). Noted only as the page goes or from the G book's Level select, never while you play.
+// Never inside the projection booth or on its stair (the reels and the rhythm are one sequence): just outside its door instead.
+// Never on the stage (the light in the tear takes you backstage): on the hall floor in front of it. On a ladder: at its foot.
+// In the air: on what is under you. In the duct only if you are small now: otherwise under the nearer vent.
+// store.html notes for itself; on the pages that build this world in the background (the playroom, the hub, the level pages)
+// their own note asks window.__storeNote while this scene has the screen, and they hand the note back on the way in.
+const RS_OK = [{ x0: 0, x1: W, z0: 0, z1: D }, { x0: DOOR_X - TUBE_HW, x1: DOOR_X + TUBE_HW, z0: -TUBE_LEN, z1: 0 }, BOX, FOYER, CORR, HALL, DCOR, DWAY];
+function rsMap(o) {   // the places you are never put back: moved to the nearest place you can be
+  const p = new V3(o.x, o.y, o.z);
+  if (booth.inside(p)) { o.x = XDM; o.z = (BL.DOOR.z0 + BL.DOOR.z1) / 2; o.y = YD; o.yaw = -Math.PI / 2; o.pitch = 0; o.crouch = false; }   // in the service corridor, facing the booth's door
+  else if (inR(HALL, o.x, o.z) && o.z > -2.8) { o.x = clamp(o.x, HX0 + 1.5, HX1 - 1.5); o.z = -5.2; o.y = 0; o.yaw = Math.PI; o.pitch = 0.1; }   // the stage: in front of it, facing the screen
+  if (inR(DCOR, o.x, o.z) && HALL.z0 - o.z > DCW0 - 1.5) o.z = HALL.z0 - (DCW0 - 1.5);   // not so far down the dark corridor that the next step hands you to the river hall
+  return o;
+}
+function storeNote() {
+  if (!on) return null;
+  if (window.SCF_SAVE) window.SCF_SAVE.set('small', small);   // the size you are noted at is the save's size
+  const p = player.pos, o = { x: p.x, y: p.y, z: p.z, yaw: player.yaw, pitch: player.pitch, crouch: player.crouch };
+  if (player.mode === 'ladder' && player.lad) { const H = player.lad, [lx, lz] = ladSpot(H); o.x = lx + H.n[0] * 0.35; o.z = lz + H.n[1] * 0.35; o.y = H.floorY; o.yaw = Math.atan2(H.n[0], H.n[1]); o.pitch = 0; o.crouch = false; }
+  else if (!player.onGround) o.y = inDuctY(o.y, o.x, o.z) ? DUCT_Y : groundAt(o.x, o.z, o.y, STEP);
+  rsMap(o);
+  if (!inDuctY(o.y, o.x, o.z) && !RS_OK.some((r) => inR(r, o.x, o.z))) return null;   // somewhere you cannot walk to (free fly): keep the last good note
+  return { key: o.x < -2.2 ? 'cinema' : 'store', x: o.x, y: o.y, z: o.z, yaw: o.yaw, pitch: o.pitch, crouch: o.crouch ? 1 : 0, small: small ? 1 : 0 };
+}
+function storePlace(rec) {   // after the usual start: where the note says, checked against what is true now
+  const n = (v) => typeof v === 'number' && isFinite(v);
+  if (!rec || !n(rec.x) || !n(rec.y) || !n(rec.z)) return false;
+  const o = rsMap({ x: rec.x, y: rec.y, z: rec.z, yaw: n(rec.yaw) ? rec.yaw : player.yaw, pitch: n(rec.pitch) ? clamp(rec.pitch, -1.5, 1.5) : 0, crouch: !!rec.crouch });
+  if (inDuctY(o.y, o.x, o.z)) {
+    if (!small || !inDuctRects(o.x, o.z, 0)) {   // grown since (or not in it after all): on the floor under the nearer vent, facing its ladder
+      const H = Math.hypot(o.x - H1.x, o.z - H1.z) < Math.hypot(o.x - H2.x, o.z - H2.z) ? H1 : H2, [lx, lz] = ladSpot(H);
+      o.x = lx + H.n[0] * 0.35; o.z = lz + H.n[1] * 0.35; o.y = H.floorY; o.yaw = Math.atan2(H.n[0], H.n[1]); o.pitch = 0; o.crouch = false;
+    } else o.y = DUCT_Y;
+  } else if (!RS_OK.some((r) => inR(r, o.x, o.z))) return false;
+  if (inR(DCOR, o.x, o.z) || inR(DWAY, o.x, o.z)) openCDoor(true);   // you were behind the exit door, so it was open
+  player.pos.set(o.x, o.y, o.z); player.vel.set(0, 0, 0); player.yaw = o.yaw; player.pitch = o.pitch;
+  player.mode = 'walk'; player.lad = null; player.crouch = o.crouch; cToggledOn = o.crouch; setScale(sizeTarget());
+  player.h = player.crouch ? H_CROUCH : H_STAND; collide(); player.onGround = true; player.ground = 0.12; player.bob = 0; player.camY = player.pos.y + player.h - EYE;
+  stage.fog.density = player.pos.x < -0.3 && !inDuctY(player.pos.y) ? 0.06 : 0.13; since = 0;
+  return true;
+}
+window.__storeNote = storeNote;
+if (SOLO && window.SCF_RESUME) window.SCF_RESUME.provide(storeNote);
+{
+  // In through the pool's tunnel (the hub's STORE line marks that arrival with SCF_RESUME.arrive) or store.html opening (a reload);
+  // in through the river hall's corridor with a note the playroom took for this world (window.__cinemaResume). Each used once.
+  const s0 = window.__storeStart, c0 = window.__storeStartCinema, R = () => window.SCF_RESUME;
+  window.__storeStart = (st) => {
+    if (!s0(st)) return false;
+    const a = R() && R().arrival();
+    if (a && (SOLO || a === 'store' || a === 'cinema')) { const got = R().take(['store', 'cinema']); R().arrive(null); if (got) storePlace(got.rec); }
+    return true;
+  };
+  window.__storeStartCinema = (st) => {
+    if (!c0(st)) return false;
+    const rec = window.__cinemaResume; window.__cinemaResume = null; if (rec) storePlace(rec);
+    return true;
+  };
+}
 
 /* ------------------------------------------------------------------ */
 /* loop                                                                */
