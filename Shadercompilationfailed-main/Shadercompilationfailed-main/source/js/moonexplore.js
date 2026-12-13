@@ -302,7 +302,7 @@ void main(){
     for (let x = DX1; x <= DX0; x += 2) fr.push(box(0.1, 0.1, DHW * 2, x, DY - 0.5, ZG));
     // its inner end bolted to the end of the slab (a plate, and struts down to it), and stays from high on the slab out to the far end
     fr.push(box(0.3, 9, DHW * 2 + 0.6, XLP - 0.15, DY - 3.5, ZG));
-    for (const s of [-1, 1]) { const st = new THREE.BoxGeometry(0.14, 6.5, 0.14); st.rotateZ(-0.62); st.translate(XLP - 2.0, DY - 2.9, ZG + s * (DHW - 0.07)); fr.push(st); }
+    for (const s of [-1, 1]) { const st = new THREE.BoxGeometry(0.14, 6.5, 0.14); st.rotateZ(0.62); st.translate(XLP - 2.19, DY - 2.95, ZG + s * (DHW - 0.07)); fr.push(st); }
     mesh(mergeAll(fr), STEEL);
     for (const s of [-1, 1]) {
       const a = new V3(XLP - 0.1, -1.2, ZG + s * 1.6), b = new V3(DX1 + 1, DY + 1.1, ZG + s * (DHW - 0.04)), len = a.distanceTo(b);
@@ -330,7 +330,8 @@ void main(){
     // the open hatch in its back end, dark inside but for the seat and a dim panel; the hatch swung up over it
     const inside = canvasTex(128, 128, (c, w, h) => { c.fillStyle = '#0b1014'; c.fillRect(0, 0, w, h); c.fillStyle = '#1c242b'; c.fillRect(38, 46, 52, 70); c.fillStyle = '#28323a'; c.fillRect(46, 30, 36, 30); const gr = c.createRadialGradient(64, 22, 2, 64, 22, 40); gr.addColorStop(0, 'rgba(80,255,150,.8)'); gr.addColorStop(1, 'rgba(80,255,150,0)'); c.fillStyle = gr; c.fillRect(0, 0, w, 70); c.fillStyle = '#9dffc4'; c.fillRect(52, 16, 24, 8); });
     const hole = new THREE.Mesh(new THREE.CircleGeometry(0.55, 28), new THREE.MeshBasicMaterial({ map: inside })); hole.position.set(1.745, -0.05, 0); hole.rotation.y = Math.PI / 2; g.add(hole);
-    const hatch = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 0.08, 28), WHITE); hatch.rotation.z = Math.PI / 2; hatch.position.set(1.95, 0.75, 0); hatch.rotation.z = Math.PI / 2 - 1.25; g.add(hatch);   // swung up
+    const hatch = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 0.08, 28), WHITE); hatch.position.set(2.25, 0.84, 0); hatch.rotation.z = 0.63; g.add(hatch);   // swung up and back on a hinge at the top of the opening, clear of the hull
+    for (const s of [-1, 1]) { const arm = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.05, 0.05), STEEL); arm.position.set(1.64, 0.57, s * 0.3); arm.rotation.z = -0.32; g.add(arm); }   // its hinge arms, out from the hull
     const seat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.6, 0.55), new THREE.MeshStandardMaterial({ color: 0x2a2f36, roughness: 0.9 })); seat.position.set(0.9, -0.25, 0); g.add(seat);
     const panel = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.2), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 0.9, 0.5) })); panel.position.set(1.0, 0.25, 0); panel.rotation.y = Math.PI / 2; g.add(panel);
     POD.lamp = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.4, 3, 0.8) })); POD.lamp.position.set(1.5, 0.85, 0.35); g.add(POD.lamp);

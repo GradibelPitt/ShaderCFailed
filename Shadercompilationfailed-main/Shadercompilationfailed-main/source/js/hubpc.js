@@ -58,19 +58,39 @@ function pcUse(){
 }
 window.addEventListener('keydown',e=>{if(G.mode==='hub'&&e.code==='KeyE'&&!e.repeat)pcUse();});
 // every frame: follow the camera; show it only when nothing stands between
+// a world point on the page (CSS pixels), or null when it is not in front of the eye
+function pcProj(w,e,F,U,R,f){const d=[w[0]-e[0],w[1]-e[1],w[2]-e[2]],z=dot(d,F);if(z<0.05)return null;return [innerWidth/2+dot(d,R)/z*f,innerHeight/2-dot(d,U)/z*f];}
+// the outline of the white screen's slab on the page: a convex polygon (its edges cut where they pass behind the eye), or null
+function pcSlabHull(e,F,U,R,f){
+  const c=[];for(let i=0;i<8;i++)c.push([i&1?SW:-SW,i&2?SH:0,i&4?ST:-ST]);
+  const pts=[],cz=w=>(w[0]-e[0])*F[0]+(w[1]-e[1])*F[1]+(w[2]-e[2])*F[2];
+  for(const w of c){const q=pcProj(w,e,F,U,R,f);if(q)pts.push(q);}
+  for(let a=0;a<8;a++)for(const b of [a|1,a|2,a|4]){if(b===a)continue;const za=cz(c[a])-0.05,zb=cz(c[b])-0.05;
+    if((za<0)!==(zb<0)){const t=za/(za-zb),w=[0,1,2].map(k=>c[a][k]+(c[b][k]-c[a][k])*t),q=pcProj(w,e,F,U,R,f);if(q)pts.push(q);}}
+  if(pts.length<3)return null;
+  pts.sort((p,q)=>p[0]-q[0]||p[1]-q[1]);const cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]),lo=[],up=[];
+  for(const p of pts){while(lo.length>1&&cr(lo[lo.length-2],lo[lo.length-1],p)<=0)lo.pop();lo.push(p);}
+  for(let i=pts.length-1;i>=0;i--){const p=pts[i];while(up.length>1&&cr(up[up.length-2],up[up.length-1],p)<=0)up.pop();up.push(p);}
+  const h=lo.slice(0,-1).concat(up.slice(0,-1));return h.length>2?h:null;
+}
+function pcInHull(h,p){for(let i=0;i<h.length;i++){const a=h[i],b=h[(i+1)%h.length];if((b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0])<0)return false;}return true;}
+// the whole page less that outline (even-odd: the outline is a hole)
+function pcClipPath(h){const W=innerWidth,H=innerHeight,n=v=>Math.max(-1e5,Math.min(1e5,v)).toFixed(1)+'px';
+  return 'polygon(evenodd,0px 0px,'+W+'px 0px,'+W+'px '+H+'px,0px '+H+'px,0px 0px,'+h.map(p=>n(p[0])+' '+n(p[1])).join(',')+','+n(h[0][0])+' '+n(h[0][1])+')';}
 function hubPC(dt){
   if(G.mode!=='hub'){if(!PC.el.hidden)PC.el.hidden=true;if(PC.said){PC.said='';}return;}
   const C=cameraHub(),e=C.eye,F=C.F,U=C.U,R=cross(F,U);
-  // is it you can see it? The screen hides it from in front and from most of the sides
-  const tx=PC_POS[0],ty=0.6,tz=PC_POS[2];let hidden=false;
-  if(e[2]>-ST){const t=(ST-e[2])/(tz-e[2]);if(t>0&&t<1){const x=e[0]+(tx-e[0])*t,y=e[1]+(ty-e[1])*t;if(Math.abs(x)<SW&&y<SH)hidden=true;}
-    const t2=(-ST-e[2])/(tz-e[2]);if(t2>0&&t2<1){const x=e[0]+(tx-e[0])*t2,y=e[1]+(ty-e[1])*t2;if(Math.abs(x)<SW&&y<SH)hidden=true;}}
+  // is it you can see it? From the screen's front side the slab stands between you and it: its outline, as seen from the eye, is cut
+  // out of the model (the model is a page overlay and cannot be hidden by the picture), so it goes behind the edge a little at a time
+  const tx=PC_POS[0],tz=PC_POS[2],f=innerHeight*0.5/(HB.tf||0.75);let hidden=false,clip='';
+  {const hull=e[2]>-ST?pcSlabHull(e,F,U,R,f):null;if(hull)clip=pcClipPath(hull);hidden=true; // hidden: no corner of it in sight (each one behind you or behind the slab)
+    for(let i=0;i<8&&hidden;i++){const q=pcProj([i&1?0.9:-0.9,i&2?1.35:0,i&4?-0.4:-2.05],e,F,U,R,f);if(q&&!(hull&&pcInHull(hull,q)))hidden=false;}}
   const dist=Math.hypot(e[0]-tx,e[2]-tz),op=(1-Math.min(1,Math.max(0,(dist-55)/55)))*(1-clamp(G.fade,0,1));
   if(hidden||op<0.01){if(!PC.el.hidden)PC.el.hidden=true;}
   else{
     if(PC.el.hidden)PC.el.hidden=false;
-    const f=innerHeight*0.5/(HB.tf||0.75),K=100;
-    PC.el.style.perspective=f+'px';PC.el.style.opacity=op.toFixed(3);
+    if(clip!==PC.clip){PC.clip=clip;PC.el.style.clipPath=clip;}
+    const K=100;PC.el.style.perspective=f+'px';PC.el.style.opacity=op.toFixed(3);
     // world (metres) -> CSS camera space (pixels, y down, looking down -z), times the model's own placement
     const rows=[[R,-1],[U,1],[F,1]].map(([a,sg],i)=>{const s=i===0?1:-1;return [a[0]*s,a[1]*s,a[2]*s,-(a[0]*e[0]+a[1]*e[1]+a[2]*e[2])*s];});
     const M=rows.map(r=>[-r[0]*PC_S*K,-r[1]*PC_S*K,-r[2]*PC_S*K,(r[0]*PC_POS[0]+r[1]*PC_POS[1]+r[2]*PC_POS[2]+r[3])*K]);

@@ -317,6 +317,19 @@ diffuseColor.rgb *= mix(1.0, 0.55, fwet);`);
   const tint = (kind, shade) => kind === 'braid' ? [0.16 * shade, 0.19 * shade, 0.18 * shade] : kind === 'conduit' ? [0.020 * shade, 0.024 * shade, 0.023 * shade] : [0.014 * shade, 0.018 * shade, 0.017 * shade];
   function tube(pts, rad, kind, radial) {
     kind = kind || (rad > 0.13 ? 'conduit' : 'rubber');
+    // nothing runs through the link chair's foot: where a line on the floor would pass through it, the points either side are moved off sideways
+    if (pts.some((p) => p.y < 0.6 && Math.abs(p.x) < 4 && Math.abs(p.z - CHZ) < 4)) {
+      const hw = 0.25 + rad + 0.05;
+      for (let it = 0; it < 4; it++) {
+        const cv = new THREE.CatmullRomCurve3(pts, false, 'centripetal', 0.5); let hit = -1;
+        for (let i = 0; i <= 120; i++) { const q = cv.getPoint(i / 120); if (q.y < 0.5 + rad && Math.abs(q.x) < hw && Math.abs(q.z - CHZ) < hw) { hit = i / 120; break; } }
+        if (hit < 0) break;
+        const q = cv.getPoint(hit), tg = cv.getTangent(hit), n = new THREE.Vector3(-tg.z, 0, tg.x).normalize();
+        if (q.x * n.x + (q.z - CHZ) * n.z < 0) n.negate();
+        const k = hit * (pts.length - 1);
+        for (const j of new Set([Math.floor(k), Math.ceil(k)])) { const p = pts[j]; if (p.y >= 0.6) continue; const d = p.x * n.x + (p.z - CHZ) * n.z, need = hw * 1.6 + 0.1; if (d < need) p.addScaledVector(n, need - d); }
+      }
+    }
     const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal', 0.5), len = curve.getLength();
     const segs = clamp(Math.round(len / Math.max(0.32, rad * 2.6)), 6, 240);
     const nr = radial || (rad > 0.13 ? 10 : rad > 0.06 ? 6 : 5), g = new THREE.TubeGeometry(curve, segs, rad, nr, false);
@@ -363,7 +376,7 @@ diffuseColor.rgb *= mix(1.0, 0.55, fwet);`);
       const th = (i + 0.2 + rng() * 0.6) / NA * TAU, y0 = 47.5 - 39 * Math.pow(rng(), 1.5), r0 = coreR(y0) - 0.5;
       let yw = y0 > 40 ? 26 + rng() * 34 : 2.6 + Math.pow(rng(), 1.25) * 44; if (Math.abs(wrap(th)) < 0.3) yw = Math.max(yw, 9);
       const rw = domeR(yw) - 0.2, A = 2 + rng() * 8 + 0.1 * (rw - r0), swirl = (rng() - 0.5) * 0.7, ph = rng() * TAU, rad = 0.12 + rng() * 0.2, pts = [];
-      for (let k = 0; k <= 14; k++) { const s = k / 14, r = r0 + (rw - r0) * Math.pow(s, 0.85); let y = y0 + (yw - y0) * s + A * Math.sin(Math.PI * Math.pow(s, 0.75)); y = Math.min(y, domeY(Math.min(r + 1.2, RD - 0.01)) - 0.3);
+      for (let k = 0; k <= 14; k++) { const s = k / 14, r = k < 14 ? r0 + (rw - r0) * Math.pow(s, 0.85) : domeR(yw) + 0.4; let y = y0 + (yw - y0) * s + A * Math.sin(Math.PI * Math.pow(s, 0.75)); if (k < 14) y = Math.min(y, domeY(Math.min(r + 1.2, RD - 0.01)) - 0.3);   // (the last point is not held in: there the line goes into the glass, its cut end out of sight)
         pts.push(P3(th + swirl * s + 0.05 * Math.sin(s * 7 + ph), r, y)); }
       const c = tube(pts, rad, rng() < 0.15 ? 'braid' : 'conduit'); ARCH.push({ c, rad });
     }

@@ -110,10 +110,6 @@ const wallMat = new THREE.MeshStandardMaterial({ map: TX.panel, color: 0xb9c0c8,
 TX.panel.repeat.set(-10, FLOOR / 7);   // (negative: seen from inside, the painted words read the right way round)
 const hullTex = TX.panel.clone(); hullTex.repeat.set(10, 12); hullTex.needsUpdate = true;
 const hullMat = new THREE.MeshStandardMaterial({ map: hullTex, color: 0xd6d9dc, roughness: 0.5, metalness: 0.6 });
-const bandTex = TX.panel.clone(); bandTex.repeat.set(10, 0.6); bandTex.needsUpdate = true;
-const bandTexIn = TX.panel.clone(); bandTexIn.repeat.set(-10, 0.6); bandTexIn.needsUpdate = true;
-const bandMatIn = new THREE.MeshStandardMaterial({ map: bandTexIn, color: 0xb9c0c8, roughness: 0.62, metalness: 0.55, side: THREE.BackSide });
-const bandMatOut = new THREE.MeshStandardMaterial({ map: bandTex, color: 0xd6d9dc, roughness: 0.5, metalness: 0.6 });
 const metal = new THREE.MeshStandardMaterial({ color: 0x5d646d, roughness: 0.45, metalness: 0.8 });
 const darkMetal = new THREE.MeshStandardMaterial({ color: 0x2b2f35, roughness: 0.55, metalness: 0.7 });
 const hazMat = new THREE.MeshStandardMaterial({ map: TX.hazard, roughness: 0.5, metalness: 0.4 });
@@ -127,7 +123,8 @@ const cpMat = new THREE.MeshStandardMaterial({ color: 0x111418, emissive: 0xffc4
 const hookables = [];       // meshes the hook bites into
 function add(mesh, hook = true, parent = scene) { parent.add(mesh); if (hook) hookables.push(mesh); return mesh; }
 // a band of wall with gaps in it (the door, the window): [angle, half width] each
-function band(r, y0, y1, gaps, mat) {
+// (its texture runs on from the wall it continues: v0 is where that wall's v = 0 is, vh its height, so there is no seam and no squashed panels)
+function band(r, y0, y1, gaps, mat, v0, vh) {
   const g = gaps.slice().sort((a, b) => (a[0] - a[1]) - (b[0] - b[1])), parts = [];
   let a = -Math.PI;
   const norm = (x) => { while (x < -Math.PI) x += Math.PI * 2; while (x >= Math.PI) x -= Math.PI * 2; return x; };
@@ -135,16 +132,32 @@ function band(r, y0, y1, gaps, mat) {
   if (Math.PI > a) parts.push([a, Math.PI - a]);
   for (const [s, l] of parts) {
     const geo = new THREE.CylinderGeometry(r, r, y1 - y0, Math.max(3, Math.ceil(64 * l / (Math.PI * 2))), 1, true, s, l);
-    const m = new THREE.Mesh(geo, mat); m.position.y = (y0 + y1) / 2; add(m);
+    const P = geo.attributes.position, U = geo.attributes.uv, yc = (y0 + y1) / 2;
+    for (let i = 0; i < P.count; i++) U.setXY(i, (s + l * U.getX(i)) / (Math.PI * 2), (P.getY(i) + yc - v0) / vh);
+    const m = new THREE.Mesh(geo, mat); m.position.y = yc; add(m);
   }
+}
+// a flat ring piece (sill, lintel) across the wall's thickness, from angle a0 to a1, top face at y
+function arcSlab(r0, r1, a0, a1, y, th, mat) {
+  const sh = new THREE.Shape(), n = 16;
+  for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; i ? sh.lineTo(r1 * Math.sin(a), -r1 * Math.cos(a)) : sh.moveTo(r1 * Math.sin(a), -r1 * Math.cos(a)); }
+  for (let i = n; i >= 0; i--) { const a = a0 + (a1 - a0) * i / n; sh.lineTo(r0 * Math.sin(a), -r0 * Math.cos(a)); }
+  const geo = new THREE.ExtrudeGeometry(sh, { depth: th, bevelEnabled: false }); geo.rotateX(-Math.PI / 2);
+  const m = new THREE.Mesh(geo, mat); m.position.y = y - th; add(m); return m;
 }
 {
   const top = -FLOOR + 5;
   const main = new THREE.Mesh(new THREE.CylinderGeometry(R, R, -top, 64, 1, true), wallMat); main.position.y = top / 2; add(main);
   // the bottom four metres, with the door and the window cut out of them (inside and outside)
   const F = -FLOOR, door = [AD, ADW], win = [AW, AWW];
-  for (const [r, m] of [[R, bandMatIn], [R + 0.35, bandMatOut]]) {
-    band(r, F, F + 1.4, [door], m); band(r, F + 1.4, F + 2.8, [door, win], m); band(r, F + 2.8, F + 3.6, [win], m); band(r, F + 3.6, F + 5, [], m);
+  for (const [r, m, v0, vh] of [[R, wallMat, top, -top], [R + 0.35, hullMat, F + 5, 120]]) {
+    band(r, F, F + 1.4, [door], m, v0, vh); band(r, F + 1.4, F + 2.8, [door, win], m, v0, vh); band(r, F + 2.8, F + 3.6, [win], m, v0, vh); band(r, F + 3.6, F + 5, [], m, v0, vh);
+  }
+  // the openings' frames, across the wall's thickness (else the gap between the inner wall and the hull shows at their edges)
+  for (const [a, w, y0, y1] of [[AD, ADW, F, F + 2.8], [AW, AWW, F + 1.4, F + 3.6]]) {
+    for (const s of [-1, 1]) { const j = new THREE.Mesh(new THREE.BoxGeometry(0.08, y1 - y0, 0.43), darkMetal); j.position.copy(at(a + s * w, R + 0.175, (y0 + y1) / 2)); j.rotation.y = a + s * w; add(j); }
+    arcSlab(R - 0.02, R + 0.37, a - w, a + w, y1 + 0.06, 0.06, darkMetal);
+    if (y0 > F) arcSlab(R - 0.02, R + 0.37, a - w, a + w, y0, 0.06, darkMetal);
   }
   const hull = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.35, R + 0.35, 120, 64, 1, true), hullMat); hull.position.y = F + 5 + 60; add(hull);
   const cap = new THREE.Mesh(new THREE.CircleGeometry(R + 0.35, 64), hullMat); cap.rotation.x = Math.PI / 2; cap.position.y = F - 0.35; add(cap);
@@ -153,8 +166,8 @@ function band(r, y0, y1, gaps, mat) {
   fl.rotation.x = -Math.PI / 2; fl.position.y = F; add(fl);
   const pad = new THREE.Mesh(new THREE.RingGeometry(2.2, 2.45, 64), cpMat); pad.rotation.x = -Math.PI / 2; pad.position.y = F + 0.01; add(pad, false);
   // the window's glass, and the door
-  const glass = new THREE.Mesh(new THREE.CylinderGeometry(R - 0.05, R - 0.05, 1.4, 16, 1, true, AW - AWW, AWW * 2), new THREE.MeshStandardMaterial({ color: 0x9fc0ff, transparent: true, opacity: 0.12, roughness: 0.05, metalness: 0.2, side: THREE.DoubleSide, depthWrite: false }));
-  glass.position.y = F + 2.1; add(glass, false);
+  const glass = new THREE.Mesh(new THREE.CylinderGeometry(R - 0.05, R - 0.05, 2.2, 16, 1, true, AW - AWW, AWW * 2), new THREE.MeshStandardMaterial({ color: 0x9fc0ff, transparent: true, opacity: 0.12, roughness: 0.05, metalness: 0.2, side: THREE.DoubleSide, depthWrite: false }));
+  glass.position.y = F + 2.5; add(glass, false);   // (the whole opening, F + 1.4 to F + 3.6: the window is cut out of two bands)
   // ribs on the wall every 8 m, light rings every 24 m, four light strips all the way down, cables
   const RIBS = Math.floor((FLOOR - 8) / 8), PER = 12;
   const ribs = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.35, 0.9), darkMetal, RIBS * PER); const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S1 = new V3(1, 1, 1);
@@ -251,6 +264,7 @@ function plate(y, holes, o = {}) {
   if (o.spin) ob.tick = (t) => { obj.rotation.y = ob.a0 + ob.spin * t; };
   OBS.push(ob); return ob;
 }
+const LASER_COLLAR = new THREE.TorusGeometry(R - 0.05, 0.22, 6, 64);
 function laser(y, ang, period, onFor, phase = 0) {   // a grid of red lines all the way across: on, off, and a flicker just before it comes on
   const obj = new THREE.Group(); obj.position.y = y; obj.rotation.y = ang; scene.add(obj);
   const mat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xff1a10, emissiveIntensity: 4, transparent: true, opacity: 1, depthWrite: false });
@@ -258,8 +272,8 @@ function laser(y, ang, period, onFor, phase = 0) {   // a grid of red lines all 
   const inst = new THREE.InstancedMesh(geo, mat, n); const M = new THREE.Matrix4();
   for (let i = 0; i < n; i++) { const z = -R + (i + 0.5) * (2 * R / n), half = Math.sqrt(Math.max(0.01, R * R - z * z)); M.makeScale(half * 2, 1, 1); M.setPosition(0, 0, z); inst.setMatrixAt(i, M); }
   obj.add(inst);
-  for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 2 * R), darkMetal); e.position.x = s * (R - 0.1); obj.add(e); }
-  // emitter boxes along the wall where the lines start
+  // the emitter collar all round the wall, where the lines start and end (each line meets the wall at its own angle)
+  const e = new THREE.Mesh(LASER_COLLAR, darkMetal); e.rotation.x = Math.PI / 2; obj.add(e);
   const L = { obj, y, period, onFor, phase, mat, inst, state: 0, on: false };
   L.tick = (t) => {
     const u = ((t + phase) % period + period) % period;

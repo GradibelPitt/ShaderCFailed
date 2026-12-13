@@ -456,7 +456,7 @@ const SIGN413 = sign([['413', 120, '700']], 0.3, 0.17, CX1 - T / 2 - 0.008, 2.38
 sign([['KERNEL HEALTH SYSTEMS', 30, '600', '#6a8794'], ['4F  MEMORY CARE', 50, '700'], ['', 14], ['Wards 401 - 412', 36, '500'], ['Records  ·  Dr. M. Lin', 32, '500'], ['Nurses  ·  Day Room', 32, '500']],
   1.0, 0.75, 1.6, 1.55, -CZ + T / 2 + 0.008, 0, { w: 512, h: 384, top: 26, border: '#24414f' },
   [['4F', 70], ['wards: 1', 40], ['instances: 12', 40], ['subject: 413', 40]], { w: 512, h: 384, top: 40 });
-box(1.04, 0.79, 0.02, M.alu, 1.6, 1.55, -CZ + T / 2 + 0.002, { cast: false });
+box(1.04, 0.79, 0.012, M.alu, 1.6, 1.55, -CZ + T / 2, { cast: false });   // (its frame stays behind the sign's face)
 // exit signs, lit green, hanging from the ceiling
 const EXIT_M = new THREE.MeshBasicMaterial({ map: canvasTex(512, 192, (g, w, h) => { g.fillStyle = '#0d7a3a'; g.fillRect(0, 0, w, h); g.fillStyle = '#f2fff6'; g.font = "800 120px 'Segoe UI', Arial, sans-serif"; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('EXIT', w * 0.58, h / 2 + 6); g.beginPath(); g.moveTo(40, h / 2); g.lineTo(110, h / 2 - 50); g.lineTo(110, h / 2 + 50); g.fill(); }) });
 EXIT_M.color = new THREE.Color(1.6, 1.6, 1.6);
@@ -477,7 +477,7 @@ for (const x of [3.2, 21.0]) { box(0.02, 0.24, 0.62, M.white, x, H - 0.33, 0, { 
     for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2; g.lineWidth = 6; g.beginPath(); g.moveTo(128 + Math.sin(a) * 100, 128 - Math.cos(a) * 100); g.lineTo(128 + Math.sin(a) * 114, 128 - Math.cos(a) * 114); g.stroke(); }
     const hand = (a, l, wd) => { g.lineWidth = wd; g.beginPath(); g.moveTo(128, 128); g.lineTo(128 + Math.sin(a) * l, 128 - Math.cos(a) * l); g.stroke(); };
     hand((4 + 7 / 60) / 12 * Math.PI * 2, 62, 9); hand(7 / 60 * Math.PI * 2, 92, 6);
-  }), roughness: 0.3 }), 21.2, 2.45, CZ - T / 2 - 0.035, 0, Math.PI, { dyn: true });
+  }), roughness: 0.3, alphaTest: 0.5 }), 21.2, 2.45, CZ - T / 2 - 0.035, 0, Math.PI, { dyn: true });
   mesh(cylG(0.17, 0.17, 0.03, 40), M.plasticW, 21.2, 2.45, CZ - T / 2 - 0.016, { rx: Math.PI / 2, cast: false });
 }
 
@@ -506,7 +506,7 @@ function art(x, y, z, ry, seed, w = 0.9, h = 0.62) {
   });
   const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry; world.add(g);
   box(w + 0.08, h + 0.08, 0.03, M.desk, 0, 0, 0.015, { parent: g, uv: false, cast: false });
-  plane(w - 0.06, h - 0.06, std({ map: t, roughness: 0.8 }), 0, 0, 0.032, 0, 0, { parent: g });
+  plane(w - 0.06, h - 0.06, std({ map: t, roughness: 0.8 }), 0, 0, 0.034, 0, 0, { parent: g });   // (in front of the white mount, whose face is at 0.032)
   box(w - 0.02, h - 0.02, 0.004, M.white, 0, 0, 0.03, { parent: g, cast: false });
 }
 art(6.4, 1.6, -CZ + T / 2, 0, 3); art(21.4, 1.6, -CZ + T / 2, 0, 5); art(11.3, 1.6, CZ - T / 2, Math.PI, 7); art(26.3, 1.6, CZ - T / 2, Math.PI, 9);
@@ -532,7 +532,7 @@ wheelchair(16.6, 1.12, Math.PI / 2 + 0.25);
   box(0.86, 0.5, 0.5, fab(0x3f6d8a), 0, 0.92, 0, { parent: g, round: 0.03 });
   addCol(x - 0.45, z - 0.27, x + 0.45, z + 0.27);
 }
-{ const x = 30.95, z = -1.3; box(1.2, 0.05, 0.42, M.desk, x, 0.45, z, { round: 0.015 }); for (const s of [-0.5, 0.5]) box(0.05, 0.43, 0.38, M.alu, x + s, 0.215, z); box(1.2, 0.38, 0.04, M.desk, x, 0.75, z - 0.19, { round: 0.015 }); addCol(x - 0.62, z - 0.24, x + 0.62, z + 0.22); }
+{ const x = 30.95, z = -1.3; box(1.2, 0.05, 0.42, M.desk, x, 0.45, z, { round: 0.015 }); for (const s of [-0.5, 0.5]) box(0.05, 0.43, 0.38, M.alu, x + s, 0.215, z); box(1.2, 0.26, 0.04, M.desk, x, 0.69, z - 0.19, { round: 0.015 }); addCol(x - 0.62, z - 0.24, x + 0.62, z + 0.22); }
 
 /* ---------------- Ward 407: your room ---------------- */
 const BED = { x: 16.25, z: -4.3 };
@@ -711,7 +711,7 @@ const STICKY = box(0.07, 0.07, 0.004, std({ color: 0xf2e46b, roughness: 0.9 }), 
 const BOARD = sign(['PATIENTS  ·  4F', ...['401  ADAMS, R.', '402  BRENNAN, J.', '403  CHO, H.', '404  DIAZ, M.', '405  EVANS, P.', '406  FOSTER, L.', '407  WELLER, A.', '408  GARCIA, S.', '409  HUANG, Y.', '410  IVES, K.', '411  JONES, D.', '412  KOWALSKI, E.'].map((s) => [s, 26, '500'])],
   1.3, 1.1, 33.5, 1.55, RZ - T / 2 - 0.01, Math.PI, { w: 512, h: 512, top: 16, align: 'left', pad: 40, size: 32, border: '#24414f' },
   ['PATIENTS', ...Array.from({ length: 12 }, (_, i) => [(401 + i) + '  WELLER, A.', 26])], { w: 512, h: 512, top: 16, align: 'left', pad: 40, size: 32 });
-box(1.36, 1.16, 0.02, M.alu, 33.5, 1.55, RZ - T / 2 - 0.002, { cast: false });
+box(1.36, 1.16, 0.012, M.alu, 33.5, 1.55, RZ - T / 2, { cast: false });   // (its frame stays behind the board's face)
 
 /* ---------------- the day room ---------------- */
 function armchair(x, z, ry, mat) {

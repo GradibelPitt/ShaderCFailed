@@ -341,11 +341,11 @@ const CHAIR = { g: new THREE.Group(), plug: null, light: null };
   const pad = std({ color: 0x1b1c20, roughness: 0.7 });
   addBox(g, 0.5, 0.45, 0.5, MAT.metal, 0, 0.225, 0);
   const seat = addBox(g, 0.7, 0.14, 0.75, pad, 0, 0.55, -0.05);
-  const back = addBox(g, 0.7, 1.05, 0.14, pad, 0, 1.05, 0.4); back.rotation.x = -0.32;
-  const rest = addBox(g, 0.32, 0.22, 0.12, pad, 0, 1.62, 0.6); rest.rotation.x = -0.32;
-  const leg = addBox(g, 0.66, 0.12, 0.62, pad, 0, 0.42, -0.62); leg.rotation.x = 0.5;
-  for (const s of [-1, 1]) addBox(g, 0.1, 0.08, 0.6, MAT.metal, s * 0.42, 0.78, 0.0);
-  for (const s of [-1, 1]) { const st = addBox(g, 0.025, 1.0, 0.03, MAT.pink, s * 0.36, 1.05, 0.48); st.rotation.x = -0.32; }
+  const back = addBox(g, 0.7, 1.05, 0.14, pad, 0, 1.05, 0.4); back.rotation.x = 0.32;
+  const rest = addBox(g, 0.32, 0.22, 0.12, pad, 0, 1.62, 0.6); rest.rotation.x = 0.32;
+  const leg = addBox(g, 0.66, 0.12, 0.62, pad, 0, 0.42, -0.62); leg.rotation.x = -0.5;
+  for (const s of [-1, 1]) { addBox(g, 0.1, 0.08, 0.6, MAT.metal, s * 0.42, 0.78, 0.0); addBox(g, 0.1, 0.18, 0.08, MAT.metal, s * 0.385, 0.66, 0.12); }   // the arms, each on a bracket to the seat
+  for (const s of [-1, 1]) { const st = addBox(g, 0.025, 1.0, 0.03, MAT.pink, s * 0.36, 1.05, 0.48); st.rotation.x = 0.32; }
   const ring = new THREE.Mesh(new THREE.RingGeometry(1.15, 1.22, 64), MAT.pink); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.01; g.add(ring);
   CHAIR.light = new THREE.PointLight(0xff4fa8, 5, 7, 1.6); CHAIR.light.position.set(0, 1.2, 0.2); g.add(CHAIR.light);
   g.traverse((o) => { if (o.isMesh && o.material !== MAT.pink) { o.castShadow = true; o.receiveShadow = true; } });

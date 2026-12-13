@@ -1375,7 +1375,7 @@ const CAR_MAX = 160, CAR_ACC = 75, SEAT = [0.0, 1.62, 0.6], BUS = { hw: 0.75, hl
   P.rubber.push(BX(-0.6, 1.05, 0.05, 0.6, 1.06, 1.25));
   P.dash.push(RB(0.9, 0.16, 0.2, 0.05, 0, 1.17, -0.06));
   for (const x of [-0.24, 0.24]) { P.dashM.push(CY(0.045, 0.045, 0.02, 18, 'z', x, 1.18, -0.162)); P.gauge.push(CY(0.036, 0.036, 0.01, 18, 'z', x, 1.18, -0.173)); }
-  P.steel.push(CY(0.03, 0.03, 0.42, 10, 'y', 0, 1.2, 0.1).rotateX(0));
+  P.steel.push(CY(0.03, 0.03, 0.3, 10, 'y', 0, 0, 0).rotateX(Math.PI / 2 - 1.25).translate(0, 1.3 - 0.949 * 0.15, 0.26 - 0.315 * 0.15));   // the column, along the wheel's own axis down from its hub to the floor
   { const sw = new THREE.TorusGeometry(0.17, 0.018, 10, 32); sw.rotateX(-1.25); sw.translate(0, 1.3, 0.26); P.plastic.push(sw);
     for (let k = 0; k < 3; k++) { const a = k / 3 * Math.PI * 2, s = new THREE.CylinderGeometry(0.01, 0.01, 0.16, 6); s.rotateZ(Math.PI / 2); s.rotateY(a); s.rotateX(-1.25); s.translate(0, 1.3, 0.26); P.plastic.push(s); } }
   // the seat: cushion and bolsters (always), back and headrest (left out while you drive)

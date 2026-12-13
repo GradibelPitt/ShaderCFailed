@@ -468,7 +468,7 @@ css.textContent = `
 #fbSub{left:0;right:0;bottom:22%;text-align:center;font-size:15px;letter-spacing:.12em;opacity:0;transition:opacity .4s}
 #fbTitle{inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(0,0,0,.55);pointer-events:auto;cursor:pointer;z-index:7}
 #fbTitle h1{font:400 44px/1 'Times New Roman',Georgia,serif;letter-spacing:.3em;text-indent:.3em;margin:0 0 16px}
-#fbTitle p{font-size:14px;letter-spacing:.2em;opacity:.7;margin:4px}
+#fbTitle p{font-size:14px;letter-spacing:.2em;opacity:.7;margin:4px;max-width:92vw;text-align:center;text-wrap:balance}
 #fbAnch{left:50%;top:24px;transform:translateX(-50%);font-size:14px;letter-spacing:.2em;opacity:0;transition:opacity .4s;text-align:center}
 `;
 document.head.appendChild(css);

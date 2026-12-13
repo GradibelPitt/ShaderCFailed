@@ -341,7 +341,7 @@ void main(){
   if(sinks){float ign=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));if(ign<smoothstep(0.40,1.0,uSink))discard;}
   vec2 fw=max(abs(dFdx(vUV)),abs(dFdy(vUV)));float aa=length(fwidth(V));
   float e=min(min(vEdge.x,vEdge.y),min(vEdge.z,vEdge.w));float fe=fwidth(e);
-  vec3 col;bool lit=true,glow=false;
+  vec3 col;bool lit=true,glow=false;float pd=-1.0,pfd=1.0; // pd, pfd: how far outside a painted arch (16), and how fast that changes, for the realistic checker round it
   if(vMat==0)col=matChecker(vUV,fw);
   else if(vMat==1)col=matCream(vUV,n);
   else if(vMat==2)col=matWood(vUV,fw);
@@ -374,7 +374,7 @@ void main(){
       float hs=h21(vec2(floor(vUV.x*0.5),floor(dot(vPos.xz,abs(n.xz))*0.5+0.25))+7.7);
       float r=0.50+0.28*fract(hs*7.0);y0=hs<0.45?0.0:(hs<0.8?0.9:2.3);float ys=y0+1.3+2.4*fract(hs*13.0);yT=ys+r;
       d=vUV.y<ys?max(abs(lx)-r,y0-vUV.y):length(vec2(lx,vUV.y-ys))-r;
-      float fd=fwidth(d)+1e-4;
+      float fd=fwidth(d)+1e-4;pd=d;pfd=fd;
       col=mix(vec3(0.925,0.895,0.770),matChecker(vUV,fw),smoothstep(0.06,0.06+fd,d)); // a cream surround
       col=mix(col*0.14,col,smoothstep(0.0,fd*1.5,abs(d-0.06)-0.006));
     }
@@ -426,7 +426,9 @@ void main(){
   bool real=uReal>0.5;float rough=1.0,F0=0.04,metal=0.0,grout=0.0;vec2 tilt=vec2(0.0);
   if(real){
     // each material function is called from one place only: the compiler copies a function out at every call
-    if(vMat==0||vMat==18)col=realChecker(vUV,fw,rough,grout,tilt,vMat==18?1.0:TILE); // 18, the great board: squares a metre wide
+    if(vMat==0||vMat==18||(vMat==16&&pd>0.0)){col=realChecker(vUV,fw,rough,grout,tilt,vMat==18?1.0:TILE); // 18, the great board: squares a metre wide
+      if(vMat==16){float k=smoothstep(0.06,0.06+pfd,pd);col=mix(vec3(0.925,0.895,0.770),col,k);grout*=k;rough=mix(0.28,rough,k); // round a painted arch: the same marble as every other wall, and its cream surround
+        col=mix(col*0.14,col,smoothstep(0.0,pfd*1.5,abs(pd-0.06)-0.006));}}
     else if(vMat==1||vMat==19||vMat==20){ // 1 ivory mouldings; 19/20 white and black marble
       bool mo=vMat==1;vec2 q=vec2(dot(vPos.xz,vec2(0.8,0.6))+vPos.y*0.45,dot(vPos.xz,vec2(-0.6,0.8))-vPos.y*0.3);
       col=marble(mo?vUV*0.8+vec2(dot(vPos.xz,vec2(0.37,0.61))):q*0.9,vMat==20?1.0:0.0,1.0,mo?7.0:(vMat==20?5.0:2.0));
