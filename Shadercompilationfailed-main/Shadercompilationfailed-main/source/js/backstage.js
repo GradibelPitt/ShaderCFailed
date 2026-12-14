@@ -158,7 +158,8 @@ const grapple = new THREE.Group(); grapple.position.copy(GR_AT); grapple.rotatio
 {
   const body = new THREE.MeshStandardMaterial({ color: 0x2b2e33, roughness: 0.45, metalness: 0.7 }), grip = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.8 }),
     brass = new THREE.MeshStandardMaterial({ color: 0xb08a4a, roughness: 0.35, metalness: 0.9 }), red = new THREE.MeshStandardMaterial({ color: 0x9a2a1e, roughness: 0.5 });
-  const add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); grapple.add(m); return m; };
+  const oldG = new THREE.Group(); oldG.name = 'grapple-old'; grapple.add(oldG);   // (the first launcher; shown only if js/pixcursor.js is missing)
+  const add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); oldG.add(m); return m; };
   add(new THREE.BoxGeometry(0.34, 0.09, 0.09), body, 0, 0, 0);
   add(new THREE.CylinderGeometry(0.03, 0.03, 0.26, 12), body, 0.27, 0.01, 0, 0, 0, Math.PI / 2);
   add(new THREE.BoxGeometry(0.06, 0.14, 0.06), grip, -0.08, -0.09, 0, 0, 0, -0.25);
@@ -166,7 +167,17 @@ const grapple = new THREE.Group(); grapple.position.copy(GR_AT); grapple.rotatio
   add(new THREE.ConeGeometry(0.04, 0.07, 10), brass, 0.43, 0.01, 0, 0, 0, -Math.PI / 2);
   for (let i = 0; i < 3; i++) { const a = i * Math.PI * 2 / 3; add(new THREE.BoxGeometry(0.07, 0.012, 0.012), brass, 0.44, 0.01 + Math.sin(a) * 0.03, Math.cos(a) * 0.03, a, 0, 0.5); }
 }
-let hasGrapple = !!(window.Equip && window.Equip.has('grapple'));
+// the launcher as it is now (user 2026-12-13): the old desktop arrow pointer in 3D pixels (js/pixcursor.js, loaded by js/equip.js),
+// lying on the bench, propped a little on the toolbox side. Built as soon as that file is there.
+let pixOnBench = false;
+function pointerOnBench() {
+  if (pixOnBench || !window.SCF_PIXCURSOR) return;
+  const s = 0.014, pc = window.SCF_PIXCURSOR.build(THREE, { s }), old = grapple.getObjectByName('grapple-old');
+  pc.position.set(6 * s, -0.06 + 1.5 * s + 0.004, 9.5 * s); pc.rotation.set(0, Math.PI, 0.12);
+  grapple.add(pc); if (old) old.visible = false; pixOnBench = true;
+}
+pointerOnBench();
+let hasGrapple = !!(window.Equip && (window.Equip.found || window.Equip.has)('grapple'));   // taken off this bench (Admin's launcher leaves it lying here)
 
 /* ---------------------------------------------------------------- */
 /* the climb: galleries on the walls, battens across, each a little higher and the other way      */
@@ -539,7 +550,7 @@ function frame() {
   slitM.uniforms.uW.value = 1 - sstep(1.0, 6.0, arrive); slitM.uniforms.uT.value = time;
   slitL.intensity = 14 * (1 - sstep(1.0, 6.5, arrive)) + 1.5;
   if (!leaving) white.style.opacity = String(1 - sstep(0.0, 1.6, arrive));
-  if (grapple.visible) grapple.rotation.y = 0.5 + Math.sin(time * 0.6) * 0.02;
+  if (grapple.visible) { grapple.rotation.y = 0.5 + Math.sin(time * 0.6) * 0.02; if (!pixOnBench) pointerOnBench(); }
   // the camera, at your eyes
   const p = player.pos, moving = player.onGround && Math.hypot(player.vel.x, player.vel.z) > 0.5;
   if (moving) bob.t += dt * Math.hypot(player.vel.x, player.vel.z) * 1.9;

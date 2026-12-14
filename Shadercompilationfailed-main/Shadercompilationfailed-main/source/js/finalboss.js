@@ -184,7 +184,7 @@ function step(dt) {
   if (P.ground) { P.pos.y = 0; P.vel.y = 0; }
   else { P.vel.y -= GRAV * dt; P.pos.y += P.vel.y * dt; if (P.pos.y <= 0) { if (P.vel.y < -2.5) footstep(1.4); P.pos.y = 0; P.vel.y = 0; P.ground = true; S.dj = false; } }
   const hs = Math.hypot(P.vel.x, P.vel.z);
-  if (P.ground && hs > 0.3) { const b0 = P.bob; P.bob += hs * dt; if (Math.floor(b0 / 0.72) !== Math.floor(P.bob / 0.72)) footstep(hs > 3 ? 1.0 : 0.6); }
+  if (P.ground && hs > 0.3) { const b0 = P.bob; P.bob += hs * dt; if (false && Math.floor(b0 / 0.72) !== Math.floor(P.bob / 0.72)) footstep(hs > 3 ? 1.0 : 0.6); }
   // where you have been (for E): a point every 0.05 s, the last RECALL.back seconds of it
   if (S.mode === 'fight' && S.dead < 0) { const H = S.hist || (S.hist = []); S.histT = (S.histT || 0) + dt; if (S.histT >= 0.05) { S.histT = 0; H.push([P.pos.x, P.pos.y, P.pos.z]); const max = Math.round(RECALL.back / 0.05) + 1; if (H.length > max) H.splice(0, H.length - max); } }
 }

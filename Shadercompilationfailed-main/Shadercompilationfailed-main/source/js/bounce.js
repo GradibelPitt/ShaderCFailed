@@ -689,7 +689,7 @@ function stepPlayer(dt) {
     player.blocked += dt;
     if (player.blocked > 0.09) { player.blocked = 0; const l = Math.hypot(wx, wz) || 1; if (tryMantle(wx / l, wz / l)) return; }
   } else if (player.onGround) player.blocked = 0;
-  if (player.onGround) { const b0 = player.bob; player.bob += Math.hypot(v.x, v.z) * dt; if (Math.floor(b0 * 8 / Math.PI) !== Math.floor(player.bob * 8 / Math.PI) && !onSlide) squeak(clamp(Math.hypot(v.x, v.z) / 3, 0.25, 1)); }
+  if (player.onGround) { const b0 = player.bob; player.bob += Math.hypot(v.x, v.z) * dt; if (false && Math.floor(b0 * 8 / Math.PI) !== Math.floor(player.bob * 8 / Math.PI) && !onSlide) squeak(clamp(Math.hypot(v.x, v.z) / 3, 0.25, 1)); }
 }
 // The size gun in here. Smaller always works; bigger needs the room a full-size body takes, right where you stand.
 window.__bounceSize = {

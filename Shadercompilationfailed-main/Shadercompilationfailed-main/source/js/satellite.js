@@ -13,7 +13,15 @@
 // Kept in the save: the breach, through js/save.js SCF_BREACH.set('sat') (save key breachSat; the Moon is red from then on),
 // relayFuse (true once you have the fuse). Always first person.
 // Debug: ?test (no pause without the mouse lock), window.__sat: go(depth), bottom(), pullAll(), S (the state).
+// Walking in (user, 2026-12-14): no page change after the dock. The pod's blast shutters open on the relay's airlock (dock port, pod
+// behind you), the airlock cycles and its inner door goes up, and a corridor (green lights running along its floor) leads to the
+// collar over the shaft. Its hatch is the start: E at the lever and its two halves slide apart. Without the grapple launcher the collar's
+// screen shows the launcher's arrow and GRAPPLE IS MISSING; trying the lever anyway says Missing item and a Tips box points to the cinema.
+// On the Moon Station page this module is loaded while you fly (js/podflight.js sets window.__SAT_EMBED: its own canvas, the Moon's
+// canvas): it builds, then waits, and window.SCF_SAT.enter() swaps the canvases and starts it. Opened as satellite.html it starts at once,
+// standing in the airlock (?dock or #dock: with the pod arrival, for testing).
 import * as THREE from 'three';
+import { makeShutter } from './podshutter.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
@@ -46,9 +54,15 @@ const AF = 1.42;                   // the fuse panel
 const AC = -0.78;                  // the screens
 const BRAKE = 58;                  // the slowing field: this far over the floor
 const at = (a, r, y) => new V3(r * Math.sin(a), y, r * Math.cos(a));
+// the way in, on the collar's level (y = 0), along +z: the collar's doorway, the corridor, the airlock, the dock port, the pod
+const CDW = 1.0, CGA = Math.asin(CDW / CR), CDH = 2.3;   // corridor half width, the doorway's half angle in the collar wall, door height
+const CZ1 = 18, AZ1 = 23, AXW = 2.0;                      // corridor ends / airlock begins, the airlock's back wall (dock port), its half width
+const CHC = 2.6, AHC = 3.0, PORT = 0.95, POD_Z = AZ1 + 1.9;   // ceilings, the port's radius, where you sit in the pod
 
 /* ---------------- renderer, scene ---------------- */
-const canvas = document.getElementById('c');
+const EMBED = window.__SAT_EMBED || null;   // on the Moon Station page (see the top)
+let live = !EMBED;                           // there: nothing here runs or listens until enter()
+const canvas = EMBED ? EMBED.canvas : document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight, false);
@@ -189,7 +203,8 @@ function arcSlab(r0, r1, a0, a1, y, th, mat) {
 /* ---------------- the docking collar (where the pod lets you in) ---------------- */
 const collar = {};
 {
-  const w = new THREE.Mesh(new THREE.CylinderGeometry(CR, CR, CH, 40, 1, true), wallMat.clone()); w.material.map = TX.panel.clone(); w.material.map.repeat.set(-4, 0.5); w.material.map.needsUpdate = true; w.position.y = CH / 2; add(w);
+  const cm = wallMat.clone(); cm.map = TX.panel.clone(); cm.map.repeat.set(-4, 0.5); cm.map.needsUpdate = true;
+  band(CR, 0, CDH, [[0, CGA]], cm, 0, CH); band(CR, CDH, CH, [], cm, 0, CH);   // (the doorway to the corridor, at +z)
   const ceil = new THREE.Mesh(new THREE.CircleGeometry(CR, 40), darkMetal); ceil.rotation.x = Math.PI / 2; ceil.position.y = CH; add(ceil);
   const clampRing = new THREE.Mesh(new THREE.TorusGeometry(1.4, 0.08, 8, 40), ringMat); clampRing.rotation.x = Math.PI / 2; clampRing.position.y = CH - 0.05; add(clampRing, false);
   // the floor of the collar is the roof of the shaft: a plate with the hatch hole (a ring), under the hole two doors that slide apart
@@ -210,8 +225,24 @@ const collar = {};
   collar.desk = desk;
   const lamp = new THREE.PointLight(0xffe2c0, 5, 9, 1.4); lamp.position.set(0, CH - 0.4, 0); scene.add(lamp); collar.lamp = lamp;
 }
+const hasGrapple = () => { const E = window.Equip; return !!(E && E.has && E.has('grapple')); };   // owned: in a hand or in the backpack (Admin's too)
+const CURSOR_ROWS = (window.SCF_PIXCURSOR && window.SCF_PIXCURSOR.rows) || ['B', 'BB', 'BWB', 'BWWB', 'BWWWB', 'BWWWWB', 'BWWWWWB', 'BWWWWWWB', 'BWWWWWWWB', 'BWWWWWWWWB', 'BWWWWWWWWWB', 'BWWWWWWBBBBB', 'BWWWBWWB', 'BWWBBWWB', 'BWB..BWWB', 'BB...BWWB', 'B.....BWWB', '......BWWB', '.......BB'];
+collar.flashUntil = -1;
+const nowS = () => performance.now() / 1000;
 function drawCollarScreen(open) {
-  const { g, t } = collar.screen; g.fillStyle = '#04130a'; g.fillRect(0, 0, 512, 320);
+  const { g, t } = collar.screen;
+  collar.shownHG = hasGrapple(); collar.shownFl = nowS() < collar.flashUntil;
+  if (!collar.shownHG && !open) {   // the start, without the launcher: its arrow, crossed out, and the words
+    const fl = collar.shownFl;
+    g.fillStyle = fl ? '#3a0604' : '#140404'; g.fillRect(0, 0, 512, 320);
+    const px = 9, ox = 60, oy = 50;
+    CURSOR_ROWS.forEach((r, y) => { for (let x = 0; x < r.length; x++) { if (r[x] === '.') continue; g.fillStyle = r[x] === 'B' ? '#000' : '#f2f2ee'; g.fillRect(ox + x * px, oy + y * px, px, px); } });
+    g.strokeStyle = '#ff3b2a'; g.lineWidth = 10; g.beginPath(); g.arc(ox + 54, oy + 86, 92, 0, Math.PI * 2); g.moveTo(ox + 54 - 65, oy + 86 + 65); g.lineTo(ox + 54 + 65, oy + 86 - 65); g.stroke();
+    g.fillStyle = '#ff5a40'; g.font = 'bold 42px monospace'; g.fillText(fl ? 'MISSING' : 'GRAPPLE', 258, 140); g.fillText(fl ? 'ITEM' : 'IS MISSING', 258, 192);
+    g.fillStyle = 'rgba(0,0,0,.25)'; for (let y = 0; y < 320; y += 3) g.fillRect(0, y, 512, 1);
+    t.needsUpdate = true; return;
+  }
+  g.fillStyle = '#04130a'; g.fillRect(0, 0, 512, 320);
   g.font = 'bold 30px monospace'; g.fillStyle = '#5dff9a'; g.fillText('RELAY 0417', 24, 50);
   g.font = '22px monospace'; g.fillStyle = '#3fcf78';
   g.fillText('STATUS  BROADCASTING', 24, 100); g.fillText('UPLINK  S-0417  71%', 24, 136); g.fillText('MAINT SHAFT  ' + FLOOR + ' M', 24, 172);
@@ -219,8 +250,99 @@ function drawCollarScreen(open) {
   g.fillStyle = 'rgba(0,0,0,.25)'; for (let y = 0; y < 320; y += 3) g.fillRect(0, y, 512, 1);
   t.needsUpdate = true;
 }
-drawCollarScreen(false);
+{ // warning lamps round the hatch: they flash while its halves slide apart
+  collar.warn = [];
+  for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4, m = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.06, 0.16), new THREE.MeshStandardMaterial({ color: 0x220000, emissive: 0xff3a1a, emissiveIntensity: 0.3 })); m.position.copy(at(a, HATCH + 0.32, 0.03)); scene.add(m); collar.warn.push(m); }
+}
 
+/* ---------------- the way in: dock port, airlock, corridor ---------------- */
+const dock = { chev: [], innerT: 0, cycle: 'shut', ct: 0 };
+{
+  const grate = (() => { const t = TX.panel.clone(); t.repeat.set(1, 6); t.needsUpdate = true; return new THREE.MeshStandardMaterial({ map: t, color: 0x7d848c, roughness: 0.75, metalness: 0.6 }); })();
+  const wm = new THREE.MeshStandardMaterial({ map: (() => { const t = TX.panel.clone(); t.repeat.set(3, 0.6); t.needsUpdate = true; return t; })(), color: 0xb0b7bf, roughness: 0.6, metalness: 0.55, side: THREE.DoubleSide });
+  const box = (sx, sy, sz, m, x, y, z, hook = true) => { const me = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m); me.position.set(x, y, z); add(me, hook); return me; };
+  // the corridor: floor, ceiling, walls, ribs, a strip of light down the middle of the ceiling
+  const z0 = CR - 0.25, L = CZ1 - z0, zc = (z0 + CZ1) / 2;
+  box(CDW * 2 + 0.2, 0.2, L, grate, 0, -0.1, zc);
+  box(CDW * 2 + 0.2, 0.2, L, darkMetal, 0, CHC + 0.1, zc);
+  for (const s of [-1, 1]) { const w = new THREE.Mesh(new THREE.PlaneGeometry(L, CHC), wm); w.position.set(s * CDW, CHC / 2, zc); w.rotation.y = -s * Math.PI / 2; add(w); }
+  for (let z = z0 + 1.6; z < CZ1 - 0.5; z += 2.4) { box(CDW * 2, 0.16, 0.3, darkMetal, 0, CHC - 0.08, z, false); for (const s of [-1, 1]) box(0.14, CHC, 0.3, darkMetal, s * (CDW - 0.07), CHC / 2, z, false); }
+  box(0.16, 0.04, L - 1, stripMat, 0, CHC - 0.02, zc, false);
+  for (const s of [-1, 1]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, L, 6), metal); c.rotation.x = Math.PI / 2; c.position.set(s * (CDW - 0.12), CHC - 0.35, zc); add(c, false); }
+  // the green lights along the floor, running towards the collar
+  const chevG = new THREE.ShapeGeometry((() => { const sh = new THREE.Shape(); sh.moveTo(-0.32, 0.12); sh.lineTo(0, -0.14); sh.lineTo(0.32, 0.12); sh.lineTo(0.32, 0.26); sh.lineTo(0, 0); sh.lineTo(-0.32, 0.26); sh.closePath(); return sh; })());
+  chevG.rotateX(-Math.PI / 2);
+  for (let z = AZ1 - 1.6; z > CR + 0.4; z -= 1.25) { const m = new THREE.Mesh(chevG, new THREE.MeshStandardMaterial({ color: 0x001a08, emissive: 0x39ff8a, emissiveIntensity: 0.3 })); m.position.set(0, 0.012, z); add(m, false); dock.chev.push(m); }
+  // the doorway into the collar: frame, a lamp, and over it the shaft's mark
+  for (const s of [-1, 1]) box(0.12, CDH, 0.5, darkMetal, s * (CDW + 0.02), CDH / 2, CR + 0.05, false);
+  box(CDW * 2 + 0.3, 0.14, 0.5, hazMat, 0, CDH + 0.07, CR + 0.05, false);
+  { const m = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.3), new THREE.MeshBasicMaterial({ map: labelTex('MAINT SHAFT', 512, 96, '#ffcf6a'), transparent: true })); m.position.set(0, CDH + 0.32, CR + 0.32); m.rotation.y = Math.PI; scene.add(m); }
+  { const m = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.3), new THREE.MeshBasicMaterial({ map: labelTex('DOCK A', 512, 96, '#d9dde2'), transparent: true })); m.position.set(0, CDH + 0.32, CZ1 - 0.08); m.rotation.y = 0; scene.add(m); }
+  const cl1 = new THREE.PointLight(0xcfe0ff, 2.4, 9, 1.4); cl1.position.set(0, CHC - 0.4, z0 + L * 0.3); scene.add(cl1);
+  const cl2 = new THREE.PointLight(0xcfe0ff, 2.4, 9, 1.4); cl2.position.set(0, CHC - 0.4, z0 + L * 0.75); scene.add(cl2);
+  // the airlock: a box room, its front wall with the inner door, its back wall with the round dock port
+  const az = (CZ1 + AZ1) / 2, AL = AZ1 - CZ1;
+  box(AXW * 2, 0.2, AL, grate, 0, -0.1, az); box(AXW * 2, 0.2, AL, darkMetal, 0, AHC + 0.1, az);
+  for (const s of [-1, 1]) { const w = new THREE.Mesh(new THREE.PlaneGeometry(AL, AHC), wm); w.position.set(s * AXW, AHC / 2, az); w.rotation.y = -s * Math.PI / 2; add(w); }
+  for (const s of [-1, 1]) box(AXW - CDW, AHC, 0.2, hullMat, s * (CDW + (AXW - CDW) / 2), AHC / 2, CZ1, true);
+  box(CDW * 2, AHC - CDH, 0.2, hullMat, 0, (AHC + CDH) / 2, CZ1, true);
+  { const sh = new THREE.Shape(); sh.moveTo(-AXW, 0); sh.lineTo(AXW, 0); sh.lineTo(AXW, AHC); sh.lineTo(-AXW, AHC); sh.closePath(); const hl = new THREE.Path(); hl.absarc(0, 1.15, PORT, 0, Math.PI * 2, true); sh.holes.push(hl);
+    const bw = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.2, bevelEnabled: false, curveSegments: 40 }), hullMat); bw.position.z = AZ1 - 0.1; add(bw); }
+  const port = new THREE.Mesh(new THREE.TorusGeometry(PORT + 0.04, 0.07, 8, 48), hazMat); port.position.set(0, 1.15, AZ1 - 0.12); add(port, false);
+  const portL = new THREE.Mesh(new THREE.TorusGeometry(PORT + 0.16, 0.025, 6, 48), lampGreen); portL.position.set(0, 1.15, AZ1 - 0.14); scene.add(portL);
+  // the inner door: one slab, goes up into the ceiling; a lamp each side (red while the air cycles, then green), a turning amber light
+  const door = new THREE.Mesh(new THREE.BoxGeometry(CDW * 2, CDH, 0.16), hazMat); door.position.set(0, CDH / 2, CZ1); add(door); dock.door = door;
+  dock.lamps = [];
+  for (const s of [-1, 1]) for (const zz of [CZ1 - 0.14, CZ1 + 0.14]) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.05), new THREE.MeshStandardMaterial({ color: 0x110000, emissive: 0xff2a1a, emissiveIntensity: 2.5 })); m.position.set(s * (CDW + 0.3), 1.9, zz); scene.add(m); dock.lamps.push(m); }
+  const bea = new THREE.Group(); bea.position.set(0, AHC - 0.1, az); scene.add(bea);
+  { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.18, 12), new THREE.MeshStandardMaterial({ color: 0x331a00, emissive: 0xffa020, emissiveIntensity: 1.2 })); bea.add(b); dock.beaconMat = b.material; }
+  dock.spin = new THREE.SpotLight(0xffa020, 0, 12, 0.5, 0.6, 1.2); dock.spin.position.set(0, AHC - 0.15, az); dock.spin.target.position.set(1, AHC - 1.4, az); scene.add(dock.spin); scene.add(dock.spin.target); dock.spinZ = az;
+  dock.light = new THREE.PointLight(0xffe2c0, 4, 8, 1.4); dock.light.position.set(0, AHC - 0.5, az); scene.add(dock.light);
+  // the pod, clamped on the outside of the port: you sit in it, facing the way in
+  const pod = new THREE.Group(); pod.position.set(0, 1.15, AZ1 + 1.4); scene.add(pod); dock.pod = pod;
+  const shellM = new THREE.MeshStandardMaterial({ color: 0x24282d, roughness: 0.6, metalness: 0.5, side: THREE.BackSide });
+  const shell = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 2.6, 28, 1, true), shellM); shell.rotation.x = Math.PI / 2; pod.add(shell);
+  const back = new THREE.Mesh(new THREE.SphereGeometry(1.15, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), shellM); back.rotation.x = Math.PI / 2; back.position.z = 1.3; pod.add(back);
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.14, 0.6), darkMetal); seat.position.set(0, -0.62, 0.75); pod.add(seat);
+  const seatB = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.9, 0.14), darkMetal); seatB.position.set(0, -0.1, 1.1); pod.add(seatB);
+  for (const s of [-1, 1]) { const dsh = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 0.2), darkMetal); dsh.position.set(s * 0.78, -0.42, 0.1); dsh.rotation.z = s * 0.5; pod.add(dsh);
+    const led = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.012, 0.06), lampGreen); led.position.set(s * 0.78, -0.39, 0.1); led.rotation.z = s * 0.5; pod.add(led); }
+  const pfl = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.08, 2.4), darkMetal); pfl.position.set(0, -1.19, 0.1); pod.add(pfl);
+  const podL = new THREE.PointLight(0xcfe0ff, 0.7, 3.5, 2); podL.position.set(0, 0.6, 0.4); pod.add(podL);
+}
+// where you can stand on the way in (x, z on y = 0): the collar, the corridor, the airlock (once its door is up), the pod
+function walkable(x, z) {
+  if (x * x + z * z < (CR - BR) * (CR - BR)) return true;
+  const open = dock.innerT > 0.9, ax = Math.abs(x);
+  if (ax < CDW - BR && z > CR - 1 && z < (open ? CZ1 + BR + 0.2 : CZ1 - 0.1 - BR)) return true;
+  if (ax < AXW - BR && z > (open ? CZ1 + 0.1 : CZ1 + 0.1 + BR) && z < AZ1 - BR) return true;
+  if (ax < PORT - BR - 0.1 && z > AZ1 - BR - 0.2 && z < POD_Z + 0.35) return true;
+  return false;
+}
+function ceilingAt(x, z) { if (x * x + z * z < CR * CR) return CH; if (z > AZ1 - 0.3) return 2.0; if (z > CZ1) return AHC; return CHC; }
+// the airlock: shut when you come; it cycles once you are out of the pod (or a moment after you arrive standing), then its door goes up
+function dockTick(dt) {
+  const D = dock;
+  if (D.cycle === 'shut' && (S.p.z < AZ1 - 0.25 || D.auto) && S.p.y > -1 && !ARR.lock) { D.cycle = 'cycling'; D.ct = 0; snd('hiss'); }
+  if (D.cycle === 'cycling') { D.ct += dt; if (D.ct > 1.5) { D.cycle = 'open'; snd('clunk'); snd('door'); for (const m of D.lamps) m.material.emissive.setHex(0x39ff8a); } }
+  if (D.cycle === 'open' && D.innerT < 1) { D.innerT = Math.min(1, D.innerT + dt / 1.3); D.door.position.y = CDH / 2 + D.innerT * (CDH - 0.05); }
+  const on = D.cycle === 'cycling';
+  D.spin.intensity = on ? 40 : 0; D.beaconMat.emissiveIntensity = on ? 4 : 0.6;
+  if (on) { const a = D.ct * 9; D.spin.target.position.set(Math.cos(a) * 2, AHC - 1.4, D.spinZ + Math.sin(a) * 2); }
+  // the floor lights run towards the collar (and go out once you are down the shaft)
+  const t = clock * 2.2, n = D.chev.length;
+  for (let i = 0; i < n; i++) D.chev[i].material.emissiveIntensity = S.p.y < -2 ? 0.05 : 0.25 + 2.2 * Math.max(0, Math.cos((i / n * 6 - t) * Math.PI * 0.5)) ** 8;
+  // the hatch's halves sliding apart
+  if (S.hatchOpen && S.hatchK < 1) {
+    S.hatchK = Math.min(1, S.hatchK + dt / 2.4); const k = S.hatchK;
+    const drop = Math.min(1, k / 0.18) * 0.08, slide = Math.max(0, Math.min(1, (k - 0.18) / 0.82)), e = slide * slide * (3 - 2 * slide);
+    for (const d of collar.doors) { d.position.y = -0.42 - drop; d.position.x = d.userData.s * e * (HATCH * 2 + 0.25); }
+    if (k > 0.18 && !S.hatchSlid) { S.hatchSlid = true; snd('door'); }
+  }
+  if (collar.warn) { const on2 = S.hatchOpen && S.hatchK < 1 && Math.sin(clock * 14) > 0; for (const m of collar.warn) m.material.emissiveIntensity = on2 ? 5 : 0.3; }
+  // the screen: what it says changes if the launcher turns up (Admin) or goes
+  if (S.p.y > -1) { const hg = hasGrapple(), fl = nowS() < collar.flashUntil; if (hg !== collar.shownHG || fl !== collar.shownFl) drawCollarScreen(S.hatchOpen); }
+}
 /* ---------------- what crosses the shaft ---------------- */
 // Each obstacle: obj (a Group, no scale: its collision shape is in its own frame), col: { box: [hx, hy, hz] } or { plate: th, holes: [[x, z, r]...] },
 // y (for culling), tick(t) (moves it), hurt (damage just for touching it: things that move), laser: { on() }.
@@ -367,12 +489,56 @@ const room = {};
   const dw = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.4, 0.05), new THREE.MeshStandardMaterial({ color: 0x0a0a0a, emissive: 0xff2a1a, emissiveIntensity: 0.4 })); dw.position.set(0, 2.2, 0.14); door.add(dw);
   room.door = door; room.doorMesh = dm; room.doorT = 0;
   // the platform outside, and its edge lights
-  const plat = new THREE.Group(); plat.position.copy(at(AD, R, F)); plat.rotation.y = AD; scene.add(plat);
+  const plat = new THREE.Group(); plat.position.copy(at(AD, R, F)); plat.rotation.y = AD; scene.add(plat); room.plat = plat;
   const pm = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.3, 5), metal); pm.position.set(0, -0.15, 2.5); add(pm, true, plat);
   for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 5), cpMat); e.position.set(s * 1.27, 0.02, 2.5); plat.add(e); }
   // the light in the room
   room.light = new THREE.PointLight(0xcfe0ff, 12, 22, 1.2); room.light.position.set(0, F + 4.2, 0); scene.add(room.light);
 }
+/* ---------------- the pod, parked at the end of the platform outside the broadcast room (user, 2026-12-14) ---------------- */
+// After the fuses the door opens on the pod that brought you, waiting beside the platform with its hatch open: walk in, E, and you fly on.
+const exitPod = { g: null, hatch: null, board: 0, on: false };
+{
+  const g = new THREE.Group(); g.position.set(0, 1.25, 6.9); room.plat.add(g); exitPod.g = g;
+  const sk = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 2.8, 28, 1, true), hullMat); sk.rotation.x = Math.PI / 2; g.add(sk);
+  const inner = new THREE.Mesh(new THREE.CylinderGeometry(1.14, 1.14, 2.8, 28, 1, true), new THREE.MeshStandardMaterial({ color: 0x24282d, roughness: 0.6, metalness: 0.5, side: THREE.BackSide })); inner.rotation.x = Math.PI / 2; g.add(inner);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(1.2, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), hullMat); nose.rotation.x = Math.PI / 2; nose.position.z = 1.4; g.add(nose);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.07, 8, 40), hazMat); rim.position.z = -1.4; g.add(rim);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.32, 0.03, 6, 40), lampGreen); ring.position.z = -1.42; g.add(ring); exitPod.ring = ring;
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.14, 0.6), darkMetal); seat.position.set(0, -0.62, 0.6); g.add(seat);
+  const seatB = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.9, 0.14), darkMetal); seatB.position.set(0, -0.1, 0.95); g.add(seatB);
+  const fl = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.08, 2.8), darkMetal); fl.position.set(0, -1.21, 0); g.add(fl);
+  for (const s of [-1, 1]) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.9, 2.2), hullMat); f.position.set(s * 1.3, -0.9, 0.2); f.rotation.z = s * 0.5; g.add(f); }
+  const pl = new THREE.PointLight(0x7dffb0, 2.2, 5, 1.6); pl.position.set(0, 0.3, 0); g.add(pl);
+  const ol = new THREE.PointLight(0xdbe6ff, 5, 9, 1.4); ol.position.set(0, 2.4, -1.2); g.add(ol);
+  // the step from the platform's end into the hatch
+  const st = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.12, 1.4), metal); st.position.set(0, -0.06, 5.6); room.plat.add(st);
+  g.visible = false;
+}
+const exitPodHatch = () => exitPod.g.localToWorld(new V3(0, -0.3, -1.0));
+function boardPod() {
+  if (exitPod.on) return; exitPod.on = true; exitPod.board = 0; snd('clunk'); obj(null); letGo(false); S.v.set(0, 0, 0);
+  const seatW = exitPod.g.localToWorld(new V3(0, -1.25, 0.55));
+  exitPod.from = S.p.clone(); exitPod.to = seatW; exitPod.yaw0 = S.yaw;
+  const out = exitPod.g.localToWorld(new V3(0, 0, -3)).sub(seatW); exitPod.yaw1 = Math.atan2(-out.x, -out.z);   // sit facing out of the hatch
+  try { window.dispatchEvent(new CustomEvent('scf:relay-board')); } catch (e) {}
+}
+function boardTick(dt) {
+  if (!exitPod.on) { if (room.doorT > 0.3) exitPod.g.visible = true; if (exitPod.ring) exitPod.ring.material.emissiveIntensity = 1 + Math.sin(clock * 4) * 0.8; return; }
+  exitPod.board += dt; const t = exitPod.board, k = clamp(t / 1.6, 0, 1), e = k * k * (3 - 2 * k);
+  S.p.lerpVectors(exitPod.from, exitPod.to, e); let d = exitPod.yaw1 - exitPod.yaw0; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
+  S.yaw = exitPod.yaw0 + d * e; S.pitch += (-0.04 - S.pitch) * Math.min(1, dt * 3); ARR.sit = e;
+  SH.set(clamp((t - 1.8) / 0.7, 0, 1));
+  if (t > 1.8 && !exitPod.shutSnd) { exitPod.shutSnd = true; snd('door'); }
+  if (t > 2.6 && !exitPod.left) { exitPod.left = true; snd('clunk'); afterBoard(); }
+}
+// what the pod does once you are in: set by the destination (not decided yet: for now it goes on to the grey stair void, as the walk-off did)
+function afterBoard() {
+  if (window.SCF_SAT && typeof window.SCF_SAT.onBoard === 'function') { window.SCF_SAT.onBoard(); return; }
+  S.phase = 'gone'; S.went = true; SAVE.set('scene', 'level2');
+  setTimeout(() => { (window.scfGo ? window.scfGo('level2.html#level-2', { bg: '#000' }) : (location.href = 'level2.html#level-2')); }, 400);
+}
+
 let scrolled = 0;
 function drawScreens(dt, lost) {
   const { g, t } = room.scr; scrolled += dt * 26;
@@ -463,11 +629,18 @@ const say = (t, s) => { try { if (window.Equip) window.Equip.say(t, s); } catch 
 /* ---------------- the fuse you keep ---------------- */
 const FUSE_ICON = '<rect x="13" y="9" width="14" height="22" rx="3"/><path d="M15 9V5h10v4M15 31v4h10v-4"/><path d="M21 13l-3 7h5l-3 7"/>';
 if (window.Equip) window.Equip.define('fuse', { name: 'Relay fuse', icon: FUSE_ICON });
-// the grapple launcher is how you get down here: if somehow you came without it (Admin's level select), it is waiting in the collar
+// the grapple launcher is how you get down here. It is not handed out here (user, 2026-12-14): without it the hatch stays shut, the screen
+// says so, and a Tips box points to the cinema (it is on the BACKSTAGE workbench). With it, it is put in your hand.
 function grappleReady() {
-  const E = window.Equip; if (!E) return;
-  if (!E.has('grapple')) E.add('grapple');
-  for (let i = 0; i < 8 && E.sel() !== 'grapple'; i++) E.cycle(1);
+  const E = window.Equip; if (!E || !E.has('grapple')) return false;
+  if (E.sel() !== 'grapple') { if (E.setRight) E.setRight('grapple'); else for (let i = 0; i < 8 && E.sel() !== 'grapple'; i++) E.cycle(1); }
+  return true;
+}
+let tipAt = -99;
+function missingGrapple() {
+  snd('buzz'); collar.flashUntil = nowS() + 2.2; drawCollarScreen(false); collar.jig = 0.5;
+  say('Missing item', 2.2);
+  if (nowS() - tipAt > 8) { tipAt = nowS(); setTimeout(() => { try { window.SCF_OBJ && window.SCF_OBJ.tip && window.SCF_OBJ.tip('Tips', ['Check cinema for missing item'], 6500); } catch (e) {} }, 1300); }
 }
 
 /* ---------------- sound ---------------- */
@@ -501,6 +674,8 @@ function snd(kind) {
     else if (kind === 'alarm') { o.type = 'square'; for (let i = 0; i < 6; i++) o.frequency.setValueAtTime(i % 2 ? 440 : 330, t + i * 0.35); g.gain.setValueAtTime(0.05, t); g.gain.setValueAtTime(0.05, t + 2.0); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.1); o.start(t); o.stop(t + 2.15); }
     else if (kind === 'tick') { o.type = 'square'; o.frequency.value = 3200; env(0.012, 0.025); }
     else if (kind === 'pick') { o.type = 'triangle'; o.frequency.setValueAtTime(520, t); o.frequency.exponentialRampToValueAtTime(780, t + 0.15); env(0.05, 0.25); }
+    else if (kind === 'buzz') { o.type = 'square'; o.frequency.setValueAtTime(110, t); o.frequency.setValueAtTime(92, t + 0.16); env(0.07, 0.42); }
+    else if (kind === 'hiss') { const n = ac.createBufferSource(), len = ac.sampleRate * 1.4 | 0, b = ac.createBuffer(1, len, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.min(1, i / 3000) * (1 - i / len); n.buffer = b; const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2200; n.connect(hp); hp.connect(g); g.gain.value = 0.09; n.start(t); o.disconnect(); }
     else if (kind === 'door') { o.type = 'sawtooth'; o.frequency.setValueAtTime(60, t); o.frequency.linearRampToValueAtTime(90, t + 1.6); env(0.06, 1.7); }
     else { o.type = 'sine'; o.frequency.value = 300; env(0.03, 0.1); }
   } catch (e) { /* sound is optional */ }
@@ -511,8 +686,11 @@ const S = {
   p: new V3(0, 0, 2.6), v: new V3(), yaw: 0, pitch: -0.1, ground: true, hp: 100, inv: 0, hurt: 0,
   phase: 'collar',          // collar, fall, room, out, gone
   hatch: 0, hatchOpen: false, check: { y: 0, collar: true }, dead: 0, t: 0, black: 1, white: 0, glitch: 0, redAmb: 0,
-  pulled: 0, done: false, fov: 72, hintRope: false,
+  pulled: 0, done: false, fov: 72, hintRope: false, hatchK: 0, hatchSlid: false,
 };
+// arriving: 'pod' (from the dock, seated, shutters shut) or standing in the airlock
+const ARR = { mode: null, t: 0, sit: 0, lock: false };
+const SH = makeShutter(THREE); camera.add(SH.g);
 const H = { phase: null, obj: null, local: new V3(), world: new V3(), len: 0, out: 0, dist: 0 };   // the rope
 const keys = new Set();
 const sens = () => { try { return (window.SCF_SETTINGS && +window.SCF_SETTINGS.get('sens')) || 1; } catch (e) { return 1; } };
@@ -523,13 +701,13 @@ const inHand = (id) => !!window.Equip && window.Equip.sel() === id;
 /* ---------------- input ---------------- */
 canvas.addEventListener('click', () => { audio(); if (!locked()) { try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) {} } });
 addEventListener('mousemove', (e) => {
-  if (!locked() || S.dead > 0) return; const k = 0.0022 * sens();
+  if (!live || !locked() || S.dead > 0) return; const k = 0.0022 * sens();
   if (S.turn && (Math.abs(e.movementX) > 2 || Math.abs(e.movementY) > 2)) S.turn = null;
   if (watch.insp) { if (watch.insp.mode === 'look') { watch.insp.ry += e.movementX * k * 1.6; watch.insp.rx = clamp(watch.insp.rx + e.movementY * k * 1.6, -1.4, 1.4); } return; }
   S.yaw -= e.movementX * k; S.pitch = clamp(S.pitch - e.movementY * k, -1.52, 1.52);
 });
 addEventListener('keydown', (e) => {
-  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  if (!live || (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA'))) return;
   keys.add(e.code);
   if (watch.insp) { if (e.code === 'KeyE') takeWatch(); return; }
   if (e.code === 'Space') { if (H.phase) { letGo(true); } else if (S.ground && S.dead <= 0) { S.v.y = JUMP; S.ground = false; } }
@@ -539,6 +717,7 @@ addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 // the hook (taken before js/grapple.js sees the click, see satellite.html)
 window.__SATHOOK = (e) => {
+  if (!live) return false;
   if (watch.insp && locked()) return true;
   if (!locked() || !inHand('grapple') || S.dead > 0 || S.phase === 'gone') return false;
   if (e.button === 0) { if (!H.phase) fire(); return true; }
@@ -552,7 +731,7 @@ window.__SATHOOK = (e) => {
 // Look at it, E: it comes up to your eyes and turns as you move the mouse (as things do in the hospital); E again and it is yours.
 const WATCH_ICON = '<circle cx="20" cy="23" r="12"/><path d="M20 11V8M17 6h6"/><path d="M20 23v-7M20 23l5 3"/><path d="M20 13.5v1.5M29.5 23H28M20 32.5V31M10.5 23H12" opacity=".6"/>';
 if (window.Equip) window.Equip.define('watch', { name: 'Pocket watch', icon: WATCH_ICON });
-const hasWatch = () => !!(SAVE.get('watch') || (window.Equip && window.Equip.has('watch')));
+const hasWatch = () => !!(SAVE.get('watch') || (window.Equip && (window.Equip.found || window.Equip.has)('watch')));   // taken off the stand (not Admin's)
 function watchDial() {
   const [c, g] = cv(256, 256); g.fillStyle = '#efe6cf'; g.beginPath(); g.arc(128, 128, 126, 0, 7); g.fill();
   g.strokeStyle = '#2a2318'; g.lineWidth = 3; g.beginPath(); g.arc(128, 128, 112, 0, 7); g.stroke();
@@ -658,7 +837,12 @@ function letGo(keep) {
   if (H.phase === 'on' && keep) { S.v.multiplyScalar(1.08); S.v.y += 1.5; snd('let'); }
   H.phase = null; H.obj = null; ropeMesh.visible = false; hookMesh.visible = false;
 }
-function hand() { return camera.localToWorld(new V3(0.22, -0.26, -0.45)); }
+function hand() {   // the launcher's point in your hand, where js/inspect.js draws it (SCF_INSPECT.tip, on the screen)
+  const tp = window.SCF_INSPECT && window.SCF_INSPECT.tip;
+  if (!tp) return camera.localToWorld(new V3(0.22, -0.26, -0.45));
+  camera.updateMatrixWorld(); const eye = camera.getWorldPosition(new V3());
+  return eye.clone().addScaledVector(new V3(tp.x / innerWidth * 2 - 1, 1 - tp.y / innerHeight * 2, 0.5).unproject(camera).sub(eye).normalize(), 0.45);
+}
 function ropeTick(dt) {
   if (!H.phase) return;
   if (!inHand('grapple')) { letGo(false); return; }
@@ -681,7 +865,12 @@ function ropeDraw() {
   if (H.phase === 'on') b = H.world.clone(); else { const k = Math.min(1, H.out / Math.max(0.01, H.dist)); b = a.clone().lerp(H.world, k); }
   const d = b.clone().sub(a), L = d.length(); if (L < 0.01) return;
   ropeMesh.visible = true; ropeMesh.position.copy(a); ropeMesh.scale.set(1, 1, L); ropeMesh.lookAt(b);
+  if (!hookMesh.userData.pix && window.SCF_PIXCURSOR) {   // the hook is the launcher's own look (js/pixcursor.js): the arrow pointer in 3D pixels, point first
+    hookMesh.clear(); const pc = window.SCF_PIXCURSOR.build(THREE, { s: 0.022, glow: 0x555555 }); pc.rotation.set(0, Math.PI, 0.6); hookMesh.add(pc); hookMesh.userData.pix = true;
+  }
   hookMesh.visible = true; hookMesh.position.copy(b); hookMesh.lookAt(b.clone().add(d));
+  hookMesh.scale.setScalar(hookMesh.userData.pix ? Math.max(0.25, Math.min(6, camera.position.distanceTo(b) / 4)) : 1);   // (small as it leaves your hand)
+  if (window.SCF_GRAPPLE && !window.SCF_GRAPPLE.ext) window.SCF_GRAPPLE.ext = () => !!H.phase;   // the hand is empty while it is out (js/inspect.js)
 }
 
 /* ---------------- collisions ---------------- */
@@ -731,7 +920,7 @@ function collideObs() {
     }
   }
   // the hatch's doors, while shut
-  if (!S.hatchOpen && Math.abs(c.y + 0.3) < HH + 0.15 && Math.hypot(c.x, c.z) < HATCH + 0.2) { hit(new V3(0, Math.sign(c.y + 0.3) || 1, 0), HH + 0.15 - Math.abs(c.y + 0.3), null); }
+  if (!(S.hatchOpen && S.hatchK > 0.62) && Math.abs(c.y + 0.3) < HH + 0.15 && Math.hypot(c.x, c.z) < HATCH + 0.2) { hit(new V3(0, Math.sign(c.y + 0.3) || 1, 0), HH + 0.15 - Math.abs(c.y + 0.3), null); }
   // the collar's roof plate (the shaft's ceiling, with the hatch hole)
   {
     const cy = c.y + 0.15, r = Math.hypot(c.x, c.z);
@@ -744,11 +933,15 @@ function collideObs() {
 function inDoor(x, z) { const a = Math.atan2(x, z); let d = a - AD; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return Math.abs(d) < ADW - 0.035; }
 function walls() {
   const c = centre(), r = Math.hypot(c.x, c.z);
-  if (c.y > 0.1) {   // in the collar
-    const lim = CR - BR; if (r > lim) { S.p.x *= lim / r; S.p.z *= lim / r; const n = new V3(-c.x / r, 0, -c.z / r), vn = S.v.dot(n); if (vn < 0) S.v.addScaledVector(n, -vn); }
-    if (S.p.y + EYE + 0.15 > CH) { S.p.y = CH - EYE - 0.15; if (S.v.y > 0) S.v.y = 0; }
+  if (c.y > 0.1) {   // in the collar, or on the way in to it: slide along whatever is in the way
+    if (!walkable(S.p.x, S.p.z)) {
+      if (walkable(S.p.x, S.okZ)) { S.p.z = S.okZ; S.v.z = 0; } else if (walkable(S.okX, S.p.z)) { S.p.x = S.okX; S.v.x = 0; } else { S.p.x = S.okX; S.p.z = S.okZ; S.v.x = S.v.z = 0; }
+    }
+    S.okX = S.p.x; S.okZ = S.p.z;
+    const top = ceilingAt(S.p.x, S.p.z); if (S.p.y + EYE + 0.15 > top) { S.p.y = top - EYE - 0.15; if (S.v.y > 0) S.v.y = 0; }
     return;
   }
+  S.okX = S.p.x; S.okZ = S.p.z;
   const doorOpen = room.doorT > 0.85, nearFloor = S.p.y < -FLOOR + 2.6;
   if (doorOpen && nearFloor && (inDoor(c.x, c.z) || r > R + 0.2)) {
     // through the door and out on the platform: its sides are open (you can fall off them), only the hull behind is solid
@@ -758,6 +951,8 @@ function walls() {
   const lim = R - BR; if (r > lim) { S.p.x *= lim / r; S.p.z *= lim / r; const n = new V3(-c.x / r, 0, -c.z / r), vn = S.v.dot(n); if (vn < 0) S.v.addScaledVector(n, -vn); }
 }
 function floorCheck() {
+  // the way in: corridor, airlock, pod floors (the collar's own floor is the roof plate, in collideObs)
+  if (S.p.y < 0 && S.p.y > -0.6 && S.p.x * S.p.x + S.p.z * S.p.z > (CR - 0.6) * (CR - 0.6) && S.p.z > 0) { S.p.y = 0; if (S.v.y < 0) S.v.y = 0; S.ground = true; return; }
   const F = -FLOOR, r = Math.hypot(S.p.x, S.p.z);
   if (r <= R + 0.05) { if (S.p.y < F) { const impact = -S.v.y; S.p.y = F; if (S.v.y < 0) S.v.y = 0; S.ground = true; if (impact > 6) snd('thud'); if (impact > 13) damage((impact - 13) * 1.7, null); } return; }
   // on the platform outside: in the door's line, out to R + 5
@@ -785,16 +980,19 @@ function target() {
   if (S.phase === 'room' || S.phase === 'fall') {
     if (!watch.taken && !watch.insp) { const wp = watch.g.getWorldPosition(new V3()); if (lookingAt(wp, 0.3, 2.6)) return { kind: 'watch', p: wp }; }
     for (const f of room.fuses) { if (f.out) continue; f.grip.getWorldPosition(f.world); if (lookingAt(f.world, 0.22, 2.4)) return { kind: 'fuse', f, p: f.world.clone() }; }
+    if (S.done && room.doorT > 0.85 && !exitPod.on && exitPod.g.visible) { const hp = exitPodHatch(); if (lookingAt(hp, 1.1, 3.4)) return { kind: 'pod', p: hp }; }
   }
   return null;
 }
 function interact() {
   if (S.dead > 0 || !started) return; const t = target(); if (!t) return;
-  if (t.kind === 'hatch') openHatch();
+  if (t.kind === 'hatch') { if (hasGrapple()) { grappleReady(); openHatch(); } else missingGrapple(); }
   if (t.kind === 'fuse') pullFuse(t.f);
   if (t.kind === 'watch') lookAtWatch();
+  if (t.kind === 'pod') boardPod();
 }
-function openHatch() {
+function openHatch(now) {
+  if (now) { S.hatchK = 1; S.hatchSlid = true; for (const d of collar.doors) d.position.x = d.userData.s * (HATCH * 2 + 0.25); }
   S.hatchOpen = true; snd('clunk'); snd('door'); drawCollarScreen(true); collar.lever.rotation.x = 0.8;
   obj('Go down the shaft'); S.phase = 'fall';
 }
@@ -811,7 +1009,7 @@ function pullFuse(f) {
   if (window.Equip) { window.Equip.define('fuse', { name: 'Relay fuse', icon: FUSE_ICON }); window.Equip.add('fuse', { from: f.fuse, camera }); }
   try { window.SCF_OBJ && window.SCF_OBJ.done(); } catch (e) {}
   setTimeout(() => { snd('door'); room.opening = true; }, 1600);
-  setTimeout(() => obj('Step outside'), 3200);
+  setTimeout(() => obj('Get in the pod'), 3200);
 }
 function goRed() {
   room.light.color.setHex(0xff3322); room.light.intensity = 16;
@@ -831,12 +1029,12 @@ const tmpV = new V3();
 let last = -1, clock = 0, prevPhase = '', obClock = 0;   // obClock: the obstacles' own time, which the pocket watch can stop
 // the pocket watch (js/watch.js): its time stop holds the rotors, pistons, spinning plates and laser grids where they are (a grid that is on stays on);
 // with the watch in hand (mouse wheel) left click stops them, right click runs you back up the shaft 3 s (the rope lets go). Not while looking at the watch, dead, or on the way out.
-if (window.SCF_WATCH) window.SCF_WATCH.join({ stop: true,
+function joinWatch() { if (window.SCF_WATCH) window.SCF_WATCH.join({ stop: true,
   snap: () => [S.p.x, S.p.y, S.p.z],
   load(a) { S.p.set(a[0], a[1], a[2]); S.v.set(0, 0, 0); },
   onRewind() { letGo(false); },
   canUse: () => started && !watch.insp && !(S.dead > 0) && !S.turn && S.phase !== 'gone',
-});
+}); }
 function step(dt) {
   clock += dt; S.t += dt;
   if (!(window.SCF_WATCH && window.SCF_WATCH.frozen())) obClock += dt;
@@ -850,6 +1048,9 @@ function step(dt) {
     const k = Math.min(1, dt * 3); S.yaw += d * k; S.pitch += (-0.04 - S.pitch) * k; if (S.turn.t > 1.4) S.turn = null;
   }
   if (watch.insp || (window.SCF_INSPECT && window.SCF_INSPECT.busy())) return;   // (a thing held up close: no walking, no falling)
+  dockTick(dt); arrTick(dt); boardTick(dt);
+  if (exitPod.on) return;   // (getting into the pod: it moves you)
+  if (collar.jig > 0) { collar.jig = Math.max(0, collar.jig - dt); collar.lever.rotation.x = Math.sin(collar.jig * 40) * 0.25 * collar.jig; }
   if (S.dead > 0) { S.dead -= dt; S.black = Math.min(1, S.black + dt * 2); if (S.dead <= 0) respawn(); return; }
   if (S.phase !== 'gone') S.black = Math.max(0, S.black - dt * 1.2);
 
@@ -857,6 +1058,7 @@ function step(dt) {
   const fw = new V3(-Math.sin(S.yaw), 0, -Math.cos(S.yaw)), rt = new V3(Math.cos(S.yaw), 0, -Math.sin(S.yaw)), wish = new V3();
   if (keys.has('KeyW')) wish.add(fw); if (keys.has('KeyS')) wish.sub(fw); if (keys.has('KeyD')) wish.add(rt); if (keys.has('KeyA')) wish.sub(rt);
   if (wish.lengthSq() > 0) wish.normalize();
+  if (ARR.lock) wish.set(0, 0, 0);
   if (S.ground) {
     const sp = keys.has('ShiftLeft') || keys.has('ShiftRight') ? RUN : WALK, k = Math.min(1, dt * 12);
     S.v.x = lerp(S.v.x, wish.x * sp, k); S.v.z = lerp(S.v.z, wish.z * sp, k);
@@ -880,7 +1082,7 @@ function step(dt) {
   checkpoints(); footTick();
 
   // where the story is
-  if (S.phase === 'fall' && S.p.y < -FLOOR + 3 && S.ground) { S.phase = 'room'; obj(S.done ? 'Step outside' : 'Pull the fuses', S.done ? undefined : (4 - S.pulled) + ' left'); if (!S.done) { say('Four fuses. Pull them.', 3); const pp = room.panel.getWorldPosition(new V3()); S.turn = { yaw: Math.atan2(-(pp.x - S.p.x), -(pp.z - S.p.z)), t: 0 }; } }
+  if (S.phase === 'fall' && S.p.y < -FLOOR + 3 && S.ground) { S.phase = 'room'; obj(S.done ? 'Get in the pod' : 'Pull the fuses', S.done ? undefined : (4 - S.pulled) + ' left'); if (!S.done) { say('Four fuses. Pull them.', 3); const pp = room.panel.getWorldPosition(new V3()); S.turn = { yaw: Math.atan2(-(pp.x - S.p.x), -(pp.z - S.p.z)), t: 0 }; } }
   if (room.opening && room.doorT < 1) { room.doorT = Math.min(1, room.doorT + dt / 1.8); room.door.position.y = -FLOOR + room.doorT * 2.9; }
   if (S.done && S.redAmb < 1) { S.redAmb = Math.min(1, S.redAmb + dt * 0.6); if (!S.wentRed) { S.wentRed = true; goRed(); } }
   if (S.phase !== 'gone' && S.p.y < -FLOOR - 2.5) leave();
@@ -889,6 +1091,21 @@ function step(dt) {
   for (const f of room.fuses) if (!f.out) f.led.material.emissiveIntensity = Math.sin(clock * 6) > 0 ? 3 : 0.4;
   for (const f of room.fuses) if (f.out && f.t < 1) { f.t = Math.min(1, f.t + dt * 3); f.fuse.position.z = f.t * 0.28; f.fuse.rotation.x = f.t * 0.25; }
 }
+// the pod arrival: shutters shut, a clunk, they slide open on the airlock; you get up out of the seat
+function arrTick(dt) {
+  if (ARR.mode !== 'pod') return;
+  ARR.t += dt; const t = ARR.t, sm = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+  if (t > 0.35 && !ARR.c1) { ARR.c1 = true; snd('clunk'); snd('hiss'); }
+  SH.set(1 - sm((t - 0.7) / 1.0));
+  if (t > 1.9) ARR.sit = 1 - sm((t - 1.9) / 0.9);
+  if (t > 2.3 && ARR.lock) ARR.lock = false;
+  if (t > 3) { ARR.mode = 'done'; ARR.sit = 0; SH.set(0); }
+}
+function startAt() {
+  if (ARR.mode === 'pod') { S.p.set(0, 0, POD_Z); S.yaw = 0; S.pitch = -0.04; ARR.sit = 1; ARR.lock = true; SH.set(1); S.black = 0; }
+  else { S.p.set(0, 0, AZ1 - 1.5); S.yaw = 0; S.pitch = -0.05; dock.auto = true; }
+  S.okX = S.p.x; S.okZ = S.p.z; FOOT.copy(S.p);
+}
 function leave() { S.phase = 'gone'; obj(null); letGo(false); snd('door'); }
 
 function render(dt) {
@@ -896,7 +1113,7 @@ function render(dt) {
   const sp = Math.max(0, -S.v.y) / TERM;
   S.fov = lerp(S.fov, 72 + sp * 14, Math.min(1, dt * 3)); camera.fov = S.fov; camera.updateProjectionMatrix();
   const sh = S.hurt * 0.04 + sp * 0.006;
-  camera.position.set(S.p.x + (Math.random() - 0.5) * sh, S.p.y + EYE + (Math.random() - 0.5) * sh, S.p.z);
+  camera.position.set(S.p.x + (Math.random() - 0.5) * sh, S.p.y + EYE - ARR.sit * 0.55 + (Math.random() - 0.5) * sh, S.p.z);
   camera.rotation.set(S.pitch, S.yaw, 0);
   camera.updateMatrixWorld();
   carry.position.set(S.p.x * 0.6, S.p.y + (S.p.y > -1 ? 1.2 : 2.2), S.p.z * 0.6); carry.intensity = S.p.y < -FLOOR + 8 ? 12 : 30; below.position.set(S.p.x * 0.5, Math.max(-FLOOR + 3, S.p.y - 26), S.p.z * 0.5);
@@ -923,7 +1140,7 @@ function frame(now) {
   const menu = !!(window.SCF_G && window.SCF_G.isOpen && window.SCF_G.isOpen());
   const paused = loading || menu || (!TEST && started && !locked() && S.phase !== 'gone');
   pause.style.display = !loading && !menu && started && !TEST && !locked() && S.phase !== 'gone' ? 'flex' : 'none';
-  if (!started && !loading) { started = true; grappleReady(); obj(relayDone() ? 'Go down the shaft' : 'Open the hatch'); if (relayDone()) { openHatch(); } SAVE.set('scene', 'satellite'); resumeAt(); }
+  if (!started && !loading) { started = true; grappleReady(); startAt(); obj(relayDone() ? 'Go down the shaft' : 'Open the hatch'); if (relayDone()) { openHatch(true); } SAVE.set('scene', 'satellite'); if (ARR.mode !== 'pod') resumeAt(); }
   if (!paused) step(dt);
   render(paused ? 0 : dt);
 }
@@ -933,7 +1150,11 @@ if (relayDone()) {
   for (const f of room.fuses) { f.out = true; f.t = 1; f.fuse.position.z = 0.28; f.fuse.rotation.x = 0.25; f.led.material.emissiveIntensity = 0; f.tube.material.emissiveIntensity = 0; }
   S.pulled = 4; S.done = true; setRed(1); room.opening = true; room.doorT = 1; room.door.position.y = -FLOOR + 2.9; S.redAmb = 1; S.wentRed = true; goRed();
 }
-if (window.SCF_PROG) { try { window.SCF_PROG.where(() => 'moon'); } catch (e) {} }
+function joinPage() {   // (on the Moon Station page: only from enter(), so the Moon keeps these while you fly)
+  joinWatch();
+  if (window.SCF_PROG) { try { window.SCF_PROG.where(() => 'moon'); } catch (e) {} }
+  if (window.SCF_RESUME) window.SCF_RESUME.provide(resumeNote);
+}
 
 /* ---------------- back where you left off (js/resume.js) ---------------- */
 // Noted once, as you leave the page (G book > Level select, the menu, closing the tab), never while you play. Never a spot in the air or
@@ -942,27 +1163,27 @@ if (window.SCF_PROG) { try { window.SCF_PROG.where(() => 'moon'); } catch (e) {}
 // counts only once the door is open (else you are put just inside). Coming back into the shaft or the room opens the hatch behind you.
 const FOOT = new V3(0, 0, 2.6);
 function footTick() { if (S.ground && !S.gMove && H.phase !== 'on' && !(S.dead > 0) && !watch.insp) FOOT.copy(S.p); }
-if (window.SCF_RESUME) window.SCF_RESUME.provide(() => {
+function resumeNote() {
   if (!started || S.phase === 'gone' || S.dead > 0) return null;
   return { key: 'satellite', x: FOOT.x, y: FOOT.y, z: FOOT.z, yaw: S.yaw, pitch: S.pitch };
-});
+}
 function resumeAt() {
   const got = window.SCF_RESUME && window.SCF_RESUME.take(['satellite']), r = got && got.rec, num = (v) => typeof v === 'number' && isFinite(v);
   if (!r || !num(r.x) || !num(r.y) || !num(r.z)) return;
   const p = new V3(r.x, r.y, r.z), rad = Math.hypot(p.x, p.z), fit = (lim) => { if (rad > lim) { p.x *= lim / rad; p.z *= lim / rad; } };
-  if (p.y > -1) { p.y = 0; fit(CR - BR - 0.05); }   // the collar
+  if (p.y > -1) { p.y = 0; if (!walkable(p.x, p.z) || p.z > CZ1 - 0.5) { if (p.z > CZ1 - 0.5) p.set(0, 0, AZ1 - 1.5); else fit(CR - BR - 0.05); } else if (p.z > CR) dock.auto = true; }   // the collar, the corridor (the airlock: its door cycles again)
   else if (p.y < -FLOOR + 3) {   // the broadcast room (or the platform, once the fuses are out)
     p.y = -FLOOR;
     const onPlat = relayDone() && Math.abs(p.x) < 1.2 && p.z > 0 && p.z < R + 4.8;
     if (!onPlat) fit(R - 1);
-    if (!S.hatchOpen) openHatch();
-    S.phase = 'room'; obj(S.done ? 'Step outside' : 'Pull the fuses', S.done ? undefined : (4 - S.pulled) + ' left');
+    if (!S.hatchOpen) openHatch(true);
+    S.phase = 'room'; obj(S.done ? 'Get in the pod' : 'Pull the fuses', S.done ? undefined : (4 - S.pulled) + ' left');
   } else {   // on something still in the shaft: the rings above count as passed
     fit(R - BR - 0.05); p.y += 0.02;
-    if (!S.hatchOpen) openHatch();
+    if (!S.hatchOpen) openHatch(true);
     for (const c of CHECKS) if (p.y < c.y - 1) { c.passed = true; S.check = { y: c.y, collar: false }; }
   }
-  S.p.copy(p); S.v.set(0, 0, 0); FOOT.copy(p); S.ground = true; letGo(false);
+  S.p.copy(p); S.v.set(0, 0, 0); FOOT.copy(p); S.ground = true; letGo(false); S.okX = p.x; S.okZ = p.z;
   if (num(r.yaw)) S.yaw = r.yaw;
   if (num(r.pitch)) S.pitch = clamp(r.pitch, -1.4, 1.4);
 }
@@ -970,8 +1191,10 @@ function resumeAt() {
 // debug
 window.__sat = {
   S, H, OBS, LASERS,
-  go(depth) { S.p.set(0, -depth, 0); S.v.set(0, 0, 0); if (!S.hatchOpen) openHatch(); letGo(false); },
-  bottom() { S.p.set(0, -FLOOR + 0.01, 0); S.v.set(0, 0, 0); if (!S.hatchOpen) openHatch(); },
+  go(depth) { S.p.set(0, -depth, 0); S.v.set(0, 0, 0); if (!S.hatchOpen) openHatch(true); letGo(false); },
+  bottom() { S.p.set(0, -FLOOR + 0.01, 0); S.v.set(0, 0, 0); if (!S.hatchOpen) openHatch(true); },
+  put(x, z, yaw, pitch) { S.p.set(x, 0, z); S.okX = x; S.okZ = z; S.v.set(0, 0, 0); if (yaw !== undefined) S.yaw = yaw; if (pitch !== undefined) S.pitch = pitch; },
+  dock, ARR, SH, hasGrapple, missingGrapple, openHatch,
   aimAt(v) { const e = eye(), d = v.clone().sub(e); S.yaw = Math.atan2(-d.x, -d.z); S.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z)); },
   fuse(i) { const f = room.fuses[i]; return f.grip.getWorldPosition(new V3()); },
   target: () => { const t = target(); return t && t.kind; }, interact, V3,
@@ -981,4 +1204,20 @@ window.__sat = {
   fire, letGo, step, keys,
 };
 if (window.SCF_LOADING && window.SCF_LOADING.hold) { /* the opening wait also covers the first frames (shaders being built) */ }
-requestAnimationFrame(frame);
+if (!EMBED) {
+  if (/[?&#]dock\b/.test(location.search + location.hash)) ARR.mode = 'pod';
+  joinPage(); requestAnimationFrame(frame);
+} else {
+  // on the Moon Station page: built, shaders compiled out of sight, then waiting for the pod (js/podflight.js handOver)
+  const SAT = window.SCF_SAT = { ready: false, entered: false };
+  SAT.enter = function () {
+    if (SAT.entered) return; SAT.entered = true; live = true; window.__satLive = true; keys.clear();
+    ARR.mode = 'pod'; canvas.style.display = 'block'; if (EMBED.moonCanvas) EMBED.moonCanvas.style.display = 'none';
+    resize(); joinPage();
+    try { const lk = document.pointerLockElement; if (lk && lk !== canvas) { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } } catch (e) {}
+    try { window.dispatchEvent(new CustomEvent('scf:relay-inside')); } catch (e) {}
+    last = -1; requestAnimationFrame(frame);
+  };
+  const done = () => { SAT.ready = true; };
+  try { const pr = renderer.compileAsync ? renderer.compileAsync(scene, camera) : (renderer.compile(scene, camera), null); if (pr && pr.then) pr.then(done, done); else done(); } catch (e) { done(); }
+}

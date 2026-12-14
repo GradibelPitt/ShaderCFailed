@@ -13,7 +13,11 @@
 // `POD.place()` (instead of placeCamera). Start it with POD.start({ pos, dir }) (window.__moon.pod.start), or open moonstation.html?pod.
 // When it docks: SAVE 'relayDocked' = true, window event 'scf:relay-docked', then window.SCF_SAT.enter(info) if the satellite interior
 // is on this page, otherwise it goes to satellite.html. POD.onDock can be set to take over instead.
+// No page change (user, 2026-12-14): while you fly, the relay's inside (js/satellite.js) is built quietly on a second canvas of this
+// page (window.__SAT_EMBED, prepSat below). On the clamp the pod's blast shutters slide shut (js/podshutter.js); behind them the view
+// changes over to the relay, where they slide open again in its airlock, and you walk in yourself. ?nosat: the old way (fade, satellite.html).
 import * as THREE from 'three';
+import { makeShutter } from './podshutter.js';
 
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -105,6 +109,7 @@ export function initPod(ctx) {
   // the stick between your knees
   { const st = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.025, 0.32, 10), trim); st.position.set(0, -0.68, -0.42); st.rotation.x = -0.25; st.frustumCulled = false; cock.add(st);
     const kn = new THREE.Mesh(new THREE.SphereGeometry(0.04, 12, 8), pad2); kn.position.set(0, -0.53, -0.46); kn.frustumCulled = false; cock.add(kn); }
+  const SHUT = makeShutter(THREE); cock.add(SHUT.g);   // the blast shutters (shut on docking, see the dock below)
   const inL = new THREE.PointLight(0xffd7a8, 0.6, 3, 2); inL.position.set(0, 0.5, 0.2); cock.add(inL);
   const dashL = new THREE.PointLight(0x7dffb4, 0.35, 1.6, 2); dashL.position.set(0, -0.3, -0.6); cock.add(dashL);
 
@@ -175,6 +180,7 @@ export function initPod(ctx) {
     POD.group = o.group || null; if (POD.group) POD.group.visible = false; hideWalkHud(true);
     POD.active = true; POD.phase = 'launch'; cock.visible = true; hud.style.display = 'block'; fade.style.opacity = '0'; helpOn = true; helpT = 0;
     if (window.SCF_PROG) window.SCF_PROG.mark('moon.pod');
+    SHUT.set(0); setTimeout(prepSat, 2500);   // (after the launch's first seconds: building the relay's inside costs a moment)
     if (window.SCF_G && window.SCF_G.setPages) window.SCF_G.setPages(() => [{ img: 'img/help-pod-relay.jpg', cap: 'relay 0417', t: 'Relay 0417', b: '' }, { img: 'img/help-pod-ring.jpg', cap: 'the green ring', t: 'The green ring', b: '' }]);
     audio(); thud(0.6);
     return POD;
@@ -274,7 +280,12 @@ export function initPod(ctx) {
       S.pos.lerpVectors(D.p0, dockW, k); S.q.slerpQuaternions(D.q0, D.q1(), k); S.vel.copy(dockVel);
       if (thrG) thrG.gain.setTargetAtTime(0.05 * (1 - k), AC.currentTime, 0.1);
       if (D.t > 2.4 && !D.clamped) { D.clamped = true; thud(1); S.shake = 0.9; setCap('DOCKED · RELAY 0417'); SAVE.set('relayDocked', true); if (window.SCF_PROG) window.SCF_PROG.mark('moon.relay'); }
-      if (D.clamped) { S.endT += dt; fade.style.opacity = String(clamp((S.endT - 1.2) / 1.6, 0, 1)); if (S.endT > 3.0 && !D.handed) { D.handed = true; handOver(); } }
+      if (D.clamped && window.__SAT_EMBED && S.endT < 12) {   // the relay's inside is on this page: shutters, then it takes over
+        S.endT += dt; SHUT.set(smooth((S.endT - 0.8) / 0.7));
+        if (S.endT > 0.8 && !D.shutSnd) { D.shutSnd = true; blip(180, 0.5, 0.06); }
+        if (S.endT > 1.5 && !D.shut) { D.shut = true; thud(0.7); S.shake = 0.5; }
+        if (S.endT > 1.75 && !D.handed && window.SCF_SAT && window.SCF_SAT.ready) { D.handed = true; handOver(); }
+      } else if (D.clamped) { S.endT += dt; fade.style.opacity = String(clamp((S.endT - 1.2) / 1.6, 0, 1)); if (S.endT > 3.0 && !D.handed) { D.handed = true; if (S.endT >= 12) window.SCF_SAT = null; handOver(); } }
     }
     if (POD.phase === 'launch' || POD.phase === 'fly') S.pos.addScaledVector(S.vel, dt);
     if (POD.phase === 'fly') {
@@ -327,8 +338,17 @@ export function initPod(ctx) {
     const info = { relay: 'RELAY 0417', from: 'moon' };
     try { window.dispatchEvent(new CustomEvent('scf:relay-docked', { detail: info })); } catch (e) {}
     if (typeof POD.onDock === 'function') { POD.onDock(info); return; }
-    if (window.SCF_SAT && typeof window.SCF_SAT.enter === 'function') { POD.stop(); window.SCF_SAT.enter(info); return; }
+    if (window.SCF_SAT && typeof window.SCF_SAT.enter === 'function') { POD.stop(); SHUT.set(0); window.SCF_SAT.enter(info); return; }
     location.href = 'satellite.html';   // the interior is a page of its own (js/satellite.js)
+  }
+  // the relay's inside, built on its own canvas under this one while you fly (js/satellite.js reads window.__SAT_EMBED)
+  function prepSat() {
+    if (!POD.active || window.__SAT_EMBED || /[?&]nosat\b/.test(location.search) || typeof POD.onDock === 'function') return;
+    const cv = document.createElement('canvas'); cv.id = 'satc'; cv.tabIndex = 0;
+    cv.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;display:none;outline:none;cursor:pointer;background:#000';
+    document.body.insertBefore(cv, canvas.nextSibling);
+    window.__SAT_EMBED = { canvas: cv, moonCanvas: canvas };
+    import('./satellite.js').catch((e) => { console.warn('relay inside not built', e); window.__SAT_EMBED = null; cv.remove(); });
   }
   POD.stop = function () { POD.active = false; POD.phase = 'off'; cock.visible = false; hud.style.display = 'none'; hideWalkHud(false); if (thrG) thrG.gain.value = 0; };
 

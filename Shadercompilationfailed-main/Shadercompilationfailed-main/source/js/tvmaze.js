@@ -4,11 +4,14 @@
 // going (stills from every level, img/tvmaze_atlas.jpg). Others should not be showing what they show: static that is not quite static, a
 // grey man at the end of a corridor of televisions, eyes that follow you, a face with nothing on it, the tag S-0417, door 413, a flat
 // line. Some of the screens show you, from behind, live.
-// The ways out are televisions too: a few clean, steady screens set high in the walls, each showing one place. Hook one with the grapple
-// launcher (js/grapple.js, through SCF_PULL like every walking scene) and the line takes you into it:
+// The ways out are televisions too: big sets hung on cables from the ceiling at the end of dead ends, framed in their own colour, light
+// running in to them (user 2026-12-13: obvious, not like the others). Hook one with the grapple launcher (js/grapple.js, through SCF_PULL
+// like every walking scene) and the line takes you into it:
 //   the level-select hall (deep inside, the farthest dead end: hub.html#backstage, as the backstage door did before),
 //   the hospital (hospital.html#nointro), the moon station (moonstation.html), the pool (playroom.html).
 // Little screens of the hall's grass, low at eye height beside the right openings, lead the way in to the hall's set.
+// Big (34 x 34 cells, user 2026-12-13: seven times the first one), the ceiling 20 m up: the real sets go up to about 6 m and above them the
+// walls are one flat face of more screens (a shader) to the ceiling. Chunks far from you are not drawn (radius follows the frame rate, ?cull=m).
 // Nothing here hurts you. Always first person. Debug: tvmaze.html?deep (start beside the hall's set), ?fig (the man at once), window.__tv.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -35,7 +38,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure
 const FOG = new THREE.Color(0x0a1820);   // (a blue haze in the air, lit by the screens)
 const scene = new THREE.Scene();
 scene.background = FOG.clone();
-scene.fog = new THREE.Fog(FOG, 1.5, 34);
+scene.fog = new THREE.Fog(FOG, 1.5, 40);
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 120); camera.rotation.order = 'YXZ'; camera.layers.enable(2);   // (layer 2: glows the grapple's ray passes through)
 // the glow round every lit screen (bloom, at half size), then the tone and colour out
 const composer = new EffectComposer(renderer);
@@ -50,13 +53,13 @@ addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight, fal
 /* ---------------------------------------------------------------- */
 function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 const rnd = mulberry(4170417);
-const N = 13, CS = 3.8, WT = 1.6, HALF = (N - 1) / 2;
+const N = 34, CS = 3.8, WT = 1.6, HALF = (N - 1) / 2, CEIL = 20.5;
 const cx = (i) => (i - HALF) * CS, cz = (j) => (j - HALF) * CS;
 // wallE[i][j]: between (i,j) and (i+1,j); wallS[i][j]: between (i,j) and (i,j+1)
 const wallE = [], wallS = [];
 for (let i = 0; i < N; i++) { wallE.push(new Array(N).fill(true)); wallS.push(new Array(N).fill(true)); }
 {
-  const seen = new Set(), st = [[0, 6]]; seen.add('0,6');
+  const seen = new Set(), st = [[0, 17]]; seen.add('0,17');
   while (st.length) {
     const [i, j] = st[st.length - 1];
     const nb = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([a, b]) => [i + a, j + b]).filter(([a, b]) => a >= 0 && b >= 0 && a < N && b < N && !seen.has(a + ',' + b));
@@ -67,16 +70,24 @@ for (let i = 0; i < N; i++) { wallE.push(new Array(N).fill(true)); wallS.push(ne
   }
 }
 // rooms: wider halls where the walls stand back and the rows of screens go on into the fog
-for (const [i0, j0, w, h] of [[4, 4, 3, 3], [9, 1, 2, 2], [1, 9, 2, 2], [9, 9, 2, 2]]) {
+const ROOMS = [];
+for (let k = 0, tries = 0; k < 22 && tries < 400; tries++) {
+  const w = 2 + Math.floor(rnd() * 3), h = 2 + Math.floor(rnd() * 3), i0 = 1 + Math.floor(rnd() * (N - w - 2)), j0 = 1 + Math.floor(rnd() * (N - h - 2));
+  if (i0 < 4 && Math.abs(j0 + h / 2 - 17) < 5) continue;
+  if (ROOMS.some((r) => i0 < r[0] + r[2] + 1 && r[0] < i0 + w + 1 && j0 < r[1] + r[3] + 1 && r[1] < j0 + h + 1)) continue;
+  ROOMS.push([i0, j0, w, h]); k++;
+}
+for (const [i0, j0, w, h] of ROOMS) {
   for (let i = i0; i < i0 + w; i++) for (let j = j0; j < j0 + h; j++) { if (i < i0 + w - 1) wallE[i][j] = false; if (j < j0 + h - 1) wallS[i][j] = false; }
 }
-for (let k = 0; k < 12; k++) { const i = 1 + Math.floor(rnd() * (N - 3)), j = 1 + Math.floor(rnd() * (N - 3)); if (rnd() < 0.5) wallE[i][j] = false; else wallS[i][j] = false; }
+for (let k = 0; k < 84; k++) { const i = 1 + Math.floor(rnd() * (N - 3)), j = 1 + Math.floor(rnd() * (N - 3)); if (rnd() < 0.5) wallE[i][j] = false; else wallS[i][j] = false; }
 const open = (i, j, a, b) => {
   if (a < 0 || b < 0 || a >= N || b >= N) return false;
   if (a > i) return !wallE[i][j]; if (a < i) return !wallE[a][j]; if (b > j) return !wallS[i][j]; return !wallS[i][b];
 };
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-const START = [0, 6];
+const cellOf = (x, z) => [clamp(Math.round(x / CS + HALF), 0, N - 1), clamp(Math.round(z / CS + HALF), 0, N - 1)];
+const START = [0, 17];
 // distances from the start
 const dist = []; for (let i = 0; i < N; i++) dist.push(new Array(N).fill(-1));
 const par = {};
@@ -131,7 +142,7 @@ for (let j = -1; j < N; j++) for (let i = 0; i < N; i++) {   // walls along x, s
   seg(x, z, 'x', f);
 }
 // a few towers standing free in the big room
-for (const [i, j] of [[5, 5]]) { const x = cx(i), z = cz(j); segs.push({ x0: x - 0.7, x1: x + 0.7, z0: z - 0.7, z1: z + 0.7, faces: DIRS.map(([a, b]) => ({ px: x + a * 0.7, pz: z + b * 0.7, nx: a, nz: b, len: 1.4, along: a ? 'z' : 'x', cell: [i, j], tower: true })) }); }
+for (const [i, j] of ROOMS.filter((r) => r[2] >= 3 && r[3] >= 3).map((r) => [r[0] + 1, r[1] + 1])) { const x = cx(i), z = cz(j); segs.push({ x0: x - 0.7, x1: x + 0.7, z0: z - 0.7, z1: z + 0.7, faces: DIRS.map(([a, b]) => ({ px: x + a * 0.7, pz: z + b * 0.7, nx: a, nz: b, len: 1.4, along: a ? 'z' : 'x', cell: [i, j], tower: true })) }); }
 
 /* ---------------------------------------------------------------- */
 /* the sets: one old CRT model (a deep tapered back, a bezel, a bulging screen), instanced by the thousand                            */
@@ -161,7 +172,6 @@ const BEZ = new THREE.BoxGeometry(SW + 0.08, SH + 0.08, 0.04); BEZ.translate(0, 
 // 8 blue, no signal, 9 a way out (clean and steady)
 const M_PLACE = 0, M_FLASH = 1, M_STATIC = 2, M_OFF = 3, M_LIVE = 4, M_WAY = 5, M_EYE = 6, M_STAY = 7, M_BLUE = 8, M_PORTAL = 9;
 const NLEV = 48, UNS0 = 48, NUNS = 15, T_HUB = 47, T_BSDOOR = 8;
-const TVS = [];    // { m: Matrix4, w, h, d, info: [tile, mode, seed, bright], col, pos, n, chunk }
 const CABS = [];
 const _o = new THREE.Object3D();
 const PAL = [0x101214, 0x0a0b0c, 0x1a1916, 0x1c140e, 0x26241f, 0x121619, 0x2e2a24];
@@ -174,51 +184,57 @@ const eyeSpots = [], liveSpots = [];
 }
 const isSpot = (list, c) => list.some((s) => s[0] === c[0] && s[1] === c[1]);
 const PORTALS = [];
+// the sets go into chunks as they are made (flat number lists: there are a hundred thousand of them, no object each)
+const CH = 4 * CS, CHHALF = N * CS / 2 + CS, CHN = Math.ceil(2 * CHHALF / CH);
+const CHUNKS = new Map();   // key -> { m: [], info: [], col: [], fac: { pos: [], uv: [], f: [] }, x, z }
+function chunkAt(x, z) {
+  const ci = clamp(Math.floor((x + CHHALF) / CH), 0, CHN - 1), cj = clamp(Math.floor((z + CHHALF) / CH), 0, CHN - 1), k = ci * 100 + cj;
+  let c = CHUNKS.get(k);
+  if (!c) { c = { m: [], info: [], col: [], fac: { pos: [], uv: [], f: [] }, x: -CHHALF + (ci + 0.5) * CH, z: -CHHALF + (cj + 0.5) * CH }; CHUNKS.set(k, c); }
+  return c;
+}
+let tvCount = 0;
+// a flat face of screens from y0 to the ceiling, a little behind the fronts of the real sets (they cover its foot)
+function facade(c0x, c0z, nx, nz, len, y0, seed) {
+  const rx = nz, rz = -nx, c = chunkAt(c0x, c0z), F = c.fac, base = F.pos.length / 3;
+  const us = [-len / 2, len / 2, len / 2, -len / 2], ys = [0, 0, CEIL, CEIL];
+  for (let k = 0; k < 4; k++) { F.pos.push(c0x + rx * us[k], ys[k], c0z + rz * us[k]); F.uv.push(us[k] + seed * 3.1, ys[k]); F.f.push(seed, y0, 0); }
+  (F.idx || (F.idx = [])).push(base, base + 1, base + 2, base, base + 2, base + 3);
+}
 function placeFace(f) {
   const L = f.len, tx = f.along === 'z' ? 0 : 1, tz = f.along === 'z' ? 1 : 0;
   const yaw = Math.atan2(f.nx, f.nz);
   const cellKey = f.cell[0] + ',' + f.cell[1];
   const pk = onPath.get(cellKey);
   const eye = isSpot(eyeSpots, f.cell), live = isSpot(liveSpots, f.cell);
-  // a way out goes on the wall facing you as you come into its dead end (the face whose normal points the way the opening is)
-  const portal = PORTAL_DEF.find((P) => !P.done && P.cell[0] === f.cell[0] && P.cell[1] === f.cell[1] && !f.tower && open(f.cell[0], f.cell[1], f.cell[0] + f.nx, f.cell[1] + f.nz));
   const startWall = f.cell[0] === START[0] && f.cell[1] === START[1] && f.nx === 1;
   // where the right opening out of this cell is (for the little screens of grass beside it)
   let wayAt = null;
   if (pk !== undefined && pk < PATH.length - 1) { const nx = PATH[pk + 1]; wayAt = { x: (cx(f.cell[0]) + cx(nx[0])) / 2, z: (cz(f.cell[1]) + cz(nx[1])) / 2 }; }
-  const tall = f.tower ? 9 : 5.2 + rnd() * 2.6 + (rnd() < 0.3 ? 2.2 : 0);   // (up past where the light reaches)
-  let t = -L / 2 + rnd() * 0.1;
-  let portalCol = -1, pitchP = 0;
-  if (portal) { portal.done = true; portalCol = 0; }
+  const tall = f.tower ? 5.6 : 4.2 + rnd() * 1.8 + (rnd() < 0.3 ? 0.8 : 0);   // (the real sets; above them the flat face goes on to the ceiling)
+  let t = -L / 2 + rnd() * 0.1, minTop = 99;
   const cols = [];
-  while (t < L / 2 - 0.3) { const w = 0.6 + rnd() * 0.45; if (f.win && Math.abs(t + w / 2) < 1.05) { t += 0.15; continue; } cols.push({ t, w }); t += w + 0.02 + rnd() * 0.05; }
-  // the way out, if this is its wall: the column nearest the middle, a big set high up
-  const mid = portalCol === 0 ? cols.reduce((b, c, k) => (Math.abs(c.t + c.w / 2) < Math.abs(cols[b].t + cols[b].w / 2) ? k : b), 0) : -1;
+  while (t < L / 2 - 0.3) { const w = 0.6 + rnd() * 0.45; cols.push({ t, w }); t += w + 0.02 + rnd() * 0.05; }
   cols.forEach((c, ci) => {
     let y = 0;
     const base = (rnd() < 0.45 && !f.tower) ? 0.35 + rnd() * 0.3 : 0;
     const along = c.t + c.w / 2;
     const wx = f.px + tx * along, wz = f.pz + tz * along;
+    const ch = chunkAt(wx, wz);
     if (base > 0) { CABS.push({ x: wx + f.nx * 0.05, z: wz + f.nz * 0.05, y: base / 2, w: c.w + 0.04, h: base, d: 0.55, yaw, col: PAL[(ci * 3) % PAL.length] }); y = base; }
-    let row = 0;
     while (y < tall) {
-      let w = c.w * (0.88 + rnd() * 0.14), h = w * (0.72 + rnd() * 0.08);
-      // (the ways out hang high, about 4 m up, tipped down at you: you can see them from the floor but only the grapple reaches them)
-      const isPortal = ci === mid && !PORTALS.some((p) => p.face === f) && y > 3.3 && y < 4.4;
-      if (isPortal) { w = Math.max(w, 1.0); h = w * 0.76; }
+      const w = c.w * (0.88 + rnd() * 0.14), h = w * (0.72 + rnd() * 0.08);
       const d = Math.min(WT / 2 - 0.04, w * (0.85 + rnd() * 0.2));
       const up = sstep(2.0, 6.0, y);
-      const out = (rnd() - 0.6) * 0.14 + (isPortal ? 0.16 : 0) + up * rnd() * 0.25;
+      const out = (rnd() - 0.6) * 0.14 + up * rnd() * 0.2;
       const yj = (rnd() - 0.5) * (0.16 + 0.3 * up), pitch = y > 2.0 ? 0.06 + rnd() * 0.14 + 0.16 * up : (rnd() - 0.5) * 0.04, roll = (rnd() - 0.5) * (0.05 + 0.08 * up);
-      if (isPortal) { pitchP = 0.3; }
       const cy = y + h / 2;
       const px = wx + f.nx * (-d / 2 + out + 0.02), pz = wz + f.nz * (-d / 2 + out + 0.02);
-      _o.position.set(px, cy, pz); _o.rotation.set(0, 0, 0); _o.rotation.order = 'YXZ'; _o.rotation.set(isPortal ? pitchP : pitch, yaw + (isPortal ? 0 : yj), isPortal ? 0 : roll); _o.scale.set(w, h, d); _o.updateMatrix();
+      _o.position.set(px, cy, pz); _o.rotation.order = 'YXZ'; _o.rotation.set(pitch, yaw + yj, roll); _o.scale.set(w, h, d); _o.updateMatrix();
       // what it shows
       const eyeY = cy > 0.9 && cy < 2.3;
       let mode = M_PLACE, tile = Math.floor(rnd() * NLEV), r = rnd();
-      if (isPortal) { mode = M_PORTAL; tile = portal.tile; }
-      else if (startWall) { mode = M_STAY; tile = T_BSDOOR; }
+      if (startWall) { mode = M_STAY; tile = T_BSDOOR; }
       else if (wayAt && eyeY && Math.hypot(wx - wayAt.x, wz - wayAt.z) < 1.25 && exits(f.cell[0], f.cell[1]) >= 2) { mode = M_WAY; tile = T_HUB; }
       else if (eye && r < 0.7) mode = M_EYE;
       else if (live && r < 0.55 && cy < 3) mode = M_LIVE;
@@ -228,30 +244,38 @@ function placeFace(f) {
       else if (r < 0.24) mode = M_OFF;
       else if (r < 0.25) mode = M_BLUE;
       if (mode === M_PLACE && tile === T_HUB) tile = 12;
-      const tv = { m: _o.matrix.clone(), info: [tile, mode, rnd(), 0.75 + rnd() * 0.5], col: PAL[Math.floor(rnd() * PAL.length)], pos: new V3(px + f.nx * d / 2, cy, pz + f.nz * d / 2), n: new V3(f.nx, 0, f.nz) };
-      TVS.push(tv);
-      if (isPortal) PORTALS.push({ ...portal, face: f, tv, pos: tv.pos.clone().addScaledVector(tv.n, 0.06), n: tv.n.clone(), w, h });
-      if (mode === M_LIVE) liveTVs.push(tv.pos);
-      y += h * (0.98 + rnd() * 0.03); row++;
+      for (let k = 0; k < 16; k++) ch.m.push(_o.matrix.elements[k]);
+      ch.info.push(tile, mode, rnd(), 0.75 + rnd() * 0.5); ch.col.push(PAL[Math.floor(rnd() * PAL.length)]);
+      tvCount++;
+      if (mode === M_LIVE) liveTVs.push(new V3(px + f.nx * d / 2, cy, pz + f.nz * d / 2));
+      y += h * (0.98 + rnd() * 0.03);
       if (rnd() < 0.04 && y < tall - 1) y += 0.3 + rnd() * 0.4;   // (a gap where one is missing)
     }
+    minTop = Math.min(minTop, y);
   });
+  facade(f.px - f.nx * 0.22, f.pz - f.nz * 0.22, f.nx, f.nz, L, Math.max(0, minTop - 0.4), rnd());
 }
 const liveTVs = [];
-// windows in the outer walls: no sets there, a tall pane, and a city at night out beyond it (as in the picture the user gave)
-const WINS = [];
-for (const s of segs) for (const f of s.faces) {
-  if (f.tower || s.faces.length !== 1) continue;
-  const [i, j] = f.cell, k = f.nx ? j : i, side = f.nx > 0 ? 0 : f.nx < 0 ? 1 : f.nz > 0 ? 2 : 3;
-  const pick = [[2, 10], [4, 9], [3, 8], [5, 11]][side];
-  if (!pick.includes(k) || PORTAL_DEF.some((P) => P.cell[0] === i && P.cell[1] === j)) continue;
-  f.win = true; WINS.push(f);
-}
 for (const s of segs) for (const f of s.faces) placeFace(f);
-for (const P of PORTAL_DEF) if (!PORTALS.some((p) => p.id === P.id)) console.warn('tvmaze: no set for', P.id);
+// the free ends of walls: screens there too (a face across the end, a little in)
+for (const s of segs) {
+  if (s.faces[0] && s.faces[0].tower) continue;
+  const alongZ = s.z1 - s.z0 > s.x1 - s.x0, mx = (s.x0 + s.x1) / 2, mz = (s.z0 + s.z1) / 2;
+  for (const sg of [-1, 1]) {
+    const ex = alongZ ? mx : (sg > 0 ? s.x1 : s.x0), ez = alongZ ? (sg > 0 ? s.z1 : s.z0) : mz;
+    const bx = ex + (alongZ ? 0 : sg * 0.1), bz = ez + (alongZ ? sg * 0.1 : 0);
+    if (segs.some((o) => o !== s && bx > o.x0 && bx < o.x1 && bz > o.z0 && bz < o.z1)) continue;
+    const nx = alongZ ? 0 : sg, nz = alongZ ? sg : 0;
+    facade(ex - nx * 0.3, ez - nz * 0.3, nx, nz, WT - 0.44, 0, rnd());
+  }
+}
+// the ways out: hung from the ceiling in the middle of their dead end, facing the way you come in
+for (const P of PORTAL_DEF) {
+  const [i, j] = P.cell, o = DIRS.find(([a, b]) => open(i, j, i + a, j + b)) || [1, 0];
+  PORTALS.push({ ...P, at: new V3(cx(i), 4.55, cz(j)), n: new V3(o[0], 0, o[1]) });
+}
 
-// into chunks (so the ones behind you are not drawn), each an instanced body, glass and bezel
-const CH = 4 * CS, CHN = Math.ceil(N * CS / CH) + 1;
+// into chunks (so the far ones are not drawn), each an instanced body, glass and bezel, and the flat face above
 const bodyM = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0.2 });
 const bezM = new THREE.MeshStandardMaterial({ color: 0x08090a, roughness: 0.35, metalness: 0.2 });
 const cabM = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, metalness: 0.05 });
@@ -263,7 +287,7 @@ feedRT.texture.colorSpace = THREE.SRGBColorSpace;
 const blackTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); blackTex.needsUpdate = true;
 const U = {
   uAtlas: { value: atlas }, uFeed: { value: feedRT.texture }, uTime: { value: 0 }, uCam: { value: new V3() },
-  uFogC: { value: FOG }, uFogN: { value: 1.5 }, uFogF: { value: 34 },
+  uFogC: { value: FOG }, uFogN: { value: 1.5 }, uFogF: { value: 40 },
   uGlitch: { value: new THREE.Vector4(0, 0, 0, 0) }, uAll: { value: 0 }, uFig: { value: 0 },
 };
 const glassM = new THREE.ShaderMaterial({
@@ -367,28 +391,89 @@ const glassM = new THREE.ShaderMaterial({
       #include <colorspace_fragment>
     }`,
 });
-const tvMeshes = [];
+// the flat face of screens above the real sets: columns and rows of fronts, each its own channel (no geometry, all in the shader)
+const facadeM = new THREE.ShaderMaterial({
+  uniforms: U,
+  vertexShader: /* glsl */`
+    attribute vec3 aF;
+    varying vec2 vP; varying vec3 vF, vW; varying float vD;
+    void main() { vP = uv; vF = aF; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vec4 mv = viewMatrix * w; vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
+  fragmentShader: /* glsl */`
+    uniform sampler2D uAtlas; uniform float uTime, uFogN, uFogF, uAll; uniform vec3 uFogC; uniform vec4 uGlitch;
+    varying vec2 vP; varying vec3 vF, vW; varying float vD;
+    float h2(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+    void main() {
+      float cw = 0.84;
+      float ci = floor(vP.x / cw), cu = fract(vP.x / cw);
+      float hs = h2(vec2(ci, vF.x * 97.0));
+      float rh = 0.6 + 0.12 * hs;
+      float yy = vP.y - vF.y + hs * rh;
+      float ri = floor(yy / rh), rv = fract(yy / rh);
+      float cs = h2(vec2(ci * 3.1 + vF.x * 71.0, ri * 1.7 + 5.0)), cs2 = h2(vec2(ri * 2.3 + 1.0, ci * 1.3 + vF.x * 13.0));
+      float body = step(0.025, cu) * step(cu, 0.975) * step(0.03, rv) * step(rv, 0.97);
+      vec3 col = vec3(0.02, 0.022, 0.024) * (0.6 + 0.8 * cs2) * body;
+      vec2 su = vec2((cu - 0.07) / 0.86, (rv - 0.1) / 0.8);
+      vec2 rq = max(abs(su - 0.5) - vec2(0.42, 0.4), 0.0); float inside = (1.0 - smoothstep(0.06, 0.08, length(rq))) * step(abs(su.x - 0.5), 0.5) * step(abs(su.y - 0.5), 0.5);
+      float k = floor((uTime + cs * 60.0) / (7.0 + cs * 9.0));
+      vec3 sc;
+      if (cs < 0.13) sc = vec3(0.012, 0.02, 0.022);
+      else if (cs < 0.2) sc = vec3(h2(floor(su * vec2(90.0, 70.0)) + mod(floor(uTime * 20.0), 997.0) * 3.7 + cs * 50.0)) * vec3(0.22, 0.28, 0.3);
+      else if (cs < 0.212) sc = vec3(0.05, 0.12, 0.6);
+      else {
+        float tl = mod(floor(cs * 997.0) + k * 7.0, 47.0); if (cs > 0.975) tl = 48.0 + mod(floor(cs * 1000.0), 15.0);
+        vec2 sg = vec2(0.976 / (8.0 * cw * 0.86), 0.976 / (8.0 * rh * 0.8));
+        vec2 tu = 0.012 + clamp(su, 0.0, 1.0) * 0.976; float c = mod(tl, 8.0), r = floor(tl / 8.0);
+        sc = textureGrad(uAtlas, vec2((c + tu.x) / 8.0, (7.0 - r + tu.y) / 8.0), dFdx(vP) * sg, dFdy(vP) * sg).rgb;
+        float lum = dot(sc, vec3(0.3, 0.55, 0.15)); sc = mix(sc, vec3(pow(lum, 1.25)) * vec3(0.5, 0.92, 1.05), 0.74) * 1.15;
+      }
+      float gk = max(uAll, uGlitch.w * (1.0 - smoothstep(4.0, 9.0, length(vW - uGlitch.xyz))));
+      sc = mix(sc, vec3(h2(floor(su * vec2(90.0, 70.0)) + floor(uTime * 24.0) * 5.1 + cs * 9.0)), gk);
+      sc *= 0.82 + 0.18 * sin(su.y * 300.0);
+      vec2 e = abs(su - 0.5) * 2.0; sc *= (1.0 - 0.55 * pow(max(e.x, e.y), 4.0)) * (0.75 + 0.5 * cs2) * 1.1;
+      col = mix(col, sc, inside * body);
+      if (cs2 > 0.965) col = vec3(0.004);
+      col = mix(col, vec3(0.008, 0.01, 0.011), step(vP.y, vF.y));
+      col = mix(col, uFogC, smoothstep(uFogN + 6.0, uFogF, vD) * 0.92);
+      gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+});
+const tvMeshes = [], CHLIST = [];
 {
-  const buckets = new Map();
-  const half = N * CS / 2 + CS;
-  for (const tv of TVS) { const k = Math.floor((tv.pos.x + half) / CH) + ',' + Math.floor((tv.pos.z + half) / CH); if (!buckets.has(k)) buckets.set(k, []); buckets.get(k).push(tv); }
-  const col = new THREE.Color();
-  for (const list of buckets.values()) {
-    const n = list.length;
-    const body = new THREE.InstancedMesh(BODY, bodyM, n), bez = new THREE.InstancedMesh(BEZ, bezM, n), glass = new THREE.InstancedMesh(GLASS, glassM, n);
-    const info = new Float32Array(n * 4);
-    list.forEach((tv, k) => {
-      body.setMatrixAt(k, tv.m); bez.setMatrixAt(k, tv.m); glass.setMatrixAt(k, tv.m);
-      col.setHex(tv.col); body.setColorAt(k, col);
-      info.set(tv.info, k * 4);
-    });
-    glass.geometry = GLASS.clone(); glass.geometry.setAttribute('aInfo', new THREE.InstancedBufferAttribute(info, 4));
-    for (const m of [body, bez, glass]) { m.computeBoundingSphere(); scene.add(m); }
-    tvMeshes.push(body, bez, glass);
+  const col = new THREE.Color(), M = new THREE.Matrix4();
+  for (const c of CHUNKS.values()) {
+    const G = new THREE.Group(); G.userData = { x: c.x, z: c.z }; scene.add(G); CHLIST.push(G);
+    const n = c.col.length;
+    if (n) {
+      const body = new THREE.InstancedMesh(BODY, bodyM, n), bez = new THREE.InstancedMesh(BEZ, bezM, n), glass = new THREE.InstancedMesh(GLASS, glassM, n);
+      for (let k = 0; k < n; k++) {
+        M.fromArray(c.m, k * 16); body.setMatrixAt(k, M); bez.setMatrixAt(k, M); glass.setMatrixAt(k, M);
+        col.setHex(c.col[k]); body.setColorAt(k, col);
+      }
+      glass.geometry = GLASS.clone(); glass.geometry.setAttribute('aInfo', new THREE.InstancedBufferAttribute(new Float32Array(c.info), 4));
+      for (const m of [body, bez, glass]) { m.computeBoundingSphere(); G.add(m); }
+      tvMeshes.push(body, bez, glass);
+    }
+    if (c.fac.idx) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(c.fac.pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(c.fac.uv, 2)); g.setAttribute('aF', new THREE.Float32BufferAttribute(c.fac.f, 3));
+      g.setIndex(c.fac.idx); g.computeBoundingSphere();
+      const m = new THREE.Mesh(g, facadeM); G.add(m); tvMeshes.push(m);
+    }
+    c.m = c.info = c.col = c.fac = null;
   }
   const cab = new THREE.InstancedMesh(CAB, cabM, CABS.length);
   CABS.forEach((c, k) => { _o.position.set(c.x, c.y, c.z); _o.rotation.set(0, c.yaw, 0); _o.scale.set(c.w, c.h, c.d); _o.updateMatrix(); cab.setMatrixAt(k, _o.matrix); col.setHex(c.col); cab.setColorAt(k, col); });
   cab.computeBoundingSphere(); scene.add(cab); tvMeshes.push(cab);
+  // the inside of every wall, black to the ceiling (between the two faces of screens, and at the ends)
+  const core = new THREE.InstancedMesh(CAB, new THREE.MeshBasicMaterial({ color: 0x000000 }), segs.length);
+  segs.forEach((sg, k) => {
+    const alongZ = sg.z1 - sg.z0 > sg.x1 - sg.x0, tw = sg.faces[0] && sg.faces[0].tower;
+    const sx = (sg.x1 - sg.x0) - (tw ? 0.5 : alongZ ? 0.52 : 0.68), sz = (sg.z1 - sg.z0) - (tw ? 0.5 : alongZ ? 0.68 : 0.52);
+    _o.position.set((sg.x0 + sg.x1) / 2, CEIL / 2, (sg.z0 + sg.z1) / 2); _o.rotation.set(0, 0, 0); _o.scale.set(sx, CEIL, sz); _o.updateMatrix(); core.setMatrixAt(k, _o.matrix);
+  });
+  core.computeBoundingSphere(); scene.add(core);
 }
 
 /* ---------------------------------------------------------------- */
@@ -402,56 +487,100 @@ const floorTex = cTex(256, 256, (g, w) => {
   for (let k = 0; k < 900; k++) { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.12})`; g.fillRect(Math.random() * w, Math.random() * w, 2 + Math.random() * 6, 1 + Math.random() * 3); }
 });
 floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping; floorTex.repeat.set(SPAN / 1.2, SPAN / 1.2);
-// the light the screens throw on the floor, along every face
-const glowTex = cTex(512, 512, (g, w) => {
-  g.fillStyle = '#000'; g.fillRect(0, 0, w, w); const k = w / SPAN;
-  g.filter = 'blur(9px)';
+// the light the screens throw on the floor, along every face (drawn sharp, then blurred once)
+const glowTex = cTex(2048, 2048, (g, w) => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = w; const h = cv.getContext('2d');
+  h.fillStyle = '#000'; h.fillRect(0, 0, w, w); const k = w / SPAN;
+  h.fillStyle = 'rgba(120,220,235,0.55)';
   for (const s of segs) for (const f of s.faces) {
-    g.fillStyle = 'rgba(120,220,235,0.55)';
     const x = (f.px + SPAN / 2) * k, z = (f.pz + SPAN / 2) * k, L = f.len * k, D = 0.9 * k;
-    if (f.along === 'z') g.fillRect(f.nx > 0 ? x : x - D, z - L / 2, D, L); else g.fillRect(x - L / 2, f.nz > 0 ? z : z - D, L, D);
+    if (f.along === 'z') h.fillRect(f.nx > 0 ? x : x - D, z - L / 2, D, L); else h.fillRect(x - L / 2, f.nz > 0 ? z : z - D, L, D);
   }
+  g.fillStyle = '#000'; g.fillRect(0, 0, w, w); g.filter = 'blur(' + Math.round(0.95 * k) + 'px)'; g.drawImage(cv, 0, 0); g.filter = 'none';
 });
 glowTex.colorSpace = THREE.SRGBColorSpace;
 const floorM = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.22, metalness: 0.35, emissive: 0x3a8a9a, emissiveMap: glowTex, emissiveIntensity: 1.3 });
 const floor = new THREE.Mesh(new THREE.PlaneGeometry(SPAN, SPAN), floorM); floor.rotation.x = -Math.PI / 2; scene.add(floor);
-const ceil = new THREE.Mesh(new THREE.PlaneGeometry(SPAN, SPAN), new THREE.MeshBasicMaterial({ color: 0x000000 })); ceil.rotation.x = Math.PI / 2; ceil.position.y = 16; scene.add(ceil);
+const ceil = new THREE.Mesh(new THREE.PlaneGeometry(SPAN, SPAN), new THREE.MeshBasicMaterial({ color: 0x000000 })); ceil.rotation.x = Math.PI / 2; ceil.position.y = CEIL; scene.add(ceil);
 scene.add(new THREE.HemisphereLight(0x2e5c6a, 0x05090b, 0.22));
-// the screens nearest you light the sets round them (a handful of lights that follow you from face to face)
-const cityTex = cTex(512, 1024, (g, w, h) => {
-  const sky = g.createLinearGradient(0, 0, 0, h); sky.addColorStop(0, '#02060a'); sky.addColorStop(0.6, '#0a1c26'); sky.addColorStop(1, '#123040'); g.fillStyle = sky; g.fillRect(0, 0, w, h);
-  let r = 7; const rr = () => { r = (r * 16807) % 2147483647; return r / 2147483647; };
-  for (let layer = 0; layer < 3; layer++) {
-    const far = 1 - layer * 0.35;
-    for (let x = -20; x < w; ) {
-      const bw = 30 + rr() * 70 * (1 + layer * 0.5), top = h * (0.12 + rr() * 0.5) + layer * 90;
-      g.fillStyle = `rgb(${6 + layer * 3},${12 + layer * 4},${18 + layer * 5})`; g.fillRect(x, top, bw, h - top);
-      for (let y = top + 6; y < h; y += 9 + layer * 3) for (let xx = x + 4; xx < x + bw - 4; xx += 7 + layer * 2) {
-        if (rr() < 0.42) { const c = rr(); g.fillStyle = c < 0.7 ? `rgba(140,230,255,${0.35 + 0.5 * rr() * far})` : c < 0.9 ? `rgba(255,250,235,${0.5 * far})` : `rgba(255,150,90,${0.6 * far})`; g.fillRect(xx, y, 3 + layer, 3 + layer); }
-      }
-      x += bw + 4 + rr() * 20;
-    }
-    g.fillStyle = `rgba(30,70,90,${0.18})`; g.fillRect(0, 0, w, h);
-  }
-});
-const cityM = new THREE.MeshBasicMaterial({ map: cityTex, fog: false, toneMapped: true });
-const glassPaneM = new THREE.MeshStandardMaterial({ color: 0x0c1a22, roughness: 0.08, metalness: 0.6, transparent: true, opacity: 0.32, depthWrite: false });
-for (const f of WINS) {
-  const yaw = Math.atan2(f.nx, f.nz), W = 2.1, Hh = 9;
-  const pane = new THREE.Mesh(new THREE.PlaneGeometry(W, Hh), glassPaneM); pane.position.set(f.px - f.nx * 0.3, Hh / 2, f.pz - f.nz * 0.3); pane.rotation.y = yaw; pane.layers.set(2); scene.add(pane);
-  for (const dx of [-W / 2, 0, W / 2]) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.06, Hh, 0.06), bezM); m.position.set(f.px - f.nx * 0.3 + (f.nx ? 0 : dx), Hh / 2, f.pz - f.nz * 0.3 + (f.nz ? 0 : dx)); scene.add(m); }
-  for (const y of [0.05, 2.6, 5.2]) { const m = new THREE.Mesh(new THREE.BoxGeometry(f.nx ? 0.06 : W, 0.06, f.nz ? 0.06 : W), bezM); m.position.set(f.px - f.nx * 0.3, y, f.pz - f.nz * 0.3); scene.add(m); }
-  const c = new THREE.Mesh(new THREE.PlaneGeometry(26, 26), cityM); c.position.set(f.px - f.nx * 12, 6, f.pz - f.nz * 12); c.rotation.y = yaw; scene.add(c);
-}
-const faceSpots = []; for (const s of segs) for (const f of s.faces) faceSpots.push({ x: f.px + f.nx * 0.7, z: f.pz + f.nz * 0.7 });
+// the screens nearest you light the sets round them (a handful of lights that follow you from face to face; faces looked up by cell)
+const faceGrid = new Map();
+for (const s of segs) for (const f of s.faces) { const sp = { x: f.px + f.nx * 0.7, z: f.pz + f.nz * 0.7 }, c = cellOf(sp.x, sp.z), k = c[0] * 100 + c[1]; if (!faceGrid.has(k)) faceGrid.set(k, []); faceGrid.get(k).push(sp); }
 const LIGHTS = []; for (let k = 0; k < 8; k++) { const l = new THREE.PointLight(0x8ee6ff, 3, 5.5, 1.6); l.position.set(0, 1.7, 0); scene.add(l); LIGHTS.push(l); }
-// the ways out: a soft halo round each, a little light of its own colour
+// the ways out: big sets hung on two cables from the ceiling, a rim of their own colour, light running in to the glass, a halo, a light
 const haloTex = cTex(128, 128, (g, w) => { const r = g.createRadialGradient(w / 2, w / 2, 8, w / 2, w / 2, w / 2); r.addColorStop(0, 'rgba(255,255,255,0.9)'); r.addColorStop(0.35, 'rgba(255,255,255,0.25)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, w, w); });
 const PCOL = { hub: 0x9fe8a0, hospital: 0xe8f4ff, moon: 0x9ab8ff, pool: 0x7ff0d8 };
+const portalBodyM = new THREE.MeshStandardMaterial({ color: 0x1a1c1e, roughness: 0.35, metalness: 0.3 });
+const cableM = new THREE.MeshStandardMaterial({ color: 0x1a1e21, roughness: 0.6, metalness: 0.4 });
+const pGlassV = /* glsl */`varying vec2 vUv; varying float vD; void main() { vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vD = -mv.z; gl_Position = projectionMatrix * mv; }`;
+const pGlassF = /* glsl */`
+  uniform sampler2D uAtlas; uniform float uTime, uFogN, uFogF, uAll, uTile, uBr; uniform vec3 uFogC, uCol;
+  varying vec2 vUv; varying float vD;
+  void main() {
+    vec2 q = vUv - 0.5; float r = length(q);
+    vec2 uv = q * (1.0 + dot(q, q) * 0.06) + 0.5;
+    uv += (q / max(r, 1e-3)) * sin(r * 38.0 - uTime * 5.0) * 0.005;
+    vec2 tu = 0.012 + clamp(uv, 0.0, 1.0) * 0.976; float c = mod(uTile, 8.0), rr = floor(uTile / 8.0);
+    vec3 col = texture2D(uAtlas, vec2((c + tu.x) / 8.0, (7.0 - rr + tu.y) / 8.0)).rgb * 0.62 * uBr;
+    col += uCol * pow(0.5 + 0.5 * sin(r * 16.0 - uTime * 3.0), 12.0) * (1.0 - smoothstep(0.15, 0.5, r)) * 0.22;
+    float edge = smoothstep(0.3, 0.47, max(abs(q.x), abs(q.y)));
+    col = mix(col, uCol * 0.9, edge * (0.32 + 0.14 * sin(uTime * 3.0)));
+    col *= 0.88 + 0.12 * sin(vUv.y * 380.0);
+    vec2 rq = max(abs(vUv - 0.5) - vec2(0.44, 0.42), 0.0); col *= 1.0 - smoothstep(0.045, 0.06, length(rq));
+    col = mix(col, vec3(1.0), uAll * 0.3);
+    col = mix(col, uFogC, smoothstep(uFogN + 10.0, uFogF + 8.0, vD) * 0.8);
+    gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }`;
+const sparkV = /* glsl */`
+  attribute vec3 aS; uniform float uTime; varying float vA;
+  void main() {
+    float ph = fract(uTime * 0.32 + aS.y), a = aS.x * 6.2832, R0 = 0.9 + aS.z * 0.9;
+    vec3 p = mix(vec3(cos(a) * R0, sin(a) * R0 * 0.8, 0.7 + aS.z * 1.4), vec3(0.0, 0.0, 0.55), ph * ph);
+    vA = sin(ph * 3.1416);
+    vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = clamp(260.0 * (1.0 - ph * 0.6) * 0.06 / max(-mv.z, 0.1) * 10.0, 1.0, 24.0);
+  }`;
+const sparkF = /* glsl */`uniform vec3 uCol; varying float vA; void main() { float d = length(gl_PointCoord - 0.5); gl_FragColor = vec4(uCol * vA * smoothstep(0.5, 0.0, d) * 0.8, 1.0); }`;
+const PW = 1.6, PH = 1.22, PD = 1.05;
 for (const P of PORTALS) {
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, color: PCOL[P.id], transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, fog: true }));
-  sp.position.copy(P.pos).addScaledVector(P.n, 0.1); sp.scale.set(P.w * 2.0, P.h * 2.0, 1); sp.layers.set(2); scene.add(sp); P.halo = sp;
-  const l = new THREE.PointLight(PCOL[P.id], 7, 7, 1.5); l.position.copy(P.pos).addScaledVector(P.n, 0.9); scene.add(l); P.light = l;
+  const colr = new THREE.Color(PCOL[P.id]);
+  const pivot = new THREE.Group(); pivot.position.set(P.at.x, CEIL, P.at.z); pivot.rotation.order = 'YXZ'; pivot.rotation.y = Math.atan2(P.n.x, P.n.z); scene.add(pivot);
+  const drop = CEIL - P.at.y;
+  const set = new THREE.Group(); set.position.y = -drop; set.rotation.x = 0.26; pivot.add(set);
+  const unit = new THREE.Group(); unit.scale.set(PW, PH, PD); set.add(unit);
+  unit.add(new THREE.Mesh(BODY, portalBodyM), new THREE.Mesh(BEZ, bezM));
+  const gm = new THREE.ShaderMaterial({ uniforms: { uAtlas: U.uAtlas, uTime: U.uTime, uFogC: U.uFogC, uFogN: U.uFogN, uFogF: U.uFogF, uAll: U.uAll, uTile: { value: P.tile }, uBr: { value: P.id === 'hospital' ? 0.6 : 1 }, uCol: { value: colr } }, vertexShader: pGlassV, fragmentShader: pGlassF });
+  unit.add(new THREE.Mesh(GLASS, gm));
+  // the rim: its own colour, bright enough to glow
+  const rimM = new THREE.MeshBasicMaterial({ color: colr.clone().multiplyScalar(1.35) });
+  for (const [w, h, x, y] of [[PW + 0.14, 0.07, 0, PH / 2 + 0.035], [PW + 0.14, 0.07, 0, -PH / 2 - 0.035], [0.07, PH + 0.14, PW / 2 + 0.035, 0], [0.07, PH + 0.14, -PW / 2 - 0.035, 0]]) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.07), rimM); m.position.set(x, y, PD / 2 - 0.02); set.add(m);
+  }
+  // the bracket and the two cables up into the dark
+  const br = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.08, 0.5), cableM); br.position.set(0, PH / 2 + 0.08, -0.05); set.add(br);
+  for (const sx of [-0.25, 0.25]) {
+    const c = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, drop - PH / 2, 6), cableM); c.position.set(sx, -(drop - PH / 2 - 0.1) / 2, 0); c.layers.set(2); pivot.add(c);
+  }
+  // light running in to the glass
+  const NS = 70, aS = new Float32Array(NS * 3); for (let k = 0; k < NS * 3; k++) aS[k] = Math.random();
+  const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(NS * 3), 3)); sg.setAttribute('aS', new THREE.BufferAttribute(aS, 3));
+  const sparks = new THREE.Points(sg, new THREE.ShaderMaterial({ uniforms: { uTime: U.uTime, uCol: { value: colr } }, vertexShader: sparkV, fragmentShader: sparkF, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  sparks.frustumCulled = false; sparks.layers.set(2); set.add(sparks);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, color: colr, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending, fog: true }));
+  sp.position.set(0, 0, PD / 2 + 0.1); sp.scale.set(PW * 2.6, PH * 2.6, 1); sp.layers.set(2); set.add(sp); P.halo = sp;
+  const l = new THREE.PointLight(colr, 5, 8, 1.5); l.position.set(0, -0.2, PD / 2 + 1.0); set.add(l); P.light = l;
+  P.pivot = pivot; P.set = set; P.w = PW; P.h = PH; P.pos = new V3(); P.n = new V3(); P.sway = Math.random() * 6;
+}
+const _pz = new V3();
+function placePortals() {
+  for (const P of PORTALS) {
+    P.pivot.rotation.x = Math.sin(time * 0.5 + P.sway) * 0.006; P.pivot.rotation.z = Math.sin(time * 0.37 + P.sway * 2) * 0.008;
+    P.pivot.updateMatrixWorld(true);
+    P.pos.set(0, 0, PD / 2 + 0.05); P.set.localToWorld(P.pos);
+    _pz.set(0, 0, 1).transformDirection(P.set.matrixWorld); P.n.copy(_pz);
+    P.halo.material.opacity = 0.32 + 0.14 * Math.sin(time * 2.2 + P.sway);
+  }
 }
 
 /* ---------------------------------------------------------------- */
@@ -505,7 +634,7 @@ function step() { const A = audio(); if (!A) return; const s = A.createBufferSou
 const H = 1.7, EYE = 0.12, R = 0.3, GRAV = 19, WALK = 3.6, RUN = 5.6;
 const player = { pos: new V3(cx(START[0]) - 0.6, 0, cz(START[1])), vel: new V3(), yaw: -Math.PI / 2, pitch: 0.02, onGround: true };
 { const n1 = PATH[1] || [START[0] + 1, START[1]]; player.yaw = Math.atan2(-(n1[0] - START[0]), -(n1[1] - START[1])); }
-if (/[?&]deep\b/.test(Q)) { const P = PORTALS.find((p) => p.id === 'hub'); if (P) { player.pos.set(P.pos.x + P.n.x * 2.4, 0, P.pos.z + P.n.z * 2.4); player.yaw = Math.atan2(P.n.x, P.n.z); player.pitch = 0.3; } }
+if (/[?&]deep\b/.test(Q)) { const P = PORTALS.find((p) => p.id === 'hub'); if (P) { player.pos.set(P.at.x + P.n.x * 3.2, 0, P.at.z + P.n.z * 3.2); player.yaw = Math.atan2(P.n.x, P.n.z); player.pitch = 0.62; } }
 const keys = new Set();
 const typing = (e) => { const t = e.target; return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA'); };
 addEventListener('keydown', (e) => { if (typing(e)) return; keys.add(e.code); });
@@ -516,7 +645,10 @@ canvas.addEventListener('click', () => { audio(); if (AC && AC.state === 'suspen
 addEventListener('mousemove', (e) => { if (!locked()) return; const sk = 0.0022 * (window.SCF_SETTINGS ? window.SCF_SETTINGS.get('sens') : 1); player.yaw -= (e.movementX || 0) * sk; player.pitch = clamp(player.pitch - (e.movementY || 0) * sk, -1.5, 1.5); });
 
 // the walls go up for ever as far as your body is concerned (no standing on top of a stack)
-function hitAt(x, z) { for (const s of segs) if (x + R > s.x0 && x - R < s.x1 && z + R > s.z0 && z - R < s.z1) return s; return null; }
+// (walls looked up by a grid of cells, not all of them each time)
+const SEGG = new Map(), GC = CS, GO = N * CS / 2 + CS * 2, gk = (a, b) => a * 1000 + b;
+for (const s of segs) for (let a = Math.floor((s.x0 - 0.5 + GO) / GC); a <= Math.floor((s.x1 + 0.5 + GO) / GC); a++) for (let b = Math.floor((s.z0 - 0.5 + GO) / GC); b <= Math.floor((s.z1 + 0.5 + GO) / GC); b++) { const k = gk(a, b); if (!SEGG.has(k)) SEGG.set(k, []); SEGG.get(k).push(s); }
+function hitAt(x, z) { const l = SEGG.get(gk(Math.floor((x + GO) / GC), Math.floor((z + GO) / GC))); if (l) for (const s of l) if (x + R > s.x0 && x - R < s.x1 && z + R > s.z0 && z - R < s.z1) return s; return null; }
 function moveAxis(ax, d) { const p = player.pos; const nx = ax === 'x' ? p.x + d : p.x, nz = ax === 'z' ? p.z + d : p.z; if (!hitAt(nx, nz)) { p.x = nx; p.z = nz; } else if (ax === 'x') player.vel.x = 0; else player.vel.z = 0; }
 function unstick() {   // after the line has pulled you into a wall: out by the shortest way
   const p = player.pos; const s = hitAt(p.x, p.z); if (!s) return;
@@ -541,9 +673,8 @@ function walkStep(dt) {
   for (let i = 0; i < n; i++) { moveAxis('x', player.vel.x * dt / n); moveAxis('z', player.vel.z * dt / n); }
   p.y += player.vel.y * dt; if (p.y <= 0) { if (!player.onGround && player.vel.y < -5) tone(90, 0.2, 'sine', 0.12, 0, 50); p.y = 0; player.vel.y = 0; player.onGround = true; } else player.onGround = false;
   const v = Math.hypot(player.vel.x, player.vel.z);
-  if (player.onGround && v > 0.8) { stepT += dt * v; if (stepT > 1.45) { stepT = 0; step(); } }
+  if (player.onGround && v > 0.8) { stepT += dt * v; if (stepT > 1.45) { stepT = 0; } }
 }
-const cellOf = (x, z) => [clamp(Math.round(x / CS + HALF), 0, N - 1), clamp(Math.round(z / CS + HALF), 0, N - 1)];
 
 /* ---------------------------------------------------------------- */
 /* the ways out                                                      */
@@ -559,7 +690,7 @@ function checkPortals() {
   const e = camera.position;
   for (const P of PORTALS) {
     const d = e.distanceTo(P.pos);
-    if ((busy && d < 1.9) || (noHook && d < 3.0)) { enter(P); return; }
+    if ((busy && d < 2.3) || (noHook && d < 3.4)) { enter(P); return; }
   }
 }
 function enter(P) {
@@ -636,6 +767,17 @@ if (window.SCF_G && window.SCF_G.setPages) window.SCF_G.setPages(() => [
 /* ---------------------------------------------------------------- */
 /* the frame                                                         */
 /* ---------------------------------------------------------------- */
+// how far is drawn: chunks past the radius are hidden, the fog closes in at the same distance; the radius follows the frame time
+const CULL = { r: 40, ema: 16, n: 0, fixed: +((Q.match(/[?&]cull=(\d+)/) || [])[1] || 0) };
+if (CULL.fixed) CULL.r = CULL.fixed;
+function cull(dt) {
+  CULL.ema += (dt * 1000 - CULL.ema) * 0.05;
+  if (++CULL.n % 8) return;
+  if (!CULL.fixed && arrive > 3) { if (CULL.ema > 21) CULL.r = Math.max(24, CULL.r - 1.5); else if (CULL.ema < 14) CULL.r = Math.min(48, CULL.r + 0.5); }
+  const e = camera.position, lim = CULL.r + CH * 0.72;
+  for (const G of CHLIST) { const d = Math.hypot(G.userData.x - e.x, G.userData.z - e.z); G.visible = d < lim; }
+  scene.fog.far = CULL.r; U.uFogF.value = CULL.r;
+}
 const feedCam = new THREE.PerspectiveCamera(62, 4 / 3, 0.05, 40); feedCam.rotation.order = 'YXZ'; feedCam.layers.enable(1); feedCam.layers.enable(2);
 const _d = new V3(), _v = new V3();
 let last = performance.now(), time = 0, arrive = 0, frameN = 0, objT = 0;
@@ -659,9 +801,12 @@ function frame() {
   camera.updateMatrixWorld();
   U.uTime.value = time; U.uCam.value.copy(camera.position);
   // the lights, on the faces nearest you
-  const near = faceSpots.map((f) => [f, (f.x - p.x) ** 2 + (f.z - p.z) ** 2]).sort((a, b) => a[1] - b[1]);
-  LIGHTS.forEach((l, k) => { const f = near[k][0]; l.position.set(f.x, 1.2 + (k % 3) * 1.3, f.z); l.intensity = 1.9 + Math.sin(time * 13 + k * 2.1) * 0.25 + (Math.sin(time * 0.7 + k) > 0.97 ? -1.5 : 0); });
-  for (const P of PORTALS) { P.halo.material.opacity = 0.22 + 0.1 * Math.sin(time * 2.2 + P.pos.x); }
+  const pc = cellOf(p.x, p.z), near = [];
+  for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) { const l = faceGrid.get((pc[0] + a) * 100 + pc[1] + b); if (l) for (const f of l) near.push([f, (f.x - p.x) ** 2 + (f.z - p.z) ** 2]); }
+  near.sort((a, b) => a[1] - b[1]);
+  LIGHTS.forEach((l, k) => { if (!near[k]) return; const f = near[k][0]; l.position.set(f.x, 1.2 + (k % 3) * 1.3, f.z); l.intensity = 1.9 + Math.sin(time * 13 + k * 2.1) * 0.25 + (Math.sin(time * 0.7 + k) > 0.97 ? -1.5 : 0); });
+  placePortals();
+  cull(dt);
   // snow in your ears when sets of snow are near
   if (snowG && AC) snowG.gain.setTargetAtTime(0.012 + (U.uGlitch.value.w + U.uAll.value) * 0.2, AC.currentTime, 0.1);
   // you, from behind, on the live sets (only drawn when one is near)
@@ -681,4 +826,4 @@ function frame() {
 }
 if (window.SCF_LOADING && window.SCF_LOADING.hold) window.SCF_LOADING.hold(() => atlasReady);
 requestAnimationFrame(frame);
-window.__tv = { go: (i, j, yaw = 0, pitch = 0) => { player.pos.set(cx(i), 0, cz(j)); player.yaw = yaw; player.pitch = pitch; }, eyeSpots, liveSpots, player, PORTALS, PATH, TVS, segs, scene, camera, FIG, U, enter: (id) => { const P = PORTALS.find((q) => q.id === id); if (P) enter(P); }, count: () => ({ tvs: TVS.length, meshes: tvMeshes.length, info: renderer.info.render }) };
+window.__tv = { go: (i, j, yaw = 0, pitch = 0) => { player.pos.set(cx(i), 0, cz(j)); player.yaw = yaw; player.pitch = pitch; }, eyeSpots, liveSpots, ROOMS, player, PORTALS, PATH, TVS: { length: tvCount }, segs, scene, camera, FIG, U, enter: (id) => { const P = PORTALS.find((q) => q.id === id); if (P) enter(P); }, cull: () => ({ radius: CULL.r, ema: CULL.ema, shown: CHLIST.filter((g) => g.visible).length, of: CHLIST.length }), count: () => ({ tvs: tvCount, meshes: tvMeshes.length, info: renderer.info.render }) };

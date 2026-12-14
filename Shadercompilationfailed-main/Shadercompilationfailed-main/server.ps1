@@ -1,7 +1,7 @@
 # Shader Compilation Failed: the game's little web server, for a PC without Node.js.
 # start_game.bat runs this (with the Windows PowerShell every Windows 10/11 has) when there is no node; it does what server.js does:
 # serves the files in source/ at http://127.0.0.1:8080, and opens the game in the browser. Closing its window stops it.
-param([int]$Port = 8080)
+param([int]$Port = 8080, [string]$Query = '')
 $ErrorActionPreference = 'Stop'
 $root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot 'source'))
 $mime = @{
@@ -16,7 +16,7 @@ try { $listener.Start() } catch {
   exit 1
 }
 Write-Host "Server running at http://127.0.0.1:$Port"
-Start-Process "http://127.0.0.1:$Port/"
+Start-Process "http://127.0.0.1:$Port/$Query"
 $ascii = [System.Text.Encoding]::ASCII
 while ($true) {
   $client = $listener.AcceptTcpClient()

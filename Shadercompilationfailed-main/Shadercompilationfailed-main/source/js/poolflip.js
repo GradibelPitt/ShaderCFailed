@@ -1234,10 +1234,12 @@ function throwBall() {
   bv[o] = _cd.x * THROW + player.vel.x * 0.5; bv[o + 1] = _cd.y * THROW + 2.0; bv[o + 2] = _cd.z * THROW + player.vel.z * 0.5; ballMaxV2 = 400;
   wake(held); thrown = held; thrownT = 0.3; held = -1;
 }
+window.SCF_LEFTBUSY = () => held >= 0;   // the ball has the left hand (js/inspect.js does not draw its left-hand item meanwhile)
 function holdBall(dt) {
   if (held < 0) return; camera.getWorldDirection(_cd); const c = camera.position, o = held * 3;
   const rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
-  const tx = c.x + _cd.x * 0.32 + rx * 0.13, ty = c.y + _cd.y * 0.32 - 0.1, tz = c.z + _cd.z * 0.32 + rz * 0.13, k = heldSnap ? 1 : 1 - Math.exp(-22 * dt); heldSnap = false;
+  const tx = c.x + _cd.x * 0.32 - rx * 0.17, ty = c.y + _cd.y * 0.32 - 0.12, tz = c.z + _cd.z * 0.32 - rz * 0.17,   // in the left hand (user 2026-12-14)
+    k = heldSnap ? 1 : 1 - Math.exp(-22 * dt); heldSnap = false;
   bp[o] += (tx - bp[o]) * k; bp[o + 1] += (ty - bp[o + 1]) * k; bp[o + 2] += (tz - bp[o + 2]) * k; bv[o] = bv[o + 1] = bv[o + 2] = 0;
 }
 

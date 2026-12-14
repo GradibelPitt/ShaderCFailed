@@ -40,6 +40,7 @@
     // the page counts as an arrival there too. Call arrive(k) just before take([k]); note() first, to keep where you were in the one you left.
     arrive(k) { arrive = typeof k === 'string' ? k : null; lastNote = -1e9; },
     provide(fn) { getFn = typeof fn === 'function' ? fn : null; },
+    where() { try { return getFn ? getFn() : null; } catch (e) { return null; } },   // what would be noted right now (Admin > Return current position, js/gmenu.js)
     take(keys) {
       if (!arrive) return null;
       const r = all(), k = arrive === '*' ? r.last : arrive;

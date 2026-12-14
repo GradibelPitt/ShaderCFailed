@@ -1015,7 +1015,7 @@ export function initDeep(T) {
     P.pos.x = np[0]; P.pos.z = np[1];
     if (P.ground) { P.pos.y = 0; P.vel.y = 0; } else { P.vel.y -= GRAV * dt; P.pos.y += P.vel.y * dt; if (P.pos.y <= 0) { if (P.vel.y < -2.5) T.footstep(1.4); P.pos.y = 0; P.vel.y = 0; P.ground = true; } }
     const hs = Math.hypot(P.vel.x, P.vel.z);
-    if (P.ground && hs > 0.3) { const b0 = P.bob; P.bob += hs * dt; if (Math.floor(b0 / 0.72) !== Math.floor(P.bob / 0.72)) T.footstep(hs > 3 ? 1.0 : 0.6); }
+    if (P.ground && hs > 0.3) { const b0 = P.bob; P.bob += hs * dt; if (false && Math.floor(b0 / 0.72) !== Math.floor(P.bob / 0.72)) T.footstep(hs > 3 ? 1.0 : 0.6); }
   }
 
   /* ================= the lift's run ================= */

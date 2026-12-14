@@ -538,5 +538,6 @@ export function buildBooth(C) {
   const ownsScreen = () => (G.state === 'idle' && G.ch > 0) || G.state === 'done' || AFTER.has(G.state);
   function go() { player.pos.set(SX + 0.3, YD + 0.01, ZF - 0.9); player.vel.set(0, 0, 0); player.yaw = Math.PI; player.pitch = -0.05; }
   window.__booth = { G, R, go, skip() { go(); G.ch = 4; G.stat = 0; setState('reveal'); }, win() { go(); G.round = 2; startRound(); G.round = 3; win(); }, leave() { go(); G.ch = 0; G.freeze = -1; G.look = 1; goGrey(); makeStill(); setState('leave'); }, open() { setState('open'); }, enter() { player.pos.set(SX, 0.95, SZ - 0.6); }, reset() { if (save) save.set('boothSync', false); location.reload(); }, roar };
+  (window.SCF_WATCH_BLOCK = window.SCF_WATCH_BLOCK || []).push(() => G.state === 'static' || G.state === 'play' || G.state === 'win' || G.state === 'fail');   // the pocket watch is off while a round runs (it keeps time with the throws: js/watch.js)
   return { update, interact, promptPoint, ownsScreen, inside, go, prewarm, debugStart: /[?&]booth\b/.test(location.search) };
 }

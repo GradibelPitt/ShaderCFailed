@@ -6,38 +6,49 @@
 // Unlocked by the watch: save watch, items has 'watch', Admin allItems, or ?watch on the address. Without it nothing shows.
 // Used like any carried thing (the user, 2026-12-08: only the final fight has hotkeys): turn the mouse wheel until the watch is in
 // your hand, then left click stops time, right click rewinds. On pages with the item bar (js/equip.js) the watch is its 'watch' item;
-// (ownHand: a scene without an item bar swaps its gun and the watch with the wheel. Unused since 2026-12-13: the Black Tower now puts
-// its pistol in the item bar through Equip.scene, js/towercombat.js.)
+// a scene without the bar (the Black Tower) passes ownHand: the wheel swaps between its gun and the watch, 1 takes the gun back.
 //
-// A scene joins in one of two ways, and only scenes that join show the two slots:
-//   SCF_WATCH.join({ stop, snap, load, canUse, anchor })   then SCF_WATCH.frame(dt) once a frame while the game runs
-//     stop     true if the time stop does something here (the scene reads SCF_WATCH.frozen() and holds its foes, shots, obstacles)
-//     snap()   numbers that say where you are (x, y, z, and anything else the scene needs back); load(arr) puts you there again
-//     canUse() false in cutscenes, lifts, scripted moments, menus, dying: both powers end at once and the keys do nothing
+// EVERY SCENE GETS IT ON ITS OWN (2026-12-14, user: the watch must work in every scene, now and later). js/save.js loads this file on
+// every page, and it wraps the movement hooks every scene already calls at the top of its walking code:
+//   window.SCF_FLY(pos, yaw, pitch, dt, vel, base)   (three.js scenes; Admin noclip)  and  window.SCF_PULL(S, pos, dt, vel, h)  (grapple)
+//     While the rewind carries you they put pos back along your path, zero vel and return true, so the scene skips its own walking
+//     exactly as it does for noclip / the grapple line. A scene that does not call them (a cutscene, a ride, a menu) has no watch.
+//   window.SCF_FLYIN(base)   (raymarched scenes: hub, level1, level2) has no position: such a scene also calls
+//     SCF_WATCH.pos(snap, load) just before it (snap() -> [x, y, z], load([x, y, z]) puts you there); while rewinding SCF_FLYIN returns
+//     a zero input, so the noclip branch stops your speed and returns.
+//   A NEW SCENE needs nothing more than the noclip check the project already asks of every scene (admin-settings: SCF_FLY first thing
+//   in the movement function). Time stop: its look, sound and muffle work everywhere; to also hold foes / shots / machines still, the
+//   scene reads SCF_WATCH.frozen() (dt 0 for them) and SCF_WATCH.ft(t) (a clock that stood still), and its damage() returns on
+//   SCF_WATCH.inv() (rewinding). Teleports clear the path by themselves (a jump of more than 4 m between two samples).
+//   Switched off: (SCF_WATCH_BLOCK = [...]).push(() => true while it must not work), e.g. the cinema booth's rhythm round; pages
+//   listed in OFF below (the final fight has its own copy; the hospital and the ending have no watch).
+// A scene with more to put back than a position joins by hand instead, and then the hooks leave it alone:
+//   SCF_WATCH.join({ stop, snap, load, canUse, anchor, onRewind })   then SCF_WATCH.frame(dt) once a frame while the game runs
+//     snap()   numbers that say where you are (x, y, z, and anything else the scene needs back); load(arr, end) puts you there again
+//     canUse() false in cutscenes, lifts, scripted moments, dying: both powers end at once and the clicks do nothing
 //     anchor() the element the slots sit to the left of (default: the item bar #equip)
-//     ownHand  true where there is no item bar: the wheel puts the watch in your hand and back (SCF_WATCH.held() says which)
-//     frame() returns true while the rewind is carrying you: skip your own walking that frame.
-//   SCF_WATCH.walk(pos, vel, dt)   for a scene that only walks: called at the top of its walking code (beside SCF_PULL), rewind only.
-//     Returns true while rewinding (return from the walking code). Not called = not in your hands (a cutscene): nothing works.
-// Also: frozen() (time stop on), inv() (rewinding: take no damage), ft(t) (a clock that stood still during stops), cancel() (end
-// both, forget the path: on death, respawn, teleport), clear() (forget the path only).
+//     frame() returns true while the rewind is carrying you: skip your own walking that frame.  (Black Tower, Relay 0417 do this.)
+// Pages without the item bar (js/equip.js): the wheel takes the watch out and puts it away (a slot of its own shows it).
+// Also: frozen(), inv(), rewinding(), ft(t), held(), cancel() (end both, forget the path: death, respawn, teleport), clear() (the path only).
 'use strict';
 (function () {
   if (window.SCF_WATCH) return;
   const TS = { dur: 5, cd: 15 }, RW = { back: 3, cd: 7, dur: 1.2, every: 0.05 };
-  const st = { own: false, o: null, seen: -1e9, ts: 0, tsCD: 0, rw: null, rwCD: 0, hist: [], histT: 0, lost: 0, tickN: 0, wave: 9, simple: null };
+  const OFF = /(finalboss|hospital|ending|index|trailer|_test|preview|poolrift)[^/]*\.html/i.test(location.pathname);
+  const st = { own: false, o: null, ex: null, exSeen: -1e9, au: null, fid: 0, seen: -1e9, ts: 0, tsCD: 0, rw: null, rwCD: 0, hist: [], histT: 0, lost: 0, tickN: 0, wave: 9, simple: null };
   const now = () => performance.now() / 1000;
   function has() {
     try { if (/[?&]watch\b/.test(location.search)) return true; const v = window.SCF_SAVE; if (!v) return false; const it = v.get('items'); return !!(v.get('watch') || v.get('allItems') || (Array.isArray(it) && it.includes('watch'))); } catch (e) { return false; }
   }
   const active = () => !!st.o && now() - st.seen < 1.0;
-  const usable = () => active() && has() && !(window.SCF_G && window.SCF_G.isOpen && window.SCF_G.isOpen()) && (!st.o.canUse || !!st.o.canUse());
+  const blocked = () => { const B = window.SCF_WATCH_BLOCK; if (!Array.isArray(B)) return false; for (const f of B) { try { if (f()) return true; } catch (e) {} } return false; };
+  const usable = () => active() && has() && !(window.SCF_G && window.SCF_G.isOpen && window.SCF_G.isOpen()) && !(window.SCF_INSPECT && window.SCF_INSPECT.busy && window.SCF_INSPECT.busy()) && !blocked() && (!st.o.canUse || !!st.o.canUse());
 
   /* ---------------- sound (the boss fight's, js/fb_audio.js tsOn / tsOff / tick / deny, and its tape) ---------------- */
   let AC = null, OUT = null, NB = null;
   function ac() {
     try {
-      if (!AC) { AC = new (window.AudioContext || window.webkitAudioContext)(); OUT = AC.createGain(); OUT.connect(AC.destination); }
+      if (!AC) { AC = new (window.AudioContext || window.webkitAudioContext)(); OUT = AC.createGain(); OUT.__scfOwn = true; OUT.connect(AC.destination); }
       if (AC.state === 'suspended') AC.resume();
       OUT.gain.value = window.SCF_SETTINGS ? +window.SCF_SETTINGS.get('vol') : 1;
       return AC.state === 'running' ? AC : null;
@@ -86,7 +97,7 @@
       + "#scfW svg{display:block;overflow:visible}#scfW .key{position:absolute;left:3px;top:2px;font:600 10px/1 'Segoe UI',system-ui,sans-serif;color:#e8dcd8;opacity:.75}"
       + "#scfW .cdn{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:600 17px/1 'Segoe UI',system-ui,sans-serif;color:#fff;text-shadow:0 0 4px #000,0 0 2px #000}"
       + "#scfW .ts{color:#9fe0ff}#scfW .ts.cool{color:#c08a80}#scfW .ts.cool svg,#scfW .rw.cool svg{opacity:.3}#scfW .ts.act{color:#d8f4ff;border-color:rgba(160,220,255,.8);box-shadow:0 0 12px rgba(120,200,255,.35)}"
-      + "#scfW.in .s{border-color:rgba(255,230,220,.6)}#scfW .rw{color:#f0d9a8}#scfW .rw .bar{position:absolute;left:4px;right:4px;bottom:4px;height:2px;background:#f0d9a8;transform-origin:left}"
+      + "#scfW.in .s{border-color:rgba(255,230,220,.6)}#scfW .it{color:#e8dcd8}#scfW .it svg{opacity:.45}#scfW .it.on svg{opacity:1}#scfW .rw{color:#f0d9a8}#scfW .rw .bar{position:absolute;left:4px;right:4px;bottom:4px;height:2px;background:#f0d9a8;transform-origin:left}"
       + "#scfStop{position:fixed;inset:0;z-index:4;pointer-events:none;opacity:0;transition:opacity .25s;backdrop-filter:grayscale(.88) contrast(1.06) brightness(1.04);-webkit-backdrop-filter:grayscale(.88) contrast(1.06) brightness(1.04);background:radial-gradient(ellipse at center,rgba(60,130,190,.10) 30%,rgba(20,60,110,.42) 100%)}"
       + "#scfStop.on{opacity:1}#scfStop i{position:absolute;left:50%;top:50%;width:10px;height:10px;margin:-5px;border-radius:50%;border:2px solid rgba(190,235,255,.55);opacity:0}"
       + "#scfStop.go i{animation:scfRing 1.1s ease-out forwards}@keyframes scfRing{0%{opacity:.9;transform:scale(1)}100%{opacity:0;transform:scale(260)}}"
@@ -101,11 +112,12 @@
     const box = document.createElement('div'); box.id = 'scfW';
     box.innerHTML = '<div class="s ts"><b class="key">LMB</b><b class="cdn"></b><svg width="38" height="42" viewBox="0 0 38 42"><circle cx="19" cy="3.2" r="2.4" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="17.2" y="5.4" width="3.6" height="3.4" rx=".6" fill="currentColor"/><circle cx="19" cy="24" r="14.5" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="2.2"/><circle class="prog" cx="19" cy="24" r="14.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" pathLength="100" stroke-dasharray="100 100" transform="rotate(-90 19 24)"/><g stroke="currentColor" stroke-width="1.2" opacity=".7"><line x1="19" y1="12.5" x2="19" y2="14.6"/><line x1="30.5" y1="24" x2="28.4" y2="24"/><line x1="19" y1="35.5" x2="19" y2="33.4"/><line x1="7.5" y1="24" x2="9.6" y2="24"/></g><line class="hand" x1="19" y1="24" x2="19" y2="15.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><line x1="19" y1="24" x2="24" y2="26.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="19" cy="24" r="1.4" fill="currentColor"/></svg></div>'
       + '<div class="s rw"><b class="key">RMB</b><b class="cdn"></b><svg width="34" height="34" viewBox="0 0 34 34"><path d="M8.2 11.5A11 11 0 1 1 6 18.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M8.8 4.8v7.2h7.2" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 12.5l8 5-8 5z" fill="currentColor"/></svg><i class="bar"></i></div>';
+    box.insertAdjacentHTML('beforeend', '<div class="s it"><b class="key">WHEEL</b><svg width="34" height="34" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="20" cy="23" r="12"/><path d="M20 11V8M17 6h6"/><path d="M20 23v-7M20 23l5 3"/><path d="M20 13.5v1.5M29.5 23H28M20 32.5V31M10.5 23H12" opacity=".6"/></svg></div>');   // (no item bar here: the watch's own slot, lit while in hand)
     document.body.appendChild(box);
     const stop = document.createElement('div'); stop.id = 'scfStop'; stop.innerHTML = '<i></i>'; document.body.appendChild(stop);
     const vhs = document.createElement('div'); vhs.id = 'scfVHS'; vhs.innerHTML = '<div class="scan"></div><div class="trk"></div><div class="lbl"><span class="tri">&#9664;&#9664;</span> REWIND</div><div class="tc">TAPE -00:00:03.00</div>'; document.body.appendChild(vhs);
     const fl = document.createElement('div'); fl.id = 'scfFl'; document.body.appendChild(fl);
-    H = { box, ts: box.querySelector('.ts'), rw: box.querySelector('.rw'), stop, vhs, fl, tc: vhs.querySelector('.tc'), placeT: 0 };
+    H = { box, it: box.querySelector('.it'), ts: box.querySelector('.ts'), rw: box.querySelector('.rw'), stop, vhs, fl, tc: vhs.querySelector('.tc'), placeT: 0 };
   }
   const cdn = (el, v) => { const t = v > 0 ? String(Math.ceil(v)) : ''; const c = el.querySelector('.cdn'); if (c.textContent !== t) c.textContent = t; };
   function place() {
@@ -115,9 +127,10 @@
   }
   function hud(dt) {
     if (!H) build(); if (!H) return;
-    const show = active() && has() && (held() || st.ts > 0 || !!st.rw);
+    const own = ownHand(), show = active() && has() && (held() || own || st.ts > 0 || !!st.rw);
     H.box.style.display = show ? 'flex' : 'none'; H.box.classList.toggle('in', held());
-    H.ts.style.display = st.o && st.o.stop ? '' : 'none';
+    H.it.style.display = own ? '' : 'none'; H.it.classList.toggle('on', own && held()); H.ts.style.visibility = H.rw.style.visibility = (!own || held() || st.ts > 0 || st.rw) ? '' : 'hidden';
+    H.ts.style.display = st.o && st.o.stop !== false ? '' : 'none';
     if (!show) { H.stop.classList.remove('on'); return; }
     if ((H.placeT -= dt) <= 0) { H.placeT = 0.5; place(); }
     const act = st.ts > 0, cool = !act && st.tsCD > 0, k = act ? st.ts / TS.dur : cool ? 1 - st.tsCD / TS.cd : 1;
@@ -129,12 +142,12 @@
   }
 
   /* ---------------- the powers ---------------- */
-  function endStop(quiet) { if (st.ts > 0) { st.ts = 0; st.tsCD = TS.cd; if (!quiet) SND.off(); } }
+  function endStop(quiet) { if (st.ts > 0) { st.ts = 0; st.tsCD = TS.cd; muffle(false); if (!quiet) SND.off(); } }
   function endRewind() { if (st.rw) { st.rw = null; if (H) H.vhs.classList.remove('on'); } }
   function useStop() {
-    if (!st.o || !st.o.stop) return;
+    if (!st.o || st.o.stop === false) return;
     if (st.ts > 0 || st.tsCD > 0) { SND.deny(); return; }
-    st.ts = TS.dur; st.tickN = Math.ceil(TS.dur); SND.on();
+    st.ts = TS.dur; st.tickN = Math.ceil(TS.dur); SND.on(); muffle(true);
     if (H) { H.stop.classList.remove('go'); void H.stop.offsetWidth; H.stop.classList.add('go'); }
   }
   function useRewind() {
@@ -159,41 +172,79 @@
     if (!st.o) return false; st.seen = now(); dt = Math.min(dt || 0, 0.1);
     const ok = usable();
     if (!ok) { endStop(false); endRewind(); st.hist = []; }
-    if (st.ts > 0) { st.ts -= dt; st.lost += dt; if (Math.ceil(st.ts) < st.tickN) { st.tickN = Math.ceil(st.ts); if (st.tickN > 0) SND.tick(); } if (st.ts <= 0) { st.ts = 0; st.tsCD = TS.cd; SND.off(); } }
+    if (st.ts > 0) { st.ts -= dt; st.lost += dt; if (Math.ceil(st.ts) < st.tickN) { st.tickN = Math.ceil(st.ts); if (st.tickN > 0) SND.tick(); } if (st.ts <= 0) { st.ts = 0; st.tsCD = TS.cd; muffle(false); SND.off(); } }
     else if (st.tsCD > 0) st.tsCD = Math.max(0, st.tsCD - dt);
     if (!st.rw) st.rwCD = Math.max(0, st.rwCD - dt);
     hud(dt);
     if (st.rw) { rewindStep(dt); return true; }
-    if (ok) { st.histT += dt; if (st.histT >= RW.every) { st.histT = 0; try { st.hist.push(st.o.snap().slice()); } catch (e) {} const max = Math.round(RW.back / RW.every) + 1; if (st.hist.length > max) st.hist.splice(0, st.hist.length - max); } }
+    if (ok) { st.histT += dt; if (st.histT >= RW.every) { st.histT = 0; try { const v = st.o.snap().slice(), l = st.hist[st.hist.length - 1]; if (l && Math.hypot(v[0] - l[0], v[1] - l[1], v[2] - l[2]) > 4) st.hist = []; st.hist.push(v); } catch (e) {}   /* (a jump of more than 4 m: a teleport, a wrap, a respawn: the path before it is gone) */ const max = Math.round(RW.back / RW.every) + 1; if (st.hist.length > max) st.hist.splice(0, st.hist.length - max); } }
     return false;
   }
-  function join(o) { st.o = Object.assign({ stop: false }, o); st.simple = null; build(); }
-  function walk(pos, vel, dt, o) {
-    if (!st.simple || st.o !== st.simple.o) {
-      const sm = { pos, vel, o: null };
-      join(Object.assign({ stop: false, snap: () => [sm.pos.x, sm.pos.y, sm.pos.z], load: (a) => { sm.pos.set(a[0], a[1], a[2]); if (sm.vel) sm.vel.set(0, 0, 0); } }, o || {}));
-      sm.o = st.o; st.simple = sm;
-    }
-    st.simple.pos = pos; st.simple.vel = vel;
+  function use(o) { if (st.o !== o) { endRewind(); st.hist = []; st.histT = 0; st.o = o; } build(); }
+  function join(o) { st.ex = Object.assign({ stop: true }, o); st.exSeen = now(); use(st.ex); }
+  function frameEx(dt) { if (!st.ex) return false; st.exSeen = now(); use(st.ex); return frame(dt); }
+  // the hooks' side: one step a frame (a scene may call two hooks in one frame), and never over a scene that joined by hand
+  let lastT = 0;
+  function auto(key, snap, load, dt) {
+    if (OFF) return false;
+    if (st.ex && now() - st.exSeen < 1) return false;
+    if (dt == null) { const t = now(); dt = lastT ? Math.min(0.05, t - lastT) : 0.016; }
+    if (!st.au || st.au.key !== key) st.au = { key, stop: true, snap, load, fid: -1 }; else { st.au.snap = snap; st.au.load = load; }
+    const A = st.au;
+    if (A.fid === st.fid) { if (st.rw && A.last) { try { load(A.last); } catch (e) {} } return !!st.rw; }
+    A.fid = st.fid; lastT = now(); use(A);
+    A.load = (a, end) => { A.last = a; try { load(a, end); } catch (e) {} };
     return frame(dt);
   }
+  const vset = (v, x, y, z) => { if (!v) return; v.x = x; v.y = y; v.z = z; };
+  function walk(pos, vel, dt) { return auto(pos, () => [pos.x, pos.y, pos.z], (a) => { vset(pos, a[0], a[1], a[2]); vset(vel, 0, 0, 0); }, dt); }
+  let FIN = null;
+  function pos(snap, load) { if (!FIN) FIN = {}; FIN.snap = snap; FIN.load = load; }
+  // wrapping the hooks, whichever script defines them first or later (save.js: SCF_FLY, SCF_FLYIN; grapple.js: SCF_PULL)
+  function wrap(name, make) {
+    let orig = window[name], wrapped = orig ? make(orig) : orig;
+    try { Object.defineProperty(window, name, { configurable: true, get: () => wrapped, set: (f) => { orig = f; wrapped = f ? make(f) : f; } }); } catch (e) {}
+  }
+  wrap('SCF_FLY', (f) => function (p, yaw, pitch, dt, vel, base) { if (f.apply(this, arguments)) return true; return !!p && walk(p, vel, dt); });
+  wrap('SCF_PULL', (f) => function (S, p, dt, vel, h) { if (p && !OFF && !(st.ex && now() - st.exSeen < 1) && walk(p, vel, dt)) return true; return f.apply(this, arguments); });
+  wrap('SCF_FLYIN', (f) => function (base) { const r = f.apply(this, arguments); if (r || !FIN) return r; const F = FIN; return auto(F, F.snap, F.load, null) ? { f: 0, s: 0, u: 0, sp: 0 } : null; });
+  (function count() { st.fid++; requestAnimationFrame(count); })();
+
+  /* ---------------- the boss fight's muffle (fb_audio.js setMuffle): while time stands still every sound of the page goes dull ---------------- */
+  const MF = [];
+  function muffle(on) { for (const m of MF) { try { m.f.frequency.setTargetAtTime(on ? 650 : 20000, m.ctx.currentTime, 0.08); } catch (e) {} } }
+  try {
+    const AN = window.AudioNode && AudioNode.prototype, oc = AN && AN.connect, od = AN && AN.disconnect;
+    if (oc && window.AudioDestinationNode) {
+      const mf = (ctx) => { let m = MF.find((q) => q.ctx === ctx); if (!m) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = st.ts > 0 ? 650 : 20000; f.Q.value = 0.7; f.__scfMf = true; oc.call(f, ctx.destination); m = { ctx, f }; MF.push(m); } return m; };
+      AN.connect = function (dst) {
+        if (dst instanceof AudioDestinationNode && !this.__scfMf && !this.__scfOwn) { try { const m = mf(dst.context); oc.call(this, m.f); return dst; } catch (e) {} }
+        return oc.apply(this, arguments);
+      };
+      AN.disconnect = function (dst) {
+        if (dst instanceof AudioDestinationNode && !this.__scfMf) { const m = MF.find((q) => q.ctx === dst.context); if (m) { try { return od.call(this, m.f); } catch (e) { return; } } }
+        return od.apply(this, arguments);
+      };
+    }
+  } catch (e) {}
   // in your hand: left click the time stop, right click the rewind. Caught on the way down, before the scene's own click.
-  const held = () => !!st.o && (st.o.ownHand ? st.own : !!window.Equip && window.Equip.sel() === 'watch');
+  const ownHand = () => !!st.o && (st.o.ownHand || !window.Equip);
+  const held = () => !!st.o && (ownHand() ? st.own : window.Equip.sel() === 'watch');
   addEventListener('mousedown', (e) => {
     if ((e.button !== 0 && e.button !== 2) || !active() || !has() || !held() || !document.pointerLockElement) return;
     e.preventDefault(); e.stopImmediatePropagation();
     if (!usable() || st.rw) { SND.deny(); return; }
-    if (e.button === 0) { if (st.o.stop) useStop(); else SND.deny(); } else useRewind();
+    if (e.button === 0) { if (st.o.stop !== false) useStop(); else SND.deny(); } else useRewind();
   }, true);
   addEventListener('contextmenu', (e) => { if (active() && held()) e.preventDefault(); }, true);
   let wheelAt = 0;
   addEventListener('wheel', (e) => {   // (no item bar: the wheel swaps the gun and the watch)
-    if (!st.o || !st.o.ownHand || !active() || !has() || e.ctrlKey || Math.abs(e.deltaY) < 4) return;
+    if (!ownHand() || !active() || !has() || e.ctrlKey || Math.abs(e.deltaY) < 4) return;
     const t = performance.now(); if (t - wheelAt < 220) { wheelAt = t; return; } wheelAt = t; st.own = !st.own; tone(0.05, 'triangle', 900, 700, 0.06);
   }, { passive: true });
-  addEventListener('keydown', (e) => { if (e.code === 'Digit1' && st.o && st.o.ownHand) st.own = false; });
+  addEventListener('keydown', (e) => { if (e.code === 'Digit1' && ownHand()) st.own = false; });
   window.SCF_WATCH = {
-    has, join, frame, walk,
+    has, join, frame: frameEx, walk, pos,
     held: () => active() && has() && held(),
     frozen: () => st.ts > 0 && active(),
     rewinding: () => !!st.rw,

@@ -19,6 +19,8 @@
 //   noclip     true while Admin settings' Noclip / Free fly is on: through walls, no gravity (ask window.SCF_NOCLIP(); scenes move with SCF_FLY)
 //   adminUsed  true once Admin settings has unlocked all levels in this save, even if it was turned off again
 //   gun        true once the size gun (伸缩枪) at the end of the flooded passages behind the pool has been found (js/sizegun.js: right click flips big / small)
+//   poolSlots  the slots behind the maze's small door filled with balls: bitmask 1 pink, 2 lime, 4 orange (js/poolflood.js); 7 = the lever is there
+//   poolFlood  0 lever not pulled; 1 pulled (the hall filling); 2 full; 3 swum up the shaft to the sewer. Read it through window.SCF_POOL below
 'use strict';
 (function () {
   const KEY = 'scf.saves.v2', OLD = 'scf.save.v1', FORMAT = 'scf-saves';
@@ -87,6 +89,29 @@
       if (made.length) write(); return made;
     },
   };
+  // Admin settings > Scenes (user 2026-12-13): a debug jump straight into one moment of a level (the pool flooding, the Dawn ending...)
+  // runs in a sandbox. SCF_SAVE.sandbox(page) leaves a mark in sessionStorage; arriving on that page, the save being played is copied,
+  // and whatever the page then writes (pool flooded, the ending seen, achievements, a pickup...) is put back to that copy as soon as you
+  // leave the page (writes after that are dropped), and again on the next page or a reload. Leaving the page ends the sandbox.
+  (function () {
+    const KEY_SB = 'scfSandbox', here = location.pathname.split('/').pop() || 'index.html', SV = window.SCF_SAVE;
+    let sb = null, frozen = false; try { sb = JSON.parse(sessionStorage.getItem(KEY_SB) || 'null'); } catch (e) { sb = null; }
+    const keep = () => { try { if (sb) sessionStorage.setItem(KEY_SB, JSON.stringify(sb)); else sessionStorage.removeItem(KEY_SB); } catch (e) {} };
+    function restore() { if (!sb || !sb.data) return; load(); const s = db.slots.find((x) => x.id === sb.id); if (s) { s.data = copy(sb.data); write(); } }
+    if (sb && typeof sb === 'object') {
+      if (sb.page !== here) { restore(); sb = null; keep(); }
+      else if (sb.data) restore();
+      else if (!MENU) { const s = cur(); sb.id = s.id; sb.data = copy(s.data); keep(); }
+      else { sb = null; keep(); }
+    } else sb = null;
+    if (sb) {
+      addEventListener('pagehide', () => { restore(); frozen = true; });
+      addEventListener('pageshow', (e) => { if (e.persisted) frozen = false; });
+      for (const k of ['set', 'add', 'reset']) { const f = SV[k]; SV[k] = function () { if (frozen) return; return f.apply(this, arguments); }; }
+    }
+    SV.sandbox = (page) => { try { sessionStorage.setItem(KEY_SB, JSON.stringify({ page: String(page).split(/[?#]/)[0], t: Date.now() })); return true; } catch (e) { return false; } };
+    SV.inSandbox = () => !!sb;
+  })();
   // Admin settings > Unlimited health (无限血量): true while this save takes no damage. Every combat scene asks this in its damage().
   window.SCF_INFHP = () => !!(window.SCF_SAVE && window.SCF_SAVE.get('infHP'));
   // Admin settings > Noclip / Free fly (穿模自由飞行): true while this save flies through everything. Every scene's walking code asks it first,
@@ -100,20 +125,22 @@
     const m = +s.get('dmgMul'); return dmg * (m > 0 ? m : 1);
   };
   // The three breaches in the stamp (the story's way out): places where the machine hooked the "Alzheimer's" stamp onto his memory.
-  //   cinema  win the projection-booth rhythm level (js/booth.js)      save key breachCinema (old saves: boothSync)
+  //   pool    pull the lever in the playroom's pool hall: the hall floods (SCF_POOL.flooded(), js/poolflood.js)   save key breachPool (Admin; when never written: the flood)
+  //   (user 2026-12-14: the pool's flood replaced the cinema booth as a breach. 'cinema' / breachCinema is still kept, and the booth and
+  //    backstage still set it, but it no longer counts toward the three.)
   //   sat     break relay 0417 on the satellite past the moon station  save key breachSat
   //   hub     reach the top of STAIRS.EXE on the hub computer          save key breachHub (old saves: stairsTop)
-  // The hub computer's su upload goes through only with all NEED (3) of them open (js/pcos.js; user's call 2026-12-08, was 2).
+  // All NEED (3) of them must be open for the root login in the Spire (js/spire.js; user 2026-12-14). The hub computer's su upload no longer checks them.
   // Stamp integrity (hidden; shown once, when the upload is blocked) drops with each: 100 / 71 / 43 / 14.
   // Admin settings can set each one. Read through this, never the raw keys: a key that was never written falls back to the old one.
   // A 'scf-breach' event (detail {id, on}) goes out on window when one changes.
   (function () {
-    const KEYS = { cinema: 'breachCinema', sat: 'breachSat', hub: 'breachHub' }, OLD = { cinema: 'boothSync', hub: 'stairsTop' };
-    const IDS = ['cinema', 'sat', 'hub'], STAMP = [100, 71, 43, 14];
+    const KEYS = { pool: 'breachPool', cinema: 'breachCinema', sat: 'breachSat', hub: 'breachHub' }, OLD = { cinema: 'boothSync', hub: 'stairsTop' };
+    const IDS = ['pool', 'sat', 'hub'], STAMP = [100, 71, 43, 14];
     const S = () => window.SCF_SAVE;
     const B = {
       IDS, NEED: 3,
-      has(id) { const s = S(); if (!s || !KEYS[id]) return false; const v = s.get(KEYS[id]); if (v === undefined || v === null) return !!(OLD[id] && s.get(OLD[id])); return !!v; },
+      has(id) { const s = S(); if (!s || !KEYS[id]) return false; const v = s.get(KEYS[id]); if (v === undefined || v === null) { if (id === 'pool') return !!(window.SCF_POOL && window.SCF_POOL.flooded()); return !!(OLD[id] && s.get(OLD[id])); } return !!v; },
       set(id, on) { const s = S(); if (!s || !KEYS[id]) return false; on = on === undefined ? true : !!on; const was = B.has(id); s.set(KEYS[id], on);
         if (was !== on) { try { window.dispatchEvent(new CustomEvent('scf-breach', { detail: { id, on } })); } catch (e) {} } return true; },
       list: () => IDS.filter((id) => B.has(id)),
@@ -122,6 +149,20 @@
       canUpload: () => B.count() >= B.NEED,
     };
     window.SCF_BREACH = B; window.SCF_STAMP = B;
+  })();
+  // The pool's end as one game state (js/poolflood.js; user 2026-12-13): once the lever is pulled, the playroom's pool hall is full of water
+  // and the lever is down for good, in this save, however you come back to it (level select, Continue / Load, the TV maze, a reload).
+  //   slots()    the bitmask of slots filled (poolSlots)     lever()  true when the lever is on the wall (all three slots, or already pulled)
+  //   flooded()  true once the lever has been pulled          stage()  0 nothing yet, 1 lever up, 2 flooded, 3 gone on up the shaft
+  window.SCF_POOL = (function () {
+    const S = () => window.SCF_SAVE, n = (k) => { const s = S(); return s ? (+s.get(k) | 0) : 0; };
+    const P = {
+      slots: () => n('poolSlots') & 7,
+      flooded: () => n('poolFlood') >= 1,
+      lever: () => P.slots() === 7 || P.flooded(),
+      stage: () => (n('poolFlood') >= 3 ? 3 : P.flooded() ? 2 : P.slots() === 7 ? 1 : 0),
+    };
+    return P;
   })();
   window.SCF_NOCLIP = () => !!(window.SCF_SAVE && window.SCF_SAVE.get('noclip'));
   const FK = new Set();
@@ -145,3 +186,6 @@
     return true;
   };
 })();
+// the pocket watch's time stop and rewind (js/watch.js) on every page: it wraps SCF_FLY / SCF_PULL / SCF_FLYIN above, so every scene
+// that has the noclip check in its movement code has the watch too (nothing else to add for a new scene)
+if (!window.SCF_WATCH && !document.querySelector('script[src*="js/watch.js"]')) { const w = document.createElement('script'); w.src = (document.currentScript && document.currentScript.src ? document.currentScript.src.replace(/save\.js(\?.*)?$/, 'watch.js') : 'js/watch.js'); document.head.appendChild(w); }

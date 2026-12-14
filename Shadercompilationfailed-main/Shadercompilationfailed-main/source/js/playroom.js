@@ -654,7 +654,9 @@ MZ.x0 = GR.x - (MZ.IN + 0.5) * MZ.C; MZ.x1 = MZ.x0 + MZ.NX * MZ.C; MZ.z1 = MZ.z0
 let PF = null;   // js/poolflood.js: the small door and the slots behind it, the lever, the flood (made below, with the maze)
 const inMaze = (x, z) => (z > PZ1 - 0.02 && z < MZ.z1 + 0.05 && x > MZ.x0 - 0.05 && x < MZ.x1 + 0.05) || (!!PF && PF.inNook(x, z));
 // the second, much smaller door: in the outer wall of one cell on the maze's right-hand side, halfway along (user 2026-12-13)
-const SDOOR = { cell: 4 * MZ.NX + 6, x: MZ.x1 - 0.035, z: MZ.z0 + 4.5 * MZ.C, y0: MZ.y0 };
+// the small door to the ball slots (js/poolflood.js): in the end wall of the dead end at cell (4, 2), looking on to +z (user 2026-12-13: more hidden there).
+// Behind that wall, cell (4, 3) gets a thicker wall (a slab, SDOOR.slab deep) to hold the shaft down to the slot room under the floor.
+const SDOOR = { cell: 2 * MZ.NX + 4, back: 3 * MZ.NX + 4, x: MZ.x0 + 4.5 * MZ.C, z: MZ.z0 + 3 * MZ.C - 0.035, y0: MZ.y0, fx: 0, fz: 1, slab: 0.21 };
 let lifebuoy;
 (function buildPool() {
   const rows = Math.round(-PBOT / TILE), lenCols = Math.round((PZ1 - PZ0) / TILE), widCols = Math.round(2 * PX / TILE);
@@ -793,7 +795,7 @@ let pfFade = 0;
   const cx = (c) => x0 + (c % NX + 0.5) * C, cz = (c) => z0 + (((c / NX) | 0) + 0.5) * C, ym = (y0 + y1) / 2;
   gun.x = cx(far); gun.z = cz(far); gun.y = y0 + 0.07; SHAFT.x = gun.x; SHAFT.z = gun.z;
   // light, baked into the tiles: the pool's glow coming in at the pipe, a few dim green portholes along the way, the gun's glow
-  const lights = [{ x: GR.x, y: GR.y, z: z0 - 0.15, c: [0.42, 0.85, 0.78], r: 0.5, cell: IN }, { x: SDOOR.x - 0.02, y: SDOOR.y0 + 0.12, z: SDOOR.z, c: [0.42, 0.26, 0.2], r: 0.2, cell: SDOOR.cell }];   // (a warm glow out of the small door)
+  const lights = [{ x: GR.x, y: GR.y, z: z0 - 0.15, c: [0.42, 0.85, 0.78], r: 0.5, cell: IN }];   // (the small door to the ball slots stays dark and shut: js/poolflood.js)
   const lamps = [];
   for (const f of [0.28, 0.52, 0.76]) { const c = path[Math.max(1, Math.min(path.length - 2, Math.round(f * (path.length - 1))))]; if (!lamps.includes(c)) lamps.push(c); }
   lamps.forEach((c, k) => { const fade = 1 - 0.28 * k; lights.push({ x: cx(c), y: y1 - 0.1, z: cz(c), c: [0.20 * fade, 0.55 * fade, 0.36 * fade], r: 0.42, cell: c, lamp: true }); });
@@ -820,7 +822,8 @@ let pfFade = 0;
   const H2 = y1 - y0, WT = 0.07, WH = WT / 2;   // WT: how thick the walls are
   for (let c = 0; c < NX * NZ; c++) {
     const i = c % NX, j = (c / NX) | 0, xa = x0 + i * C, za = z0 + j * C;
-    quad([xa, y0, za], [C, 0, 0], [0, 0, C], [0, 1, 0], c);            // floor
+    if (c === SDOOR.back) { const d = WT / 2 + SDOOR.slab; quad([xa, y0, za + d], [C, 0, 0], [0, 0, C - d], [0, 1, 0], c); }   // (no floor under the slab: the shaft to the slot room goes down through it)
+    else quad([xa, y0, za], [C, 0, 0], [0, 0, C], [0, 1, 0], c);            // floor
     if (c !== far) quad([xa, y1, za], [C, 0, 0], [0, 0, C], [0, -1, 0], c);           // ceiling
     else {   // the dead end with the gun: its ceiling has the square mouth of the shaft in the middle
       const hs = SHAFT.hs, hx0 = cx(c) - hs, hx1 = cx(c) + hs, hz0 = cz(c) - hs, hz1 = cz(c) + hs;
@@ -831,9 +834,9 @@ let pfFade = 0;
     }
     // the walls have a thickness (WT): each face stands WH in from the line between two cells, and stops WH short of the corners, where a post fills in
     if (wx[j * (NX + 1) + i]) quad([xa + WH, y0, za + WH], [0, 0, C - WT], [0, H2, 0], [1, 0, 0], c);
-    if (wx[j * (NX + 1) + i + 1] && c !== SDOOR.cell) quad([xa + C - WH, y0, za + WH], [0, 0, C - WT], [0, H2, 0], [-1, 0, 0], c);
-    if (wz[(j + 1) * NX + i]) quad([xa + WH, y0, za + C - WH], [C - WT, 0, 0], [0, H2, 0], [0, 0, -1], c);
-    if (wz[j * NX + i] && c !== IN) quad([xa + WH, y0, za + WH], [C - WT, 0, 0], [0, H2, 0], [0, 0, 1], c);
+    if (wx[j * (NX + 1) + i + 1]) quad([xa + C - WH, y0, za + WH], [0, 0, C - WT], [0, H2, 0], [-1, 0, 0], c);
+    if (wz[(j + 1) * NX + i] && c !== SDOOR.cell) quad([xa + WH, y0, za + C - WH], [C - WT, 0, 0], [0, H2, 0], [0, 0, -1], c);
+    if (wz[j * NX + i] && c !== IN && c !== SDOOR.back) quad([xa + WH, y0, za + WH], [C - WT, 0, 0], [0, H2, 0], [0, 0, 1], c);
   }
   // a square post wherever walls end or meet: a wall that stops in the middle of the maze shows a solid end, not a paper edge.
   // Each post shows only its sides that no wall runs into, and none that face out of the maze.
@@ -858,16 +861,20 @@ let pfFade = 0;
     }
     const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(cp, 3)); addCollider(cg, null);
   }
-  // the small door's cell: its outer wall, with the little arched opening in it (js/poolflood.js builds what is behind)
+  // the small door's dead end: its end wall, with the little arched opening in it (js/poolflood.js builds what is behind)
   {
-    const c = SDOOR.cell, j = (c / NX) | 0, za = z0 + j * C, sh = new THREE.Shape();
-    sh.moveTo(za + WH, y0); sh.lineTo(za + C - WH, y0); sh.lineTo(za + C - WH, y1); sh.lineTo(za + WH, y1); sh.closePath(); sh.holes.push(PF.doorShape());
+    const c = SDOOR.cell, i = c % NX, xa = x0 + i * C, sh = new THREE.Shape();
+    sh.moveTo(xa + WH, y0); sh.lineTo(xa + C - WH, y0); sh.lineTo(xa + C - WH, y1); sh.lineTo(xa + WH, y1); sh.closePath(); sh.holes.push(PF.doorShape());
     const g = new THREE.ShapeGeometry(sh, 16).toNonIndexed(), pa = g.attributes.position.array, cp = [];
     for (let k = 0; k < pa.length; k += 9) {
-      const v = [0, 1, 2].map((m) => [SDOOR.x, pa[k + m * 3 + 1], pa[k + m * 3]]);
-      tri(v[0], v[1], v[2], [-1, 0, 0], c); cp.push(...v[0], ...v[1], ...v[2]);
+      const v = [0, 1, 2].map((m) => [pa[k + m * 3], pa[k + m * 3 + 1], SDOOR.z]);
+      tri(v[0], v[2], v[1], [0, 0, -1], c); cp.push(...v[0], ...v[1], ...v[2]);
     }
     const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(cp, 3)); addCollider(cg, null);
+    // and the far side of that wall, in the next cell: thicker (the slab), its face and its open end
+    const b = SDOOR.back, bx = x0 + (b % NX) * C, bz = z0 + ((b / NX) | 0) * C, T = SDOOR.slab;
+    quad([bx + WH, y0, bz + WH + T], [C - WT, 0, 0], [0, H2, 0], [0, 0, 1], b);
+    quad([bx + WH, y0, bz + WH], [0, 0, T], [0, H2, 0], [-1, 0, 0], b, 1);
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); geo.setAttribute('light', new THREE.Float32BufferAttribute(Lc, 3));
@@ -1026,6 +1033,7 @@ function segPierced() {
 }
 function groundMin(x, z) {
   if (inBasin(x, z)) return z < PSTEP ? PSHALLOW * (z - PZ0) / (PSTEP - PZ0) : PSHALLOW + (PDEEP - PSHALLOW) * (z - PSTEP) / (PZ1 - PSTEP);
+  if (PF && PF.inNook(x, z)) return -9;   // the small door's way down to the slot room, under the maze floor: its own walls hold you
   if (inMaze(x, z)) return -2.7;   // under the deck, the flooded maze: its own floor holds you
   if (z < Z0 || x > RX) return 2.0;
   return 0;
@@ -1069,6 +1077,8 @@ function tryMantle(dx, dz) {
   }
   return false;
 }
+// the first time in the water (once per save, user 2026-12-13): a Tips box where the objective sits, C to dive, then it fades (js/objective.js)
+function diveTip() { if (SAVE.get('tipDive') || !window.SCF_OBJ || !SCF_OBJ.tip) return; SAVE.set('tipDive', 1); SCF_OBJ.tip('Tips', [['C', 'Dive']], 5000); }
 function collidePlayer(dt) {
   const p = player.pos, v = player.vel, r = PR; _capR = r;
   const top = Math.max(player.h - r, r + 0.005);
@@ -1121,7 +1131,7 @@ function stepPlayer(dt) {
   const il = Math.hypot(fw, st); if (il > 1) { fw /= il; st /= il; }
   const sprint = keys.ShiftLeft || keys.ShiftRight;
   const wtop = waterAt(p.x, p.y, p.z), depth = wtop === null ? -1 : wtop - p.y;
-  if (!player.swim && depth > 1.1 * PS) { player.swim = true; v.y *= 0.35; player.crouch = false; cToggledOn = false; }
+  if (!player.swim && depth > 1.1 * PS) { player.swim = true; v.y *= 0.35; player.crouch = false; cToggledOn = false; diveTip(); }
   else if (player.swim && depth < 0.95 * PS) player.swim = false;
 
   if (player.swim) {
@@ -1349,7 +1359,7 @@ function ballStep(dt) {
     if (tk >= 0) {
       const T = TUN[tk], dirn = bOut[i] ? -1 : 1;
       bv[o] += T.ix * 3.2 * dirn * dt; bv[o + 2] += T.iz * 3.2 * dirn * dt;        // something draws it in, then lets it go
-      if (!bIn[i]) { bIn[i] = 1; tintBall(i, 0.015); if (!bOut[i] && !(MIR && MIR.on)) { if (dread >= 8 && grade.uniforms.uGray.value > 0.97) startTeleport(); dread++; if (dread === 1) { musicDead = true; tapeStop(); grade.uniforms.uGray.value = 0.38; grade.uniforms.uHappy.value = 0; } try { wail(tk); } catch (e) { /* sound is optional */ } } }
+      if (!bIn[i]) { bIn[i] = 1; tintBall(i, 0.015); if (!bOut[i] && !(MIR && MIR.on)) { if (dread >= DREAD_N - 1 && grade.uniforms.uGray.value > 0.97) startTeleport(); dread++; glitchKick(); if (dread === 1) { musicDead = true; tapeStop(); grade.uniforms.uGray.value = 0.38; grade.uniforms.uHappy.value = 0; } try { wail(tk); } catch (e) { /* sound is optional */ } } }
       if (!bOut[i] && (bp[o] - T.mx) * T.ix + (bp[o + 2] - T.mz) * T.iz > BALL_D) {
         const B = TUN[1 - tk], u = (bp[o] - T.mx) * -T.iz + (bp[o + 2] - T.mz) * T.ix, sp = Math.max(2.4, Math.hypot(bv[o], bv[o + 2]));
         bp[o] = B.mx + B.ix * BALL_D + B.iz * u; bp[o + 2] = B.mz + B.iz * BALL_D - B.ix * u; bv[o] = -B.ix * sp; bv[o + 2] = -B.iz * sp; bOut[i] = 1;
@@ -1440,11 +1450,15 @@ function throwBall() {
   bv[o] = _cd.x * THROW + player.vel.x * 0.5; bv[o + 1] = _cd.y * THROW + 2.0; bv[o + 2] = _cd.z * THROW + player.vel.z * 0.5; ballMaxV2 = 400;
   bscl[held] = 1; wake(held); thrown = held; thrownT = 0.3; held = -1;
 }
+// a ball is carried in the LEFT hand (user 2026-12-14): the item in the right hand stays in view and usable; js/inspect.js does not draw
+// its own left-hand item meanwhile
+window.SCF_LEFTBUSY = () => held >= 0;
 function holdBall(dt) {
   if (held < 0) return; camera.getWorldDirection(_cd); const c = camera.position, o = held * 3;
   const rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
   const sk = scaleK; bscl[held] = sk;   // shrunk, the ball in your hand shrinks with you
-  const tx = c.x + (_cd.x * 0.32 + rx * 0.13) * sk, ty = c.y + (_cd.y * 0.32 - 0.1) * sk, tz = c.z + (_cd.z * 0.32 + rz * 0.13) * sk, k = heldSnap ? 1 : 1 - Math.exp(-22 * dt); heldSnap = false;
+  const tx = c.x + (_cd.x * 0.32 - rx * 0.17) * sk, ty = c.y + (_cd.y * 0.32 - 0.12) * sk, tz = c.z + (_cd.z * 0.32 - rz * 0.17) * sk,   // in the left hand (user 2026-12-14): the right keeps its item
+    k = heldSnap ? 1 : 1 - Math.exp(-22 * dt); heldSnap = false;
   bp[o] += (tx - bp[o]) * k; bp[o + 1] += (ty - bp[o + 1]) * k; bp[o + 2] += (tz - bp[o + 2]) * k; bv[o] = bv[o + 1] = bv[o + 2] = 0;
 }
 
@@ -1452,6 +1466,7 @@ function holdBall(dt) {
 /* the voice in the tunnels (synthesised: low wail + sobbing, far off) */
 /* ------------------------------------------------------------------ */
 let AC = null, acOut = null, acRev = null, acNoise = null, wailAt = -99, dread = 0;   // dread = balls swallowed so far
+const DREAD_N = 5;   // the ball that brings the room down (user 2026-12-13: 5, was 9)
 const AH = [[620, 5, 1], [1050, 7, 0.5], [2500, 8, 0.06]], OO = [[320, 6, 1], [800, 8, 0.45], [2400, 8, 0.05]], SCR = [[1150, 4, 1], [2300, 5, 0.8], [3300, 6, 0.45]];
 function initAudio() {
   if (AC) { if (AC.state === 'suspended') AC.resume().catch(() => {}); return; }
@@ -1483,10 +1498,10 @@ function breath(dst, t, dur, freq, peak) {
   const g = AC.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + dur * 0.35); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   src.connect(bf); bf.connect(g); g.connect(dst); src.start(t, Math.random()); src.stop(t + dur + 0.05);
 }
-// k = 0 for the second ball, 1 from the eighth on: lower, longer, nearer, more of them, then the screaming starts
+// k = 0 for the second ball, 1 from the fourth on: lower, longer, nearer, more of them, then the screaming starts
 function wail(tk) {
   if (!AC || AC.state !== 'running' || dread < 2) return;   // the first ball only kills the music
-  const k = clamp((dread - 2) / 6, 0, 1);
+  const k = clamp((dread - 2) / (DREAD_N - 3), 0, 1);
   if (AC.currentTime < wailAt + 8 - 5 * k) return; wailAt = AC.currentTime;
   const T = TUN[tk], c = camera.position, dx = T.mx - c.x, dz = T.mz - c.z, dist = Math.hypot(dx, dz) || 1;
   const pan0 = clamp((dx * Math.cos(player.yaw) - dz * Math.sin(player.yaw)) / dist, -1, 1) * 0.7;
@@ -1687,8 +1702,35 @@ function startTeleport() {
   if (hum) { try { hum.g.gain.value = 0; } catch (e) {} }
   startCollapse();   // the playroom caves in on you in black and white blocks; the collapse section below sends you on to level1.html
 }
+// the glitch (user 2026-12-13): with every ball the tunnels take, the room loses its materials in bursts, the game's own "material missing"
+// glitch (js/glitch.js + js/glitch3.js: bare grey model, some of it missing-texture magenta, driven by window.SCF_GB). Each ball sets one off
+// at once; then they come back by themselves, reaching further, with more magenta, more often and for longer the more balls are gone.
+const GL = { k: 0, until: 0, next: 0, flick: 0, on: false, mine: false };
+function glitchBurst(k, ms) { const t = performance.now(); GL.k = Math.max(k, t < GL.until ? GL.k : 0); GL.until = Math.max(GL.until, t + ms); GL.flick = 0; }
+// glass, water, see-through skins and unlit bits stay as they are: turned to plain grey they would close the room off (js/glitch3.js skips userData.noGlitch)
+let glMarked = 0;
+function glitchMark() {
+  if (performance.now() - glMarked < 3000) return; glMarked = performance.now();
+  scene.traverse((o) => { if (!o.isMesh || o.userData.noGlitch) return; const ms = Array.isArray(o.material) ? o.material : [o.material];
+    if (ms.some((m) => m && (m.isMeshBasicMaterial || m.vertexColors || m.transparent || m.transmission > 0 || m.side === THREE.BackSide || m.depthWrite === false))) o.userData.noGlitch = true; });   // (unlit and vertex-coloured bits too: one of them, plain grey, closes off the view)
+}
+function glitchKick() { glitchMark(); const k = clamp(dread / (DREAD_N - 1), 0, 1); glitchBurst(0.25 + 0.75 * k, 500 + 1500 * k); GL.next = performance.now() + 2500; }
+function updateGlitch(now) {
+  const GB = window.SCF_GB; if (!GB) return;
+  const story = window.SCF_GLITCH && SCF_GLITCH.active && SCF_GLITCH.active();
+  const on = dread > 0 && !leaving && RH.k < 0.2 && !PF.flooding() && !(MIR && MIR.on) && !story;
+  if (on && now >= GL.next) { const k = clamp(dread / (DREAD_N - 1), 0, 1); glitchBurst((0.15 + 0.85 * k) * (0.7 + 0.3 * Math.random()), 250 + 1400 * k * (0.5 + Math.random())); GL.next = now + (7000 - 5500 * k) * (0.5 + Math.random()); }
+  if (on && now < GL.until) {
+    if (now >= GL.flick) {   // it stutters: on, off, on, a new set of surfaces each time
+      GL.on = !GL.on || Math.random() < 0.6; GL.flick = now + (GL.on ? 90 + Math.random() * 220 : 40 + Math.random() * 90);
+      GB.seed = Math.floor(Math.random() * 977);
+    }
+    if (GL.on) glitchMark(); GB.r = GL.on ? 1.2 + 14 * GL.k * GL.k : 0; GB.mag = GL.on ? 0.06 + 0.3 * GL.k : 0; GL.mine = true;
+  } else if (GL.mine && !story) { GB.r = 0; GB.mag = 0; GL.mine = false; GL.on = false; }
+}
 function updateDread(dt, now) {
-  const wild = dread >= 3 && !leaving;
+  updateGlitch(now);
+  const wild = dread >= 2 && !leaving;
   if (wild) {
     startHum();
     for (const L of lamps) {
@@ -1702,7 +1744,7 @@ function updateDread(dt, now) {
 }
 
 /* ------------------------------------------------------------------ */
-/* the collapse: once the ninth ball is gone the playroom shows what   */
+/* the collapse: once the fifth ball is gone the playroom shows what   */
 /* it was built of — black and white blocks — and comes down on you    */
 /* ------------------------------------------------------------------ */
 const CS = 0.6, CB = 0.58;                                   // grid cell, block edge
@@ -2074,7 +2116,7 @@ function openRiverDoor(quiet) {
 const corrDark = () => { const w = RH.corrW(player.pos); return w < 0 ? 0 : sstep(RH.CORR.W0 - 3.5, RH.CORR.W0 - 0.15, w); };
 function riverPortal() {
   const p = player.pos, v = player.vel, w = RH.corrW(p); if (w < 0) return;
-  loadStore(); if (w <= RH.CORR.W0) return;
+  loadStore(); if (w <= RH.CORR.W0 && !window.__cinemaJump) return;   // (the level-select hall's CINEMA line hands over at once, without a step)
   const C = RH.CORR, st = { w, u: RH.corrU(p), y: Math.max(0, p.y - RH.corrFloor), yawRel: player.yaw - C.yawIn, pitch: player.pitch, vin: v.x, vlat: v.z, vy: v.y, h: player.h, crouch: player.crouch, small, scale: scaleK, held: Object.keys(keys).filter((k) => keys[k]) };
   if (window.__cinemaJump) { st.w = 2 * C.W0 - 1.0; st.yawRel = 0; st.vin = st.vlat = st.vy = 0; }   // the level-select hall's CINEMA line: come out a metre behind the hall's exit door
   if (window.__storeStartCinema && window.__storeReady && !window.__storeFailed && window.__storeStartCinema(st)) {
@@ -2174,7 +2216,7 @@ function frame(now) {
   else if (gunHint) { gunHint = false; epEl.style.display = 'none'; }
   if (MIR.on && epEl.style.display === 'block') epEl.style.left = (innerWidth - parseFloat(epEl.style.left)) + 'px';   // in the mirror the picture is the other way round
   grade.uniforms.uHappy.value += ((dread === 0 ? 1 : 0) - grade.uniforms.uHappy.value) * Math.min(1, dt * 6);
-  grade.uniforms.uGray.value += ((dread === 0 ? 0 : Math.min(1, 0.38 + 0.62 * (dread - 1) / 7)) * (1 - RH.k) - grade.uniforms.uGray.value) * Math.min(1, dt * 0.8);   // the river hall keeps its colour
+  grade.uniforms.uGray.value += ((dread === 0 ? 0 : Math.min(1, 0.38 + 0.62 * (dread - 1) / (DREAD_N - 2))) * (1 - RH.k) - grade.uniforms.uGray.value) * Math.min(1, dt * 0.8);   // the river hall keeps its colour
   updateDread(dt, now);
   grade.uniforms.uDark.value += (inTunnel - grade.uniforms.uDark.value) * Math.min(1, dt * 3);
   if (CL) updateCollapse(dt, now);
@@ -2187,11 +2229,12 @@ requestAnimationFrame(frame);
   const h = location.hash, D = PF.door, put = (x, y, z, yaw, pitch) => { player.pos.set(x, y, z); player.vel.set(0, 0, 0); player.yaw = yaw; player.pitch = pitch; player.mode = 'walk'; placeCamera(0); };
   const grab = (c) => { for (let i = 0; i < NB; i++) if (!bfix[i] && ballPal[i] === c) { held = i; bsleep[i] = 0; heldSnap = true; return; } };
   window.__pr.pf = PF; window.__pr.grab = grab; window.__pr.balls = () => { let a = 0, s = 0, my = 0; for (let i = 0; i < NB; i++) { if (!bsleep[i]) a++; my = Math.max(my, bp[i * 3 + 1]); } return [a, my]; };
-  if (h === '#smalldoor') { put(D.x - 0.3, D.y0 + 0.02, D.z, -Math.PI / 2, 0.05); grab(0); }
-  if (h === '#slots') { if (!SAVE.get('gun')) SAVE.set('gun', true); small = true; SAVE.set('small', true); setScale(0.42); put(5.38, D.y0 + 0.01, D.z, -Math.PI / 2, 0.0); grab(0); }
+  if (h === '#smalldoor') { const a = PF.doorAt(-0.3, 0.02, 0); put(a.x, a.y, a.z, PF.doorYaw, 0.05); grab(0); }
+  if (h === '#slots') { if (!SAVE.get('gun')) SAVE.set('gun', true); small = true; SAVE.set('small', true); setScale(0.42); const a = PF.doorAt(0.25, -0.46, 0); put(a.x, a.y, a.z, PF.doorYaw, 0.0); grab(0); }
   if (h === '#lever') { PF.debug.setMask(7); put(PF.lever.x - 0.2, 0.01, PF.lever.z - 0.85, Math.PI + 0.2, 0.05); }
   if (h === '#flood') { PF.debug.setMask(7); put(4.0, 0.01, 23.6, 0.75, 0.25); setTimeout(() => PF.debug.startFlood(false), 800); }
   if (h === '#floodfull') { PF.debug.setMask(7); PF.debug.setFull(); put(CEIL_HOLE.x + 0.6, H - 0.6, CEIL_HOLE.z + 0.6, 0.6, 0.9); }
 }
 // playroom.html#collapse: skip the puzzle and watch the room come down (for testing the transition)
-if (location.hash === '#collapse') setTimeout(() => { dread = 9; grade.uniforms.uGray.value = 1; startTeleport(); }, 1200);
+window.__pr.dread = (n) => { dread = n; if (n === 1) { musicDead = true; tapeStop(); } glitchKick(); };   // (testing: as if n balls were gone)
+if (location.hash === '#collapse') setTimeout(() => { dread = DREAD_N; grade.uniforms.uGray.value = 1; startTeleport(); }, 1200);

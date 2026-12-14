@@ -314,16 +314,66 @@ const WALL = {};
   m.userData.act = { label: 'Patient list', reach: 9, run: () => say(T.granted ? 'S-0417. ROOT SESSION. LINK CHAIR READY.' : 'S-0417. RE-ADMIT SCHEDULED.') }; WALL.hit = m;
   WALL.ids = []; for (let i = 0; i < 400; i++) WALL.ids.push('S-' + String(1000 + Math.floor(Math.random() * 8999)).padStart(4, '0'));
 }
+/* ---------------- the three hooks in the stamp, as the spire sees them ---------------- */
+// The root login here goes through only once all three are broken (user 2026-12-14: the gate is at the Spire's root login, not at the hub
+// computer). The pool's hook is the pool hall's flood (SCF_BREACH 'pool': the lever pulled; user 2026-12-14, it replaced the cinema), the level
+// select's is STAIRS.EXE on its computer ('hub'), the satellite's is relay 0417 ('sat'). On the screens each is a logo: red with a cross
+// while it holds, green with a tick under it once it is broken. Original line drawings, no marks of anyone's.
+const HOOKS = [
+  { id: 'pool', logo: 'pool', label: 'POOL', hint: 'The pool hall is still dry.' },
+  { id: 'hub', logo: 'hub', label: 'LEVEL SELECT', hint: 'There is still a top to the stairs.' },
+  { id: 'sat', logo: 'sat', label: 'RELAY 0417', hint: 'Something above the moon is still broadcasting.' },
+];
+const hookOK = (h) => { try { return !!(window.SCF_BREACH && window.SCF_BREACH.has(h.id)); } catch (e) { return false; } };
+const hooksAll = () => HOOKS.every(hookOK);
+const HOOK_RED = '#ff3b3b', HOOK_GREEN = '#5dff8f';
+// one logo, centred on (cx, cy), about s across
+function drawLogo(g, kind, cx, cy, s, col) {
+  g.save(); g.translate(cx, cy); g.strokeStyle = col; g.fillStyle = col; g.lineWidth = Math.max(2, s * 0.045); g.lineCap = 'round'; g.lineJoin = 'round';
+  const r = s / 2;
+  if (kind === 'pool') {   // a pool ladder going down into water
+    g.strokeRect(-r, -r, s, s);
+    for (const x of [-0.28, 0.28]) { g.beginPath(); g.moveTo(x * s - r * 0.22, -r * 0.62); g.quadraticCurveTo(x * s, -r * 0.95, x * s + r * 0.04, -r * 0.55); g.lineTo(x * s + r * 0.04, r * 0.05); g.stroke(); }
+    for (const y of [-0.3, -0.05]) { g.beginPath(); g.moveTo(-0.28 * s + r * 0.04, y * s); g.lineTo(0.28 * s + r * 0.04, y * s); g.stroke(); }
+    for (let k = 0; k < 3; k++) { const y = r * (0.25 + k * 0.24); g.beginPath(); for (let i = 0; i <= 20; i++) { const x = -r * 0.82 + i * r * 0.082, yy = y + Math.sin(i * 0.95 + k) * r * 0.06; i ? g.lineTo(x, yy) : g.moveTo(x, yy); } g.stroke(); }
+  } else if (kind === 'hub') {   // the white screen standing on the grass, three lines on it
+    g.strokeRect(-r * 0.78, -r * 0.92, r * 1.56, r * 1.25);
+    for (let i = 0; i < 3; i++) { const w = [0.9, 1.2, 0.7][i] * r * 0.8; g.fillRect(-w / 2, -r * (0.66 - i * 0.32), w, r * 0.12); }
+    g.beginPath(); g.moveTo(-r * 0.3, r * 0.33); g.lineTo(-r * 0.3, r * 0.62); g.moveTo(r * 0.3, r * 0.33); g.lineTo(r * 0.3, r * 0.62); g.stroke();
+    g.beginPath(); g.moveTo(-r, r * 0.62); g.lineTo(r, r * 0.62); g.stroke();
+    for (let i = 0; i < 6; i++) { const x = -r * 0.85 + i * r * 0.34; g.beginPath(); g.moveTo(x, r * 0.62); g.lineTo(x + r * 0.05, r * 0.82); g.moveTo(x + r * 0.1, r * 0.62); g.lineTo(x + r * 0.06, r * 0.82); g.stroke(); }
+  } else {   // the relay: a body, two panels, a dish
+    g.strokeRect(-r * 0.2, -r * 0.2, r * 0.4, r * 0.4);
+    for (const sx of [-1, 1]) { g.strokeRect(sx > 0 ? r * 0.38 : -r * 0.98, -r * 0.24, r * 0.6, r * 0.48); g.beginPath(); g.moveTo(sx * r * 0.2, 0); g.lineTo(sx * r * 0.38, 0); g.moveTo(sx * r * 0.68, -r * 0.24); g.lineTo(sx * r * 0.68, r * 0.24); g.stroke(); }
+    g.beginPath(); g.moveTo(0, -r * 0.2); g.lineTo(0, -r * 0.42); g.stroke();
+    g.beginPath(); g.arc(0, -r * 0.42 - r * 0.32, r * 0.42, Math.PI * 0.2, Math.PI * 0.8); g.stroke();
+    g.beginPath(); g.moveTo(0, -r * 0.42); g.lineTo(0, -r * 0.78); g.stroke(); g.beginPath(); g.arc(0, -r * 0.8, r * 0.05, 0, Math.PI * 2); g.fill();
+  }
+  g.restore();
+}
+// the logo with its state: a cross over it while the hook holds; a tick under it once it is broken. Then its name.
+function drawHook(g, h, cx, cy, s, time, label) {
+  const ok = hookOK(h), col = ok ? HOOK_GREEN : HOOK_RED;
+  g.save(); g.shadowColor = col; g.shadowBlur = s * 0.08; drawLogo(g, h.logo, cx, cy, s, col);
+  const r = s / 2, lw = Math.max(3, s * 0.07); g.lineWidth = lw; g.lineCap = 'round'; g.strokeStyle = col;
+  if (!ok) { if (Math.sin(time * 4) > -0.6) { g.beginPath(); g.moveTo(cx - r * 1.05, cy - r * 1.05); g.lineTo(cx + r * 1.05, cy + r * 1.05); g.moveTo(cx + r * 1.05, cy - r * 1.05); g.lineTo(cx - r * 1.05, cy + r * 1.05); g.stroke(); } }
+  else { const y = cy + r * 1.42; g.beginPath(); g.moveTo(cx - r * 0.28, y); g.lineTo(cx - r * 0.06, y + r * 0.22); g.lineTo(cx + r * 0.34, y - r * 0.2); g.stroke(); }
+  g.restore();
+  if (label) { g.fillStyle = col; g.textAlign = 'center'; g.textBaseline = 'top'; fitText(g, h.label, cx, cy + r * (ok ? 1.78 : 1.3), Math.round(s * 0.2), s * 1.5, MONO); g.textAlign = 'left'; }
+}
 function paintWall(time) {
   const g = WALL.tex.userData.g, W = 1600, H = 600; g.fillStyle = '#030607'; g.fillRect(0, 0, W, H);
   g.font = '34px "VT323","Courier New",monospace'; g.textBaseline = 'top';
-  const off = (time * 22) % 40, cols = 3;
+  const off = (time * 22) % 40;
   g.fillStyle = 'rgba(120,200,170,0.42)';
-  for (let c = 0; c < cols; c++) for (let r = -1; r < 15; r++) {
-    const i = (Math.floor(time * 22 / 40) + r + c * 37) % WALL.ids.length, y = r * 40 - off + 70;
+  for (let r = -1; r < 15; r++) {   // the other subjects, one column on the right
+    const i = (Math.floor(time * 22 / 40) + r) % WALL.ids.length, y = r * 40 - off + 70;
     if (y < 64 || y > H - 120) continue;
-    fitText(g, WALL.ids[i] + '  CONNECTED  ' + (60 + (i * 7) % 40) + '%', 40 + c * 520, y, 34, 480, MONO);
+    fitText(g, WALL.ids[i] + '  CONNECTED  ' + (60 + (i * 7) % 40) + '%', 1090, y, 34, 480, MONO);
   }
+  g.fillStyle = '#030607'; g.fillRect(0, 56, 1060, H - 166); g.fillStyle = 'rgba(120,200,170,0.25)'; g.fillRect(1062, 64, 2, H - 184);
+  g.fillStyle = '#9fb3bb'; fitText(g, 'S-0417  STAMP HOOKS', 40, 70, 34, 900, MONO);
+  HOOKS.forEach((h, i) => drawHook(g, h, 185 + i * 345, 245, 175, time, true));
   g.fillStyle = '#0d1416'; g.fillRect(0, 0, W, 56); g.fillStyle = '#9fb3bb';
   fitText(g, 'LUCID CARE  /  SUBJECTS IN SESSION: 1,048,576', 30, 10, 38, W - 60, MONO);
   g.fillStyle = '#1a0606'; g.fillRect(0, H - 110, W, 110);
@@ -380,8 +430,12 @@ cols.push([CONX - 0.8, CONZ - 0.5, CONX + 0.8, CONZ + 0.6]);
 function paintConsole(time) {
   const g = CONSOLE.tex.userData.g, W = 512, H = 340; g.fillStyle = '#020604'; g.fillRect(0, 0, W, H);
   g.fillStyle = '#7dffb0'; g.textBaseline = 'top';
-  const lines = T.granted ? ['LUCID CARE // SPIRE NODE 01', '', 'ROOT SESSION OPEN', 'KERNEL: NEURAL LINK ONLY', '', 'LINK CHAIR READY'] : ['LUCID CARE // SPIRE NODE 01', '', 'SUBJECT  S-0417', 'ACTION   RE-ADMIT', '', 'ROOT LOGIN: ' + (Math.sin(time * 5) > 0 ? '_' : '')];
-  lines.forEach((s, i) => fitText(g, s, 26, 26 + i * 44, 30, W - 52, MONO));
+  if (T.granted) ['LUCID CARE // SPIRE NODE 01', '', 'ROOT SESSION OPEN', 'KERNEL: NEURAL LINK ONLY', '', 'LINK CHAIR READY'].forEach((s, i) => fitText(g, s, 26, 26 + i * 44, 30, W - 52, MONO));
+  else {   // before root: the three hooks, small, and the login
+    ['LUCID CARE // SPIRE NODE 01', 'SUBJECT  S-0417'].forEach((s, i) => fitText(g, s, 26, 22 + i * 36, 28, W - 52, MONO));
+    HOOKS.forEach((h, i) => drawHook(g, h, 110 + i * 146, 160, 62, time, false));
+    g.fillStyle = '#7dffb0'; fitText(g, 'ROOT LOGIN: ' + (Math.sin(time * 5) > 0 ? '_' : ''), 26, 270, 30, W - 52, MONO);
+  }
   V.scan(g, W, H);
   CONSOLE.tex.needsUpdate = true;
 }
@@ -416,14 +470,27 @@ function submit() {
   if (T.granted) { closeTerm(); return; }
   const v = T.buf; T.buf = ''; T.input.value = '';
   if (!v) { drawTerm(); return; }
-  if (v === PASSWORD) { grant(); return; }
+  if (v === PASSWORD) { if (hooksAll()) grant(); else blockedLogin(); return; }
   T.fails++; T.log.push(['ROOT LOGIN: ' + '*'.repeat(v.length), ''], ['ACCESS DENIED', 'red']);
   if (T.fails >= 3) T.log.push(['ROOT PASSWORD LAST SET BY: S-0417 (STAIRS.EXE)', 'dim']);
   while (T.log.length > 7) T.log.shift();
   blip(140, 0.25, 0.05, 'square'); drawTerm();
 }
+// The password is right but the stamp still holds: not every hook is broken. The terminal says which, and what is still holding,
+// and the objective box carries the hints for the ones left (the same lines the hub computer used to give).
+function blockedLogin() {
+  const B = window.SCF_BREACH, pct = B ? B.stamp() : 100, dots = (s, n) => s + ' ' + '.'.repeat(Math.max(2, n - s.length)) + ' ';
+  T.log = [['ROOT LOGIN: ******', ''], ['Verifying stamp integrity ..... ' + pct + '%', '']];
+  for (const h of HOOKS) T.log.push(['HOOK  ' + dots(h.label, 20) + (hookOK(h) ? 'BROKEN' : 'HOLDING'), hookOK(h) ? '' : 'red']);
+  T.log.push(['ROOT LOGIN BLOCKED - STAMP INTEGRITY ' + pct + '%', 'red']);
+  for (const h of HOOKS) if (!hookOK(h)) T.log.push([h.hint, 'dim']);
+  blip(140, 0.3, 0.05, 'square'); drawTerm();
+  try { SV() && SV().set('rootBlocked', true); } catch (e) {}
+  hookObjective();
+}
+function hookObjective() { try { if (window.SCF_OBJ) window.SCF_OBJ('Break another hook in the stamp', HOOKS.filter((h) => !hookOK(h)).map((h) => h.hint).join(' ')); } catch (e) {} }
 function grant() {
-  T.granted = true; T.log = [['ROOT LOGIN: ******', ''], ['ACCESS GRANTED', ''], ['', ''], ['> kernel attach --local', ''], ['  REFUSED: HOUSING SEALED. NEURAL LINK ONLY.', 'red'], ['> re-admit S-0417 --as root', ''], ['  OK. LINK CHAIR READY. THE SESSION WILL BE YOURS.', '']];
+  T.granted = true; T.log = [['ROOT LOGIN: ******', ''], ['STAMP HOOKS  3 / 3 BROKEN', ''], ['ACCESS GRANTED', ''], ['', ''], ['> kernel attach --local', ''], ['  REFUSED: HOUSING SEALED. NEURAL LINK ONLY.', 'red'], ['> re-admit S-0417 --as root', ''], ['  OK. LINK CHAIR READY. THE SESSION WILL BE YOURS.', '']];
   drawTerm(); blip(660, 0.12, 0.05, 'sine'); setTimeout(() => blip(990, 0.2, 0.05, 'sine'), 130);
   try { SV() && SV().set('rootLogin', true); } catch (e) {}
   objective('Sit in the link chair');
@@ -664,7 +731,7 @@ function frame(now) {
   aim();
   composer.render(dt);
 }
-function objectiveLater() { setTimeout(() => { if (MODE === 'room' && !T.granted && !SEAT.on) objective('Log in at the root terminal'); }, 5000); }
+function objectiveLater() { setTimeout(() => { if (MODE !== 'room' || T.granted || SEAT.on) return; let was = false; try { was = !!(SV() && SV().get('rootBlocked')); } catch (e) {} if (was && !hooksAll()) hookObjective(); else objective('Log in at the root terminal'); }, 5000); }
 
 // start: inside the door (from the cable car) or, with #hub, straight into the broken hub
 try { sessionStorage.removeItem('scfFrom'); } catch (e) {}

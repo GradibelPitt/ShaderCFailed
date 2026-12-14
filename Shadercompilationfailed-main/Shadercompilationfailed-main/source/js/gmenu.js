@@ -39,7 +39,7 @@
   { const s = document.createElement('style'); s.textContent = "kbd.gk{font-family:Verdana,Tahoma,'Segoe UI',Arial,sans-serif!important;font-weight:600!important;font-style:normal!important;font-size:.82em!important;letter-spacing:0}"; (document.head || document.documentElement).appendChild(s); }
   /* ---------- the book ---------- */
   let pagesFn = () => [], pages = [], page = 0, open = false, view = 'pages', leaveArmed = 0;
-  const hasGun = () => !!(window.SCF_SAVE && SCF_SAVE.get('gun'));
+  const hasGun = () => !!(window.SCF_SAVE && (SCF_SAVE.get('gun') || SCF_SAVE.get('allItems')));
   function controlsPage() {
     const li = (k, t) => '<li><kbd>' + k + '</kbd> ' + t + '</li>';
     return { t: 'Controls', html: '<ul class="keys">' + li('W A S D', 'walk') + li('Shift', 'run') + li('Space', 'jump') + li('C', 'crouch')
@@ -82,7 +82,7 @@
 #gmenu .book>.status{margin:4px 1px 0}#gmNav:empty{display:none}#gmNav{margin:7px 0 0}
 #gmenu .status{display:flex;gap:2px;margin:3px 0 0}#gmenu .status div{flex:1;padding:1px 6px;border:1px solid;border-color:#808080 #fff #fff #808080;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #gmenu .set label{display:block;margin:12px 0 2px}#gmenu .set input[type=range]{width:100%;accent-color:#000080}
-#gmenu .set .v{float:right;color:#000080;font-weight:600}
+#gmenu .set .v{float:right;color:#000080;font-weight:600}#gmenu .set .seg{display:flex;gap:3px;margin-top:2px}#gmenu .set .seg button{min-height:22px;padding:0 12px}#gmenu .set .seg button.on{border-color:#000 #fff #fff #000;box-shadow:inset 1px 1px #808080;background:#dfdfdf;font-weight:600}
 #gmenu .adm{display:block;margin:16px 0 0}
 #gmEq .hands{margin-top:2px}#gmenu fieldset{margin:6px 2px 2px;padding:6px 8px 8px;border:2px groove #fff;border-color:#808080 #fff #fff #808080}
 #gmenu legend{padding:0 4px;font-weight:600}
@@ -98,6 +98,19 @@
 #gmEq .it .lr button:disabled{color:#808080;text-shadow:1px 1px #fff}
 #gmEq .none{padding:8px 4px;color:#808080}
 #gmEq .hint{margin:6px 0 0;font-size:11px;color:#000}
+#gmenu.adm #gmInv{display:none!important}#gmInv[hidden]{display:none!important}
+#gmenu #gmInv{position:relative;width:292px;max-height:94vh;display:flex;flex-direction:column}
+#gmInv .tt i.bag::before{content:''}#gmInv .tt i.bag{background:#c0c0c0;border-radius:2px 2px 0 0;box-shadow:inset 0 3px #8b5a2b}
+#gmInv fieldset{margin:8px 3px 2px;padding:6px 6px 7px}#gmInv fieldset.over{background:#d4d0c8;outline:1px dotted #000;outline-offset:-4px}
+#gmInv .g{display:grid;grid-template-columns:repeat(4,58px);gap:6px;justify-content:center}#gmInv .pz .g{max-height:206px;overflow-y:auto;scrollbar-color:#c0c0c0 #e8e8e8}
+#gmInv .sl{position:relative;width:58px;height:58px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;background:#fff;border:2px solid;border-color:#808080 #fff #fff #808080;box-shadow:inset 1px 1px #000;color:#000}
+#gmInv .sl.em{background:#d4d0c8}#gmInv .sl[data-id]:hover{background:#e8f0ff}#gmInv .sl.drag{opacity:.4}
+#gmInv .sl.r{background:#000080;color:#fff}#gmInv .sl.l{background:#5a5a8c;color:#fff}
+#gmInv .sl .bR{position:absolute;left:3px;bottom:2px;font:600 10px/1 'SCF Pixel',Tahoma,Arial,sans-serif}
+#gmInv .sl button{position:absolute;top:1px;min-height:0;width:15px;height:14px;padding:0;font:600 8px/10px 'SCF Pixel',Tahoma,Arial,sans-serif;opacity:0;border-width:1px}#gmInv .sl:hover button,#gmInv .sl button.dn{opacity:1}
+#gmInv .sl .cA{right:1px}#gmInv .sl .cL{left:1px}#gmInv .sl button.dn{background:#dfdfdf;color:#000}
+#gmInv .ct{margin-left:4px;font-weight:600;color:#000080}#gmInv .sl.none{background:#e8e8e8}#gmInv .sl.none.r{background:#000080}#gmInv .sl.none:hover{background:#e8f0ff}#gmInv .ct.full{color:#800000}
+#gmInv fieldset.no{animation:gm_no .3s}#gmInv .status{margin:4px 1px 0}#gmInvSt{min-height:17px}
 #gmenu.adm .book,#gmenu.adm #gmProg{display:none!important}#gmenu:not(.adm) #gmAdmin{display:none}
 #gmAdmin{position:relative;width:min(1040px,95vw);max-height:94vh;display:flex;flex-direction:column}
 #gmAdmin .ahead{display:flex;align-items:center;gap:10px;padding:4px 2px}
@@ -115,6 +128,7 @@
 #gmAdmin .card.go .d{margin-left:0}
 #gmAdmin .seg{display:flex;gap:3px;margin:4px 0 0 0}#gmAdmin .seg button{min-height:20px;padding:0 8px;font-size:12px}#gmAdmin .seg button.on{border-color:#000 #fff #fff #000;box-shadow:inset 1px 1px #808080;background:#dfdfdf;font-weight:600}
 #gmAdmin .close{margin:4px 4px 1px;font-size:11px}
+#gmAdmin .posout{grid-column:1/-1;margin:0;padding:6px 8px;background:#fff;border:2px solid;border-color:#808080 #fff #fff #808080;font:12px/1.5 Consolas,'Courier New',monospace;white-space:pre-wrap;word-break:break-all;user-select:text;cursor:text}
 #gmenu #gmProg{transform:none;border-radius:0;font-family:'SCF Pixel',Tahoma,Arial,sans-serif;background:#c0c0c0;color:#000;border:2px solid;border-color:#dfdfdf #000 #000 #dfdfdf;box-shadow:inset -1px -1px #808080,inset 1px 1px #fff,0 18px 50px rgba(0,0,0,.5);padding:28px 10px 10px}
 #gmenu #gmProg::before{content:'Progress';position:absolute;left:3px;right:3px;top:3px;height:20px;padding:0 6px;color:#fff;font:600 15px/20px 'SCF Pixel',Tahoma,Arial,sans-serif;background:linear-gradient(90deg,#000080,#1084d0)}
 #gmenu #gmProg .tape{display:none}#gmenu #gmProg .lab{color:#000;letter-spacing:0;font-size:11px}#gmenu #gmProg .nm{color:#000080;font-size:16px;font-weight:600}#gmenu #gmProg .ct{color:#000;font-size:18px}
@@ -125,7 +139,7 @@
     if (root) return;
     const s = document.createElement('style'); s.textContent = CSS; document.head.appendChild(s);
     root = document.createElement('div'); root.id = 'gmenu'; root.hidden = true;
-    root.innerHTML = '<div class="book" role="dialog" aria-label="Instruction book"><div class="tt"><i></i><span id="gmTitle">Help</span><button id="gmX" title="Close" aria-label="Close">&#x2715;</button></div><div class="top"><button id="gmMain">&larr; Main menu</button><button id="gmHub"></button><button id="gmSet">Settings</button></div><div class="pane" id="gmPane"><div class="pl" id="gmPl">Pages</div><div id="gmBody"></div><div id="gmNav"></div></div><div class="pane" id="gmEq" hidden></div><div class="status"><div id="gmSt"></div><div id="gmSt2" style="flex:none"></div></div></div><div id="gmAdmin" role="dialog" aria-label="Admin settings"></div><aside id="gmProg" hidden></aside>';
+    root.innerHTML = '<div class="book" role="dialog" aria-label="Instruction book"><div class="tt"><i></i><span id="gmTitle">Help</span><button id="gmX" title="Close" aria-label="Close">&#x2715;</button></div><div class="top"><button id="gmMain">&larr; Main menu</button><button id="gmHub"></button><button id="gmSet">Settings</button></div><div class="pane" id="gmPane"><div class="pl" id="gmPl">Pages</div><div id="gmBody"></div><div id="gmNav"></div></div><div class="pane" id="gmEq" hidden></div><div class="status"><div id="gmSt"></div><div id="gmSt2" style="flex:none"></div></div></div><div class="win" id="gmInv" role="dialog" aria-label="Inventory" hidden></div><div id="gmAdmin" role="dialog" aria-label="Admin settings"></div><aside id="gmProg" hidden></aside>';
     document.body.appendChild(root);
     root.addEventListener('mousedown', (e) => { e.stopPropagation(); if (e.target === root) setOpen(false); });
     root.addEventListener('click', (e) => e.stopPropagation());
@@ -154,39 +168,87 @@
   }
   // Admin: every thing there is to carry, put in your hands; turned off, only what this gave is taken back (what you had found stays)
   function allItems(on) {
-    const SV = window.SCF_SAVE, E = window.Equip; if (!SV || !E) return;
-    if (on) {
-      const gave = [];
-      if (!SV.get('gun')) { SV.set('gun', true); gave.push('gun'); }   // the size gun is carried once the save says it has been found
-      for (const id of ['socket', 'pump', 'rocket', 'grapple', 'watch']) if (E.add(id, { quiet: true })) gave.push(id);
-      E.list(); SV.set('adminItems', gave); SV.set('allItems', true);
-    } else {
-      const gave = Array.isArray(SV.get('adminItems')) ? SV.get('adminItems') : [];
-      for (const id of gave) { if (id === 'gun') SV.set('gun', false); E.remove(id); }
-      SV.set('adminItems', []); SV.set('allItems', false);
-    }
-    E.refresh(); if (window.SizeGun) try { window.SizeGun.refresh(); } catch (e) {}
+    const SV = window.SCF_SAVE, E = window.Equip; if (!SV) return;
+    SV.set('allItems', !!on);   // (2026-12-13) only this flag: js/equip.js carries every thing on top of what you found, nothing in any scene is marked taken
+    if (E) E.refresh(); if (window.SizeGun) try { window.SizeGun.refresh(); } catch (e) {}
   }
   // Equipment (2026-12-09, user: a proper equipment box in the G book, under the pages): what you carry, and which hand holds what.
   // R puts a thing in the right hand (the one the wheel switches), L in the left hand (only things you seldom use: Equip.ITEMS[id].left).
   // A double click looks at it up close (js/inspect.js).
   const svgOf = (it) => it.icon ? '<svg width="32" height="32" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + it.icon + '</svg>'
     : '<svg width="34" height="32" viewBox="' + (it.vb || '0 0 42 40') + '" aria-hidden="true">' + (it.svg || '') + '</svg>';
+  // Admin > Return current position (user 2026-12-13, for debugging without the console): the page, this place's resume note
+  // (js/resume.js), the player and the camera, shown in the panel and copied to the clipboard as one line of JSON.
+  function posNow() {
+    const r3 = (n) => Math.round(n * 1000) / 1000, out = { page: (location.pathname.split('/').pop() || 'index.html') + location.search + location.hash };
+    const RS = window.SCF_RESUME, w = RS && RS.where ? RS.where() : null; if (w) { out.resume = {}; for (const k of Object.keys(w)) out.resume[k] = typeof w[k] === 'number' ? r3(w[k]) : w[k]; }
+    const ang = (d) => ({ yaw: r3(Math.atan2(-d.x, -d.z)), pitch: r3(Math.asin(Math.max(-1, Math.min(1, d.y)))) });
+    for (const k of ['__pr', '__bs', '__store', '__bounce', '__pool', '__sw', '__moon', '__tower', '__top', '__hosp', '__spire', '__boss', '__tv', '__sat']) {
+      const h = window[k]; if (!h || h.on === false) continue;
+      const pl = h.player || h.P;
+      if (!out.player && pl && pl.pos && isFinite(pl.pos.x)) out.player = { from: k, x: r3(pl.pos.x), y: r3(pl.pos.y), z: r3(pl.pos.z), yaw: r3(+pl.yaw || 0), pitch: r3(+pl.pitch || 0) };
+      const c = h.camera;
+      if (!out.camera && c && c.getWorldPosition && c.getWorldDirection) { const p = c.getWorldPosition(new c.position.constructor()), d = c.getWorldDirection(new c.position.constructor()); out.camera = Object.assign({ x: r3(p.x), y: r3(p.y), z: r3(p.z) }, ang(d)); }
+      if (out.player && out.camera) break;
+    }
+    const C = window.__cp;
+    if (!out.player && C && C.P && isFinite(C.P.x)) out.player = { from: '__cp', mode: C.G && C.G.mode, x: r3(C.P.x), y: r3(+C.P.y || 0), z: r3(C.P.z), yaw: r3(+C.P.yaw || 0), pitch: r3(+C.P.pitch || 0) };
+    return out;
+  }
+  function posShow(el) {
+    const o = posNow(), f = (v) => v && typeof v === 'object' ? Object.keys(v).map((k) => k + ' ' + v[k]).join('   ') : String(v);
+    const json = JSON.stringify(o);
+    el.textContent = Object.keys(o).map((k) => k + ':  ' + f(o[k])).join('\n'); el.hidden = false;
+    try { console.log('[position]', json); } catch (e) {}
+    const done = () => { el.dataset.cp = '1'; };
+    try { navigator.clipboard.writeText(json).then(done, () => {}); } catch (e) {
+      try { const t = document.createElement('textarea'); t.value = json; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); done(); } catch (e2) {}
+    }
+  }
+  // Inventory (user 2026-12-13: its own window beside the book; choose what the hands hold, the rest waits in the backpack, at most
+  // Equip.HANDS = 7 in the hands). Slots only, no words: a hand slot's corner buttons are L (left hand, seldom used things) and the
+  // down arrow (into the backpack); a click puts it in the right hand. A backpack slot's up arrow, or a click, takes it out. Things can be
+  // dragged between the two boxes too. Full hands shake. A double click looks at a thing up close (js/inspect.js).
   function eqRender(show) {
-    const box = root.querySelector('#gmEq'), E = window.Equip; if (!box) return;
-    if (!show || !E) { box.innerHTML = ''; box.hidden = true; return; }
-    const l = E.list(), R = E.sel(), L = E.left ? E.left() : null, IT = E.ITEMS;
-    const hand = (lab, id) => '<div class="hand"><div class="sl">' + (id ? svgOf(IT[id]) : '') + '</div><div style="min-width:0"><small>' + lab + '</small><b>' + (id ? IT[id].name : 'Empty') + '</b></div></div>';
-    box.hidden = false; box.innerHTML = '<div class="pl">Equipment</div><div class="hands">' + hand('Left hand', L) + hand('Right hand', R) + '</div>'
-      + (l.length ? '<div class="grid">' + l.map((id) => '<div class="it' + (id === R ? ' r' : '') + (id === L ? ' l' : '') + '" data-id="' + id + '" title="' + IT[id].name + '">' + svgOf(IT[id]) + '<span>' + IT[id].name + '</span><div class="lr">'
-        + '<button data-h="L"' + (IT[id].left && E.setLeft ? '' : ' disabled title="This one needs your right hand"') + (id === L ? ' class="dn"' : '') + '>L</button>'
-        + '<button data-h="R"' + (id === R ? ' class="dn"' : '') + '>R</button></div></div>').join('') + '</div>'
-        : '<div class="none">You are not carrying anything.</div>')
-      + '';
-    box.querySelectorAll('.it').forEach((el) => {
-      const id = el.dataset.id;
-      el.querySelectorAll('button').forEach((b) => { b.onclick = () => { if (b.dataset.h === 'L') E.setLeft(E.left() === id ? null : id); else E.setRight(id); eqRender(true); }; });
-      el.ondblclick = (e) => { if (e.target.closest('button')) return; if (window.SCF_INSPECT && window.SCF_INSPECT.ITEMS[id]) { setOpen(false); window.SCF_INSPECT.view(id); } };
+    const box = root.querySelector('#gmInv'), E = window.Equip; if (!box) return;
+    if (!show || !E || !E.pack) { box.innerHTML = ''; box.hidden = true; return; }
+    const H = E.list(), P = E.pack(), R = E.sel(), L = E.left ? E.left() : null, IT = E.ITEMS, N = E.HANDS || 7;
+    const cell = (id, where) => !id ? '<div class="sl em"></div>'
+      : '<div class="sl' + (id === R ? ' r' : '') + (id === L ? ' l' : '') + '" draggable="true" data-id="' + id + '" data-w="' + where + '" title="' + IT[id].name + '">' + svgOf(IT[id])
+        + (where === 'h' ? (IT[id].left ? '<button class="cL' + (id === L ? ' dn' : '') + '" data-a="L" title="Left hand">L</button>' : '') + '<button class="cA" data-a="down" title="Backpack">&#9660;</button>'
+          : '<button class="cA" data-a="up" title="Hands">&#9650;</button>')
+        + (id === R ? '<b class="bR">R</b>' : '') + '</div>';
+    const hs = []; for (let k = 0; k < N; k++) hs.push(cell(H[k], 'h'));
+    const ps = P.map((id) => cell(id, 'p')); while (ps.length < 8 || ps.length % 4) ps.push(cell(null));
+    const cur = (R && IT[R]) ? IT[R].name : (H.length && IT.none ? IT.none.name : '');
+    box.hidden = false;
+    box.innerHTML = '<div class="tt"><i class="bag"></i><span>Inventory</span></div>'
+      + '<fieldset class="hz" data-z="h"><legend>Hands <span class="ct' + (H.length >= N ? ' full' : '') + '">' + H.length + '/' + N + '</span></legend><div class="g">' + hs.join('')
+      + (IT.none ? '<div class="sl none' + (H.length && !R ? ' r' : '') + '" data-none="1" title="' + IT.none.name + '">' + svgOf(IT.none) + (H.length && !R ? '<b class="bR">R</b>' : '') + '</div>' : '') + '</div></fieldset>'
+      + '<fieldset class="pz" data-z="p"><legend>Backpack</legend><div class="g">' + ps.join('') + '</div></fieldset>'
+      + '<div class="status"><div id="gmInvSt">' + cur + '</div></div>';
+    const st = box.querySelector('#gmInvSt'), shake = () => { const f = box.querySelector('.hz'); f.classList.remove('no'); void f.offsetWidth; f.classList.add('no'); };
+    const take = (id) => { if (!E.draw(id)) shake(); eqRender(true); };
+    box.querySelectorAll('.sl[data-id]').forEach((el) => {
+      const id = el.dataset.id, w = el.dataset.w;
+      el.onmouseenter = () => { st.textContent = IT[id].name; }; el.onmouseleave = () => { st.textContent = cur; };
+      el.onclick = (e) => {
+        const a = e.target.closest('button'), act = a && a.dataset.a;
+        if (act === 'L') E.setLeft(E.left() === id ? null : id);
+        else if (act === 'down') E.stow(id);
+        else if (act === 'up' || w === 'p') { take(id); return; }
+        else E.setRight(id);
+        eqRender(true);
+      };
+      el.ondblclick = (e) => { if (e.target.closest('button')) return; if (window.SCF_INSPECT && window.SCF_INSPECT.ITEMS[id] && E.has(id)) { setOpen(false); window.SCF_INSPECT.view(id); } };
+      el.ondragstart = (e) => { e.dataTransfer.setData('text/plain', id); e.dataTransfer.effectAllowed = 'move'; el.classList.add('drag'); };
+      el.ondragend = () => el.classList.remove('drag');
+    });
+    const nz = box.querySelector('.sl[data-none]'); if (nz) { nz.onmouseenter = () => { st.textContent = IT.none.name; }; nz.onmouseleave = () => { st.textContent = cur; }; nz.onclick = () => { E.setRight('none'); eqRender(true); }; }   // empty right hand
+    box.querySelectorAll('fieldset[data-z]').forEach((f) => {
+      f.ondragover = (e) => { e.preventDefault(); f.classList.add('over'); }; f.ondragleave = () => f.classList.remove('over');
+      f.ondrop = (e) => { e.preventDefault(); f.classList.remove('over'); const id = e.dataTransfer.getData('text/plain'); if (!id || !IT[id]) return;
+        if (f.dataset.z === 'h') { if (E.pack().includes(id)) take(id); else { E.setRight(id); eqRender(true); } } else { E.stow(id); eqRender(true); } };
     });
   }
   // (user 2026-12-10: guidance comes from what you see, not from piles of words) a scene's page keeps its picture, its title and its
@@ -213,7 +275,7 @@
         + tog('gmAll', g('allLevels'), 'Unlock all levels', 'The level-select hall shows every place, and Level select opens.')
         + tog('gmItems', g('allItems'), 'Unlock all items', 'The size gun, the power strip, the air pump, the inflatable rocket, the grapple launcher and the pocket watch, all carried (scroll to switch). Turned off, it takes back only what it gave.')
         + '</div><h2>Breaches</h2><div class="agrid">'
-        + tog('gmBrC', BR('cinema'), 'Breach: Cinema', 'As if the projection booth was won. The hub computer uploads only with all three breaches open.')
+        + tog('gmBrC', BR('pool'), 'Breach: Pool', 'As if the lever in the pool hall was pulled. The root login in the Spire needs all three breaches open.')
         + tog('gmBrS', BR('sat'), 'Breach: Satellite', 'As if relay 0417 above the moon station was broken.')
         + tog('gmBrH', BR('hub'), 'Breach: Hub (STAIRS.EXE)', 'As if the top of STAIRS.EXE on the hub computer was reached.')
         + '</div><h2>Cheats</h2><div class="agrid">'
@@ -221,6 +283,8 @@
         + tog('gmFly', g('noclip'), 'Noclip / Free fly', 'Through walls, no gravity. <kbd>W A S D</kbd> fly where you look, <kbd>Space</kbd> up, <kbd>C</kbd> down, <kbd>Shift</kbd> faster.')
         + '<div class="card"><span class="t">Damage</span><span class="seg" id="gmDmg">' + [1, 2, 5, 10, 100].map((m) => '<button data-m="' + m + '"' + ((+(SV && SV.get('dmgMul')) || 1) === m ? ' class="on"' : '') + '>&times;' + m + '</button>').join('') + '</span><span class="d">How hard your shots hit, in every fight.</span></div>'
         + tog('gmOne', g('oneHit'), 'One-hit kill', 'Anything you hit goes down at once. The final boss still takes you through each of its planes.')
+        + '</div><h2>Debug</h2><div class="agrid">' + go('gmPos', 'Return current position', '') + '<pre id="gmPosOut" class="posout" hidden></pre>'
+        + '</div><h2>Scenes</h2><div class="agrid">' + go('gmScn0', 'Pool lever', '') + go('gmScn1', 'Pool flood', '') + go('gmScn2', 'Pool flooded', '') + go('gmScn3', 'Up from the pool', '') + go('gmScn4', 'Sewer drift', '') + go('gmScn5', 'Machine abyss', '') + go('gmScn6', 'Projection booth', '') + go('gmScn7', 'Spire vision', '') + go('gmScn8', 'Moon gantry', '') + go('gmScn9', 'Hospital twist', '') + go('gmScn10', 'Door 413', '') + go('gmScn11', 'Cable car', '') + go('gmScn12', 'Broken hub', '') + go('gmScn13', 'Dawn', '')
         + '</div><h2>Jump to</h2><div class="agrid">'
         + go('gmTV', 'TV maze', '')
         + go('gmHosp', 'Hospital', 'Straight to the hospital, past its opening.')
@@ -240,7 +304,7 @@
         hubButton(); if (typeof hubRows === 'function') hubRows();   // standing in the hall: the screen changes now
       };
       P.querySelector('#gmItems').onchange = (e) => allItems(!!e.target.checked);
-      [['#gmBrC', 'cinema'], ['#gmBrS', 'sat'], ['#gmBrH', 'hub']].forEach(([sel, id]) => { P.querySelector(sel).onchange = (e) => { if (window.SCF_BREACH) { SCF_BREACH.set(id, !!e.target.checked); if (e.target.checked) used(); } }; });
+      [['#gmBrC', 'pool'], ['#gmBrS', 'sat'], ['#gmBrH', 'hub']].forEach(([sel, id]) => { P.querySelector(sel).onchange = (e) => { if (window.SCF_BREACH) { SCF_BREACH.set(id, !!e.target.checked); if (e.target.checked) used(); } }; });
       P.querySelector('#gmHP').onchange = (e) => { if (SV) { SV.set('infHP', !!e.target.checked); if (e.target.checked) used(); } };
       P.querySelectorAll('#gmDmg button').forEach((b) => { b.onclick = () => { if (SV) { SV.set('dmgMul', +b.dataset.m); if (+b.dataset.m !== 1) used(); } P.querySelectorAll('#gmDmg button').forEach((x) => x.classList.toggle('on', x === b)); }; });
       P.querySelector('#gmOne').onchange = (e) => { if (SV) { SV.set('oneHit', !!e.target.checked); if (e.target.checked) used(); } };
@@ -252,6 +316,10 @@
       P.querySelector('#gmTT').onclick = () => goTo('towertop.html#roof');   // #roof: on the roof, the lift already up (js/towertop.js; #ride = in the car, #door = on the Spire's deck)
       P.querySelector('#gmSP').onclick = () => goTo('spire.html');   // the Spire control room (js/spire.js); spire.html#hub = the broken hub
       P.querySelector('#gmFB').onclick = () => goTo('finalboss.html');
+      P.querySelector('#gmPos').onclick = () => posShow(P.querySelector('#gmPosOut'));
+      // Scenes: straight into one moment, in a sandbox (js/save.js SCF_SAVE.sandbox): nothing it writes stays in this save once you leave it.
+      // ?dbg=<time> makes the page load again even when only the # differs from where you are.
+      [['playroom.html', '#lever'], ['playroom.html', '#flood'], ['playroom.html', '#floodfull'], ['sewer.html', '#frompool'], ['sewer.html', '#drift'], ['sewer.html', '#abyss'], ['store.html?booth', ''], ['backstage.html?vision', ''], ['moonstation.html?gantry', ''], ['hospital.html', '#twist'], ['hospital.html', '#deep'], ['towertop.html', '#ride'], ['spire.html', '#hub'], ['ending.html', '']].forEach(([u, h], i) => { P.querySelector('#gmScn' + i).onclick = () => { if (SV && SV.sandbox) SV.sandbox(u); const url = u + (u.includes('?') ? '&' : '?') + 'dbg=' + Date.now() + h; if (window.scfGo) scfGo(url); else location.href = url; }; });   // (no adminUsed: nothing of it stays)
       P.querySelector('#gmSW').onclick = () => goTo('sewer.html');   // the brick sewer (js/sewer.js); sewer.html#fork, #bridge, #back, #branch = other places to start
       return;
     }
@@ -259,7 +327,8 @@
       root.querySelector('#gmTitle').textContent = 'Settings';
       body.innerHTML = '<h1>Settings</h1><div class="set">'
         + '<label>Mouse sensitivity <span class="v" id="gmSv"></span></label><input type="range" id="gmS" min="0.2" max="3" step="0.05">'
-        + '<label>Volume <span class="v" id="gmVv"></span></label><input type="range" id="gmV" min="0" max="1" step="0.01"></div>'
+        + '<label>Volume <span class="v" id="gmVv"></span></label><input type="range" id="gmV" min="0" max="1" step="0.01">'
+        + '<label>Language</label><div class="seg" id="gmLang"><button data-l="en">English</button><button data-l="zh">中文</button></div></div>'
         + '<button class="adm" id="gmAdm">Admin settings...</button>';
       root.querySelector('#gmPl').textContent = 'Settings'; root.querySelector('#gmNav').innerHTML = '';
       root.querySelector('#gmSt').textContent = 'Kept for every save'; root.querySelector('#gmSt2').textContent = 'G: close';
@@ -268,6 +337,8 @@
       const show = () => { body.querySelector('#gmSv').textContent = (+S.value).toFixed(2) + '×'; body.querySelector('#gmVv').textContent = Math.round(V.value * 100) + '%'; };
       S.value = st.sens; V.value = st.vol; show();
       S.oninput = () => { SCF_SETTINGS.set('sens', +S.value); show(); }; V.oninput = () => { SCF_SETTINGS.set('vol', +V.value); show(); };
+      const LG = body.querySelectorAll('#gmLang button'), lgPaint = () => LG.forEach((b) => b.classList.toggle('on', b.dataset.l === (window.SCF_LANG ? SCF_LANG() : 'en')));   // language (js/i18n.js): the page text switches at once, text painted into the scene on the next load
+      lgPaint(); LG.forEach((b) => { b.onclick = () => { if (window.SCF_SETLANG) SCF_SETLANG(b.dataset.l); lgPaint(); }; });
       return;
     }
     const p = pages[page] || { t: '', html: '' };

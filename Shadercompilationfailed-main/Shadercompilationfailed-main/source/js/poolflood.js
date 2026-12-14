@@ -6,8 +6,11 @@
 //    SCF_SAVE poolSlots: bitmask of the slots filled (1 pink, 2 lime, 4 orange). All three: the mechanism goes off somewhere above.
 // 3. Back in the pool hall, a lever is now on the deep-end wall, "pull" and an arrow chalked beside it in white. Pulling it (E) knocks a
 //    ceiling panel out at once (it falls into the pool), water pours in through that hole and leaks from cracks all over the ceiling, and
-//    the hall fills up (SCF_SAVE poolFlood: 1 filling, 2 full; poolFloodY: the level when you left mid-fill). Full, the water stands up in
+//    the hall fills up (SCF_SAVE poolFlood: 1 filling, 2 full, 3 gone on to the sewer). Full, the water stands up in
 //    the shaft above the hole: swim up through it, come up for air, and you are on your way to the sewer (sewer.html).
+//    Game state (user 2026-12-13): once the lever has been pulled, every later arrival in the playroom (level select, Continue / Load,
+//    a reload, the TV maze, a resume note, any #start) finds the hall already full and the lever down. The fill is only ever seen once,
+//    right after the pull. Read through window.SCF_POOL (js/save.js), which every page has.
 // The water while it fills: a refracting, reflecting surface (MeshPhysicalMaterial transmission with wave and ripple normals of its own),
 // its underside with Snell's window, falling streams, splashes and spray, foam where the streams land, and everything under water
 // tinted by how much water you look through, with caustics playing on it (patched into the room's own materials, see patchMaterials).
@@ -56,17 +59,27 @@ export function makePoolFlood(o) {
   /* ---------------------------------------------------------------- */
   /* the small door, its passage, the slot room                        */
   /* ---------------------------------------------------------------- */
-  // o.door: { x (the maze wall's face), z, y0 (maze floor), cell } from js/playroom.js buildMaze
-  const D = o.door, W2 = 0.075, DH = 0.26;                 // the door: 15 cm wide, 26 cm high, its top rounded
-  const T1 = 5.2, RM = { x0: 5.2, x1: 5.75, z0: D.z - 0.275, z1: D.z + 0.275, y0: D.y0, y1: D.y0 + 0.38 };
-  const SLOTY = D.y0 + 0.17, SLOTR = 0.046, slots = SLOT_COLS.map((c, k) => ({ c, x: RM.x1, y: SLOTY, z: D.z + (k - 1) * 0.15, ball: -1, glow: 0, bad: 0, mat: null }));
-  const inNook = (x, z) => x > D.x - 0.05 && x < RM.x1 + 0.05 && z > RM.z0 - 0.05 && z < RM.z1 + 0.05;
+  // o.door: { x, z (the middle of the door, on the maze wall's face), y0 (maze floor), fx, fz (into the wall), cell } from js/playroom.js
+  // User 2026-12-13: the door sits in the end wall of a quiet dead end. Behind it the way drops down a short shaft inside the wall's
+  // thickened back (the slab js/playroom.js builds into the next cell) into the slot room under the maze floor.
+  // Everything here is laid out in the door's own frame: u into the wall, v across it, y up from the maze floor.
+  const D = o.door, W2 = 0.06, DH = 0.23;                  // the door: 12 cm wide, 23 cm high, its top rounded (user 2026-12-13: smaller, shut, no glow)
+  const FX = D.fx, FZ = D.fz, SX = -FZ, SZ = FX;
+  const W = (u, y, v) => [D.x + FX * u + SX * v, D.y0 + y, D.z + FZ * u + SZ * v];
+  const Wv = (u, y, v) => [FX * u + SX * v, y, FZ * u + SZ * v];
+  const loc = (x, z) => { const dx = x - D.x, dz = z - D.z; return [dx * FX + dz * FZ, dx * SX + dz * SZ]; };   // -> [u, v]
+  const UA = 0.07, UB = 0.27, SW = 0.1;                      // the shaft down: from the back of the wall to the slab's far face (playroom WT 0.07 + slab 0.21), 20 cm across
+  const RM = { u0: UA, u1: UA + 0.55, v: 0.275, y0: -0.47, y1: -0.09 };   // the slot room, under the maze floor
+  const SLOTY = RM.y0 + 0.17, SLOTR = 0.046, slots = SLOT_COLS.map((c, k) => { const w = W(RM.u1, SLOTY, (k - 1) * 0.15); return { c, x: w[0], y: w[1], z: w[2], v: (k - 1) * 0.15, ball: -1, glow: 0, bad: 0, mat: null }; });
+  const DOOR_SHUT = Math.atan2(FX, FZ) - Math.PI, DOOR_OPEN = DOOR_SHUT + 1.5;   // the leaf's hinge turn: shut in the wall, or swung out into the maze
+  const DOOR = { piv: null, open: false, t: 0 };
+  const inNook = (x, z) => { const [u, v] = loc(x, z); return u > -0.05 && u < RM.u1 + 0.05 && Math.abs(v) < RM.v + 0.05; };
   {
     const P = [], N = [], L = [], col = [];
-    const lights = [{ x: D.x + 0.02, y: D.y0 + 0.2, z: D.z, c: [0.05, 0.16, 0.16], r: 0.35 }]
-      .concat(slots.map((s) => { const h = new THREE.Color(SLOT_HEX[s.c]); return { x: s.x - 0.04, y: s.y, z: s.z, c: [h.r * 0.5, h.g * 0.5, h.b * 0.5], r: 0.16 }; }))
-      .concat([{ x: (RM.x0 + RM.x1) / 2, y: RM.y1 - 0.02, z: D.z, c: [0.12, 0.30, 0.24], r: 0.3 }]);
-    const lightAt = (x, y, z) => { let r = 0.02, g = 0.045, b = 0.045; for (const l of lights) { const k = Math.exp(-Math.hypot(x - l.x, y - l.y, z - l.z) / l.r); r += l.c[0] * k; g += l.c[1] * k; b += l.c[2] * k; } return [r, g, b]; };
+    const lights = [{ p: W(0.12, 0.1, 0), c: [0.03, 0.08, 0.08], r: 0.2 }]
+      .concat(slots.map((s) => { const h = new THREE.Color(SLOT_HEX[s.c]); return { p: W(RM.u1 - 0.04, s.y - D.y0, s.v), c: [h.r * 0.5, h.g * 0.5, h.b * 0.5], r: 0.16 }; }))
+      .concat([{ p: W((RM.u0 + RM.u1) / 2, RM.y1 - 0.02, 0), c: [0.12, 0.30, 0.24], r: 0.3 }]);
+    const lightAt = (x, y, z) => { let r = 0.02, g = 0.045, b = 0.045; for (const l of lights) { const k = Math.exp(-Math.hypot(x - l.p[0], y - l.p[1], z - l.p[2]) / l.r); r += l.c[0] * k; g += l.c[1] * k; b += l.c[2] * k; } return [r, g, b]; };
     const tri = (a, b, c, n) => { for (const v of [a, b, c]) { P.push(v[0], v[1], v[2]); N.push(n[0], n[1], n[2]); L.push(...lightAt(v[0], v[1], v[2])); } };
     const quad = (o0, u, v, n, seg = 4, collide = true) => {
       const at = (s, t) => [o0[0] + u[0] * s + v[0] * t, o0[1] + u[1] * s + v[1] * t, o0[2] + u[2] * s + v[2] * t];
@@ -77,62 +90,77 @@ export function makePoolFlood(o) {
       }
       if (collide) { const a0 = at(0, 0), a1 = at(1, 0), a2 = at(1, 1), a3 = at(0, 1); col.push(...a0, ...a1, ...a2, ...a0, ...a2, ...a3); }
     };
-    // the passage: floor, sides, flat roof
-    const y0 = D.y0, y1 = D.y0 + DH, za = D.z - W2, zb = D.z + W2, len = T1 - D.x;
-    quad([D.x, y0, za], [len, 0, 0], [0, 0, 2 * W2], [0, 1, 0], 6);
-    quad([D.x, y1, za], [len, 0, 0], [0, 0, 2 * W2], [0, -1, 0], 6);
-    quad([D.x, y0, za], [len, 0, 0], [0, DH, 0], [0, 0, 1], 6);
-    quad([D.x, y0, zb], [len, 0, 0], [0, DH, 0], [0, 0, -1], 6);
+    // a quad given in the door's frame: corner [u, y, v], two edges and the normal, all (u, y, v)
+    const LQ = (a, e1, e2, n, seg) => quad(W(a[0], a[1], a[2]), Wv(e1[0], e1[1], e1[2]), Wv(e2[0], e2[1], e2[2]), Wv(n[0], n[1], n[2]), seg);
+    // through the wall: floor, roof, sides, as wide as the door
+    LQ([0, 0, -W2], [UA, 0, 0], [0, 0, 2 * W2], [0, 1, 0], 2);
+    LQ([0, DH, -W2], [UA, 0, 0], [0, 0, 2 * W2], [0, -1, 0], 2);
+    LQ([0, 0, -W2], [UA, 0, 0], [0, DH, 0], [0, 0, 1], 2);
+    LQ([0, 0, W2], [UA, 0, 0], [0, DH, 0], [0, 0, -1], 2);
+    // the shaft down, a little wider (SW): its roof, its near side (under the lip, and beside the passage), far side, two sides
+    LQ([UA, DH, -SW], [UB - UA, 0, 0], [0, 0, 2 * SW], [0, -1, 0], 2);
+    LQ([UA, RM.y1, -SW], [0, 0, 2 * SW], [0, -RM.y1, 0], [1, 0, 0], 2);
+    LQ([UA, 0, -SW], [0, 0, SW - W2], [0, DH, 0], [1, 0, 0], 1);
+    LQ([UA, 0, W2], [0, 0, SW - W2], [0, DH, 0], [1, 0, 0], 1);
+    LQ([UB, RM.y1, -SW], [0, 0, 2 * SW], [0, DH - RM.y1, 0], [-1, 0, 0], 4);
+    LQ([UA, RM.y1, -SW], [UB - UA, 0, 0], [0, DH - RM.y1, 0], [0, 0, 1], 4);
+    LQ([UA, RM.y1, SW], [UB - UA, 0, 0], [0, DH - RM.y1, 0], [0, 0, -1], 4);
     // the slot room
-    const rw = RM.x1 - RM.x0, rd = RM.z1 - RM.z0, rh = RM.y1 - RM.y0;
-    quad([RM.x0, RM.y0, RM.z0], [rw, 0, 0], [0, 0, rd], [0, 1, 0], 6);
-    quad([RM.x0, RM.y1, RM.z0], [rw, 0, 0], [0, 0, rd], [0, -1, 0], 6);
-    quad([RM.x0, RM.y0, RM.z0], [rw, 0, 0], [0, rh, 0], [0, 0, 1], 6);
-    quad([RM.x0, RM.y0, RM.z1], [rw, 0, 0], [0, rh, 0], [0, 0, -1], 6);
-    // its near wall, with the passage's mouth in it
-    quad([RM.x0, RM.y0, RM.z0], [0, 0, za - RM.z0], [0, rh, 0], [1, 0, 0], 4);
-    quad([RM.x0, RM.y0, zb], [0, 0, RM.z1 - zb], [0, rh, 0], [1, 0, 0], 4);
-    quad([RM.x0, y1, za], [0, 0, 2 * W2], [0, RM.y1 - y1, 0], [1, 0, 0], 2);
+    const ru = RM.u1 - RM.u0, rh = RM.y1 - RM.y0, rv = 2 * RM.v;
+    LQ([RM.u0, RM.y0, -RM.v], [ru, 0, 0], [0, 0, rv], [0, 1, 0], 6);
+    LQ([RM.u0, RM.y0, -RM.v], [ru, 0, 0], [0, rh, 0], [0, 0, 1], 6);
+    LQ([RM.u0, RM.y0, RM.v], [ru, 0, 0], [0, rh, 0], [0, 0, -1], 6);
+    LQ([RM.u0, RM.y0, -RM.v], [0, 0, rv], [0, rh, 0], [1, 0, 0], 4);
+    // its roof, with the shaft's square mouth at the near end
+    LQ([RM.u0, RM.y1, -RM.v], [UB - RM.u0, 0, 0], [0, 0, RM.v - SW], [0, -1, 0], 2);
+    LQ([RM.u0, RM.y1, SW], [UB - RM.u0, 0, 0], [0, 0, RM.v - SW], [0, -1, 0], 2);
+    LQ([UB, RM.y1, -RM.v], [RM.u1 - UB, 0, 0], [0, 0, rv], [0, -1, 0], 6);
     // its end wall, with three round holes
     {
-      const sh = new THREE.Shape(); sh.moveTo(RM.z0, RM.y0); sh.lineTo(RM.z1, RM.y0); sh.lineTo(RM.z1, RM.y1); sh.lineTo(RM.z0, RM.y1); sh.closePath();
-      for (const s of slots) { const h = new THREE.Path(); h.absarc(s.z, s.y, SLOTR, 0, Math.PI * 2, true); sh.holes.push(h); }
-      const g = new THREE.ShapeGeometry(sh, 24).toNonIndexed(), pa = g.attributes.position.array;
-      for (let k = 0; k < pa.length; k += 9) { const v = [0, 1, 2].map((m) => [RM.x1, pa[k + m * 3 + 1], pa[k + m * 3]]); tri(v[0], v[1], v[2], [-1, 0, 0]); col.push(...v[0], ...v[1], ...v[2]); }
+      const sh = new THREE.Shape(); sh.moveTo(-RM.v, RM.y0); sh.lineTo(RM.v, RM.y0); sh.lineTo(RM.v, RM.y1); sh.lineTo(-RM.v, RM.y1); sh.closePath();
+      for (const s of slots) { const h = new THREE.Path(); h.absarc(s.v, SLOTY, SLOTR, 0, Math.PI * 2, true); sh.holes.push(h); }
+      const g = new THREE.ShapeGeometry(sh, 24).toNonIndexed(), pa = g.attributes.position.array, n = Wv(-1, 0, 0);
+      const flip = (() => { const a = Wv(0, 0, 1), b = [0, 1, 0]; const c = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; return c[0] * n[0] + c[2] * n[2] < 0; })();
+      for (let k = 0; k < pa.length; k += 9) { const v = [0, 1, 2].map((m) => W(RM.u1, pa[k + m * 3 + 1], pa[k + m * 3])); if (flip) tri(v[0], v[2], v[1], n); else tri(v[0], v[1], v[2], n); col.push(...v[0], ...v[1], ...v[2]); }
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); geo.setAttribute('light', new THREE.Float32BufferAttribute(L, 3));
     scene.add(new THREE.Mesh(geo, mazeMat));
     const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(col, 3)); addCollider(cg, null);
     // the slots: a short dark socket behind each hole, a coloured rim round it
-    const sock = new THREE.MeshBasicMaterial({ color: 0x020606, side: THREE.BackSide });
+    const sock = new THREE.MeshBasicMaterial({ color: 0x020606, side: THREE.BackSide }), face = Math.atan2(FX, FZ);
     for (const s of slots) {
-      const cyl = new THREE.CylinderGeometry(SLOTR, SLOTR * 0.8, 0.07, 24, 1, false); cyl.rotateZ(Math.PI / 2);
-      const m = new THREE.Mesh(cyl, sock); m.position.set(s.x + 0.035, s.y, s.z); scene.add(m);
+      const cyl = new THREE.CylinderGeometry(SLOTR, SLOTR * 0.8, 0.07, 24, 1, false); cyl.rotateX(Math.PI / 2);
+      const m = new THREE.Mesh(cyl, sock); m.position.set(...W(RM.u1 + 0.035, SLOTY, s.v)); m.rotation.y = face; scene.add(m);
       const hex = SLOT_HEX[s.c];
       s.base = new THREE.Color(hex); { const hsl = {}; s.base.getHSL(hsl); s.base.setHSL(hsl.h, 1, 0.5); } s.base.r /= 0.55; s.base.g /= 0.98; s.base.b /= 1.02;   // (always seen under water, where the picture loses red: js/playroom.js grade)
       s.mat = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.35, metalness: 0.2, emissive: s.base.clone(), emissiveIntensity: 0.35 });
-      const rim = new THREE.Mesh(new THREE.TorusGeometry(SLOTR + 0.006, 0.0085, 12, 40), s.mat); rim.rotation.y = Math.PI / 2; rim.position.set(s.x - 0.004, s.y, s.z); scene.add(rim);
-      s.rim = rim;
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(SLOTR + 0.006, 0.0085, 12, 40), s.mat); rim.rotation.y = face; rim.position.set(...W(RM.u1 - 0.004, SLOTY, s.v)); scene.add(rim);
+      s.rim = rim; s.rimAt = rim.position.clone();
     }
-    // the door's frame on the maze side: a little arched surround in white tile, a small mesh door standing ajar
-    const frameM = std({ color: 0xdfe9e4, roughness: 0.4, metalness: 0.1 });
+    // the door's frame on the maze side: a little arched surround in white tile, and the shut door in it
+    const y0 = D.y0;
+    const frameM = std({ color: 0x9dbcb3, roughness: 0.5, metalness: 0.1 });   // (close to the tiles: it should not catch the eye)
     const fr = new THREE.Shape(); const fw = W2 + 0.018, fh = DH + 0.018;
     fr.moveTo(-fw, 0); fr.lineTo(fw, 0); fr.lineTo(fw, fh - fw); fr.absarc(0, fh - fw, fw, 0, Math.PI, false); fr.lineTo(-fw, 0);
     const ho = new THREE.Path(); ho.moveTo(-W2, 0); ho.lineTo(-W2, DH - W2); ho.absarc(0, DH - W2, W2, Math.PI, 0, true); ho.lineTo(W2, 0); ho.lineTo(-W2, 0); fr.holes.push(ho);
     const fg = new THREE.ExtrudeGeometry(fr, { depth: 0.012, bevelEnabled: false, curveSegments: 16 });
-    const fm = new THREE.Mesh(fg, frameM); fm.rotation.y = -Math.PI / 2; fm.position.set(D.x - 0.001, y0, D.z); scene.add(fm);
+    const fm = new THREE.Mesh(fg, frameM); fm.rotation.y = DOOR_SHUT; fm.position.set(...W(-0.001, 0, 0)); scene.add(fm);
     // (the wall itself, with the hole: js/playroom.js builds it into the maze, with the same arch, see doorShape)
-    const cv = document.createElement('canvas'); cv.width = 64; cv.height = 128; const gx = cv.getContext('2d');
-    gx.strokeStyle = '#e8f0ee'; gx.lineWidth = 3; for (let k = -128; k < 192; k += 12) { gx.beginPath(); gx.moveTo(k, 0); gx.lineTo(k + 128, 128); gx.stroke(); gx.beginPath(); gx.moveTo(k + 128, 0); gx.lineTo(k, 128); gx.stroke(); }
-    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
     const ds = new THREE.Shape(); ds.moveTo(0, 0); ds.lineTo(2 * W2, 0); ds.lineTo(2 * W2, DH - W2); ds.absarc(W2, DH - W2, W2, 0, Math.PI, false); ds.lineTo(0, 0);
-    const dg = new THREE.ShapeGeometry(ds, 12); { const p = dg.attributes.position, uv = dg.attributes.uv; for (let k = 0; k < p.count; k++) uv.setXY(k, p.getX(k) / (2 * W2), p.getY(k) / DH); }
-    const piv = new THREE.Group(); piv.position.set(D.x - 0.004, y0 + 0.004, D.z + W2); piv.rotation.y = -Math.PI / 2 - 1.15; scene.add(piv);
-    const dm = new THREE.Mesh(dg, new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.4, metalness: 0.5, color: 0xb8c9c5 })); dm.position.x = -2 * W2; piv.add(dm);
+    const dg = new THREE.ExtrudeGeometry(ds, { depth: 0.008, bevelEnabled: false, curveSegments: 12 });
+    const xa = [Math.cos(DOOR_SHUT), 0, -Math.sin(DOOR_SHUT)];   // the leaf's own x axis, shut: along the wall
+    const hp = W(-0.002, 0.003, 0);
+    const piv = new THREE.Group(); piv.position.set(hp[0] + xa[0] * W2, hp[1], hp[2] + xa[2] * W2); piv.rotation.y = DOOR_SHUT; scene.add(piv);
+    const leafM = std({ color: 0x9fb3ae, roughness: 0.45, metalness: 0.55 });
+    const dm = new THREE.Mesh(dg, leafM); dm.position.set(-2 * W2, 0, -0.004); piv.add(dm);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.0075, 12, 8), std({ color: 0xc9b27a, roughness: 0.3, metalness: 0.8 })); knob.position.set(-1.65 * W2, DH * 0.42, 0.011); piv.add(knob);
+    DOOR.piv = piv;
   }
-  // the door's opening, for js/playroom.js to cut out of the maze wall (in the wall's own (z, y) plane)
-  const doorShape = () => { const p = new THREE.Path(); p.moveTo(D.z - W2, D.y0); p.lineTo(D.z + W2, D.y0); p.lineTo(D.z + W2, D.y0 + DH - W2); p.absarc(D.z, D.y0 + DH - W2, W2, 0, Math.PI, false); p.lineTo(D.z - W2, D.y0); return p; };
+  // the door's opening, for js/playroom.js to cut out of the maze wall, in the wall's own (across, y) plane: across = x for a wall facing z, z for one facing x
+  const doorShape = () => { const c = FZ !== 0 ? D.x : D.z, p = new THREE.Path(); p.moveTo(c - W2, D.y0); p.lineTo(c + W2, D.y0); p.lineTo(c + W2, D.y0 + DH - W2); p.absarc(c, D.y0 + DH - W2, W2, 0, Math.PI, false); p.lineTo(c - W2, D.y0); return p; };
+  const doorAt = (u, y, v) => new V3(...W(u, y, v));
+  const doorYaw = Math.atan2(-FX, -FZ);   // the player's yaw that looks through the door
 
   /* ---------------------------------------------------------------- */
   /* the lever and the chalk beside it                                 */
@@ -451,6 +479,7 @@ export function makePoolFlood(o) {
     try { const os = AC.createOscillator(), g = AC.createGain(); os.type = type; os.frequency.setValueAtTime(f0, t0); os.frequency.exponentialRampToValueAtTime(f1, t0 + dur); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(peak, t0 + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur); os.connect(g); g.connect(dst || a.out); os.start(t0); os.stop(t0 + dur + 0.05); } catch (e) { /* sound is optional */ }
   }
   const sndPlace = () => { const a = audio(); if (!a) return; const t = a.AC.currentTime; tone(t, 520, 300, 0.18, 0.08, 'triangle'); noiseHit(t, 0.12, 1800, 2, 0.05); tone(t + 0.08, 180, 90, 0.35, 0.06, 'sine', a.rev); };
+  const sndDoor = () => { const a = audio(); if (!a) return; const t = a.AC.currentTime; noiseHit(t, 0.06, 2600, 3, 0.06); tone(t + 0.05, 340, 210, 0.3, 0.04, 'triangle', a.rev); };
   const sndWrong = () => { const a = audio(); if (!a) return; const t = a.AC.currentTime; tone(t, 120, 110, 0.25, 0.05, 'square'); };
   const sndMechanism = () => { const a = audio(); if (!a) return; const t = a.AC.currentTime; for (let k = 0; k < 3; k++) { tone(t + k * 0.32, 70, 40, 0.9, 0.16, 'sine', a.rev); noiseHit(t + k * 0.32, 0.35, 260, 1.5, 0.12, a.rev); } noiseHit(t + 1.1, 2.8, 120, 0.8, 0.08, a.rev, 'lowpass'); };
   const sndLever = () => { const a = audio(); if (!a) return; const t = a.AC.currentTime; noiseHit(t, 0.25, 900, 3, 0.12); tone(t + 0.18, 95, 50, 0.6, 0.18, 'sine', a.rev); noiseHit(t + 0.2, 0.5, 2400, 4, 0.06, a.rev); };
@@ -468,12 +497,13 @@ export function makePoolFlood(o) {
   /* ---------------------------------------------------------------- */
   /* state                                                             */
   /* ---------------------------------------------------------------- */
-  let mask = (+SAVE.get('poolSlots') | 0) & 7;
+  const GS = window.SCF_POOL || { slots: () => (+SAVE.get('poolSlots') | 0) & 7, flooded: () => (+SAVE.get('poolFlood') | 0) >= 1 };   // (js/save.js)
+  let mask = GS.slots();
   const ctx = { balls: null, player: null, small: () => false, bvh: null, toast: () => {}, shake: 0 };
   let toldAt = -1e9, mechT = -1, now = 0;
   const lvState = () => mask === 7;
-  LV.group.visible = lvState();
-  if (+SAVE.get('poolFlood') >= 1) { LV.pulled = true; LV.t = 1; LV.arm.rotation.x = 1.9; }
+  LV.group.visible = lvState() || GS.flooded();
+  if (GS.flooded()) { LV.pulled = true; LV.t = 1; LV.arm.rotation.x = 1.9; }
 
   // how high the water stands at seconds t after the lever
   const FILL = 70;   // seconds from the deck to the ceiling
@@ -487,14 +517,11 @@ export function makePoolFlood(o) {
   };
   const tOfLevel = (y) => { let lo = 0, hi = 200; for (let k = 0; k < 40; k++) { const m = (lo + hi) / 2; if (levelAt(m) < y) lo = m; else hi = m; } return hi; };
 
-  function startFlood(fromSave) {
+  function startFlood() {
     FL.state = 1; LV.pulled = true; SAVE.set('poolFlood', 1);
     surf.visible = underS.visible = foam.visible = pts.visible = true;
     if (o.onFloodStart) o.onFloodStart();
-    if (fromSave) {
-      const y = +SAVE.get('poolFloodY'); FL.t = isFinite(y) && y > WATER_Y ? tOfLevel(y) : 0;
-      panel.state = 3; placePanelOnBottom();
-    } else { FL.t = 0; panel.state = 1; panel.s = 0; }
+    FL.t = 0; panel.state = 1; panel.s = 0;
   }
   function placePanelOnBottom() {
     const g = panel.g; g.position.set(HOLE.x + 0.25, poolFloorAt(HOLE.x + 0.25, HOLE.z + 0.4) + 0.02, HOLE.z + 0.4); g.rotation.set(Math.PI, 0.5, 0.06);
@@ -502,16 +529,13 @@ export function makePoolFlood(o) {
   const inBasin = (x, z) => x > -PX && x < PX && z > PZ0 && z < PZ1;
   const poolFloorAt = (x, z) => (inBasin(x, z) ? (z < PSTEP ? PSHALLOW * (z - PZ0) / (PSTEP - PZ0) : PSHALLOW + (PDEEP - PSHALLOW) * (z - PSTEP) / (PZ1 - PSTEP)) : 0);
   function setFull() {
-    FL.state = 2; FL.t = 9999; FL.y = SH_W; SAVE.set('poolFlood', 2); LV.pulled = true; LV.t = 1; LV.arm.rotation.x = 1.9;
+    FL.state = 2; FL.t = 9999; FL.y = SH_W; if ((+SAVE.get('poolFlood') | 0) < 2) SAVE.set('poolFlood', 2); LV.group.visible = true; LV.pulled = true; LV.t = 1; LV.arm.rotation.x = 1.9;
     surf.visible = underS.visible = false; foam.visible = false; pts.visible = true; shaftTop.visible = shaftUnder.visible = true;
     panel.state = 3; placePanelOnBottom();
     for (const s of streams) { s.mesh.visible = false; if (s.stain) { s.stain.visible = true; s.stain.material.opacity = 0.8; } }
     if (o.onFloodStart) o.onFloodStart();
   }
-  {
-    const st = +SAVE.get('poolFlood') | 0;
-    if (st >= 2) setFull(); else if (st === 1) startFlood(true);
-  }
+  if (GS.flooded()) setFull();   // pulled before, in this save: full, whatever way you came in (left while it was still filling: full too)
 
   // the water surface over a point, while the hall floods (null where this has no say)
   function waterY(x, y, z) {
@@ -524,17 +548,32 @@ export function makePoolFlood(o) {
   /* ---------------------------------------------------------------- */
   /* the small door: in, out, and the line it gives you                */
   /* ---------------------------------------------------------------- */
-  // near the door's mouth, swimming at it: drawn to its middle and down to its floor, so the shrunk you slips through
+  // the small door stays shut until you press E at it. Too big: "It's too narrow for you" (only then, no text on the way up to it).
+  // Small: it swings open into the maze and stays open. Open, near its mouth: drawn to its middle and down to its floor, so you slip through.
+  const doorNear = () => { const p = ctx.player && ctx.player.pos; if (!p) return false; const [u, v] = loc(p.x, p.z); return u > -0.4 && u < 0.03 && Math.abs(v) < 0.3 && p.y > D.y0 - 0.05 && p.y < D.y0 + 0.5; };
+  function doorPress() {
+    if (DOOR.open || !doorNear()) return false;
+    if (!ctx.small()) { if (now - toldAt > 1.5) { toldAt = now; ctx.toast("It's too narrow for you", 2600); } return true; }
+    DOOR.open = true; sndDoor(); return true;
+  }
   function doorAssist(dt) {
-    const p = ctx.player.pos; if (!ctx.player.swim) return;
-    const ax = p.x - D.x;
-    if (ax < -0.35 || ax > T1 - D.x + 0.05 || Math.abs(p.z - D.z) > 0.3 || p.y > D.y0 + 0.5) return;
-    const f = ax > -0.02 ? 1 : clamp((ax + 0.35) / 0.33, 0, 1);
-    if (!ctx.small()) {   // too big: say so, once in a while, when you are pushing at it
-      if (ax > -0.2 && Math.abs(p.z - D.z) < 0.16 && now - toldAt > 6) { toldAt = now; ctx.toast("It's too narrow for you", 2600); }
+    const p = ctx.player.pos;
+    const [u, v] = loc(p.x, p.z);
+    if (!DOOR.open && inNook(p.x, p.z) && (u > 0.02 || p.y < D.y0 - 0.05)) DOOR.open = true;   // (already through: a load, a resume note, #slots)
+    if (DOOR.t !== (DOOR.open ? 1 : 0)) { DOOR.t = Math.min(1, DOOR.t + dt / 0.5); const e = 1 - Math.pow(1 - DOOR.t, 3); if (DOOR.piv) DOOR.piv.rotation.y = DOOR_SHUT + (DOOR_OPEN - DOOR_SHUT) * e; }
+    if (!DOOR.open) {   // shut: you cannot get in
+      if (u > -0.06 && u < 0.04 && Math.abs(v) < W2 + 0.02 && p.y > D.y0 - 0.05 && p.y < D.y0 + DH) {
+        const d = -0.06 - u; p.x += FX * d; p.z += FZ * d; const vel = ctx.player.vel, vf = vel.x * FX + vel.z * FZ; if (vf > 0) { vel.x -= FX * vf; vel.z -= FZ * vf; }
+      }
       return;
     }
-    const k = Math.min(1, dt * 5 * f); p.z += (D.z - p.z) * k; p.y += (D.y0 + 0.012 - p.y) * k * 0.7;
+    if (!ctx.player.swim || !ctx.small()) return;
+    if (u > -0.35 && u < 0.05 && Math.abs(v) < 0.3 && p.y > D.y0 - 0.05 && p.y < D.y0 + 0.5) {   // at the mouth: to its middle, down to its sill
+      const f = u > -0.02 ? 1 : clamp((u + 0.35) / 0.33, 0, 1), k = Math.min(1, dt * 5 * f);
+      p.x -= SX * v * k; p.z -= SZ * v * k; p.y += (D.y0 + 0.012 - p.y) * k * 0.7;
+    } else if (u >= 0.05 && u < UB && Math.abs(v) < SW && p.y > D.y0 + RM.y1 - 0.1 && p.y < D.y0 + DH) {   // in the shaft: kept to its middle
+      const k = Math.min(1, dt * 4), du = (UA + UB) / 2 - u; p.x += (FX * du - SX * v) * k; p.z += (FZ * du - SZ * v) * k;
+    }
   }
 
   /* ---------------------------------------------------------------- */
@@ -542,7 +581,7 @@ export function makePoolFlood(o) {
   /* ---------------------------------------------------------------- */
   const placing = [], BAD = new THREE.Color(2.4, 0.02, 0.0);   // balls flying from the hand into a slot
   function slotAim() {
-    const c = camera.position; if (c.x < RM.x0 - 0.1 || !inNook(c.x, c.z)) return -1;
+    const c = camera.position; if (!inNook(c.x, c.z) || c.y > D.y0 + RM.y1 + 0.02) return -1;
     const dir = camera.getWorldDirection(new V3()); let best = -1, bd = 0.5;
     slots.forEach((s, k) => { const dx = s.x - c.x, dy = s.y - c.y, dz = s.z - c.z, d = Math.hypot(dx, dy, dz); if (d > 0.5) return; const a = (dx * dir.x + dy * dir.y + dz * dir.z) / d; const ang = Math.acos(clamp(a, -1, 1)); if (ang < 0.35 && ang < bd) { bd = ang; best = k; } });
     if (best < 0) slots.forEach((s, k) => { if (Math.hypot(s.x - c.x, s.y - c.y, s.z - c.z) < 0.13 && best < 0) best = k; });
@@ -550,7 +589,7 @@ export function makePoolFlood(o) {
   }
   function fixInSlot(k, i, instant) {
     const s = slots[k]; s.ball = i;
-    if (instant) ctx.balls.fix(i, s.x + 0.012, s.y, s.z, 0.42);
+    if (instant) ctx.balls.fix(i, s.x + FX * 0.012, s.y, s.z + FZ * 0.012, 0.42);
     else { const from = ctx.balls.pos(i); placing.push({ k, i, t: 0, from }); ctx.balls.fix(i, from[0], from[1], from[2], ctx.balls.scale(i)); }
   }
   function loadSlots() {
@@ -567,20 +606,20 @@ export function makePoolFlood(o) {
   function slotsStep(dt) {
     for (let n = placing.length - 1; n >= 0; n--) {
       const P = placing[n], s = slots[P.k]; P.t = Math.min(1, P.t + dt / 0.4); const e = P.t * P.t * (3 - 2 * P.t);
-      const x = P.from[0] + (s.x + 0.012 - P.from[0]) * e, y = P.from[1] + (s.y - P.from[1]) * e + Math.sin(e * Math.PI) * 0.03, z = P.from[2] + (s.z - P.from[2]) * e;
+      const x = P.from[0] + (s.x + FX * 0.012 - P.from[0]) * e, y = P.from[1] + (s.y - P.from[1]) * e + Math.sin(e * Math.PI) * 0.03, z = P.from[2] + (s.z + FZ * 0.012 - P.from[2]) * e;
       ctx.balls.fix(P.i, x, y, z, ctx.balls.scale(P.i) + (0.42 - ctx.balls.scale(P.i)) * e);
       if (P.t >= 1) {
         placing.splice(n, 1); sndPlace(); s.glow = 1.6; mask |= 1 << P.k; SAVE.set('poolSlots', mask);
-        if (mask === 7) { mechT = 0; sndMechanism(); ctx.shake = 0.6; LV.group.visible = true; }
+        if (mask === 7) { mechT = 0; sndMechanism(); ctx.shake = 0.6; LV.group.visible = true; if (window.SCF_OBJ) window.SCF_OBJ('Pull the lever in the pool hall'); }   // (at once, with the last ball; js/levelobj.js keeps it up after and ticks it off)
       }
     }
     for (const s of slots) {
       const lit = s.ball >= 0 ? 1 : 0;
       s.glow += (lit - s.glow) * Math.min(1, dt * 1.5); s.bad = Math.max(0, s.bad - dt * 2.2);
-      const pulse = mask === 7 ? 0.6 + 0.4 * Math.sin(now * 2.6 + s.z * 30) : 1;
+      const pulse = mask === 7 ? 0.6 + 0.4 * Math.sin(now * 2.6 + s.v * 30) : 1;
       s.mat.emissiveIntensity = (0.35 + 0.55 * s.glow * pulse) * (1 - s.bad) + s.bad * 1.6;
       s.mat.emissive.copy(s.base).lerp(BAD, s.bad);
-      s.rim.position.z = s.z + (s.bad > 0 ? Math.sin(now * 70) * 0.006 * s.bad : 0);
+      { const j = s.bad > 0 ? Math.sin(now * 70) * 0.006 * s.bad : 0; s.rim.position.set(s.rimAt.x + SX * j, s.rimAt.y, s.rimAt.z + SZ * j); }
     }
     if (mechT >= 0) { mechT += dt; if (mechT > 3) mechT = -1; }
   }
@@ -594,7 +633,7 @@ export function makePoolFlood(o) {
     const c = camera.position, dir = camera.getWorldDirection(new V3()), dx = leverAt.x - c.x, dy = leverAt.y - c.y, dz = leverAt.z - c.z, d = Math.hypot(dx, dy, dz);
     return d < 0.85 && (d < 0.35 || (dx * dir.x + dy * dir.y + dz * dir.z) / d > 0.6);
   }
-  function pullLever() { LV.pulled = true; LV.t = 0; sndLever(); ctx.shake = 0.25; startFlood(false); }
+  function pullLever() { LV.pulled = true; LV.t = 0; sndLever(); ctx.shake = 0.25; startFlood(); }
 
   /* ---------------------------------------------------------------- */
   /* per frame                                                         */
@@ -688,18 +727,18 @@ export function makePoolFlood(o) {
   }
   function interact() {
     if (placeBall()) return true;
+    if (doorPress()) return true;
     if (leverNear()) { pullLever(); return true; }
     return false;
   }
   function prompt() {   // where to show the E: the lever, or a slot with a ball in your hand
     if (leverNear()) return leverAt;
+    if (!DOOR.open && ctx.small() && doorNear()) return doorAt(-0.01, DH + 0.04, 0);
     if (ctx.balls && ctx.balls.held() >= 0) { const k = slotAim(); if (k >= 0 && slots[k].ball < 0) return new V3(slots[k].x, slots[k].y + 0.07, slots[k].z); }
     return null;
   }
-  function onPageHide() { if (FL.state === 1) SAVE.set('poolFloodY', Math.round(FL.y * 1000) / 1000); }
-  addEventListener('pagehide', onPageHide);
   return {
-    doorShape, door: D, inNook, waterY, update, bind, interact, prompt, patchMaterials, slots, lever: LV, FL, HOLE, SH_W, inShaftXZ,
+    doorShape, door: D, doorAt, doorYaw, inNook, waterY, update, bind, interact, prompt, patchMaterials, slots, lever: LV, FL, HOLE, SH_W, inShaftXZ,
     flooding: () => FL.state > 0, level: () => Math.max(FL.y, WATER_Y), shake: () => ctx.shake, busy: () => leftAt >= 0,
     debug: { startFlood, setFull, setMask(m) { mask = m & 7; SAVE.set('poolSlots', mask); LV.group.visible = mask === 7; loadSlots(); }, setT(t) { FL.t = t; }, levelAt },
   };

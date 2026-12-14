@@ -8,7 +8,7 @@
 'use strict';
 (function () {
   const S = () => window.SCF_SAVE;
-  const has = () => !!(S() && S().get('gun'));
+  const has = () => !!(S() && (S().get('gun') || S().get('allItems')));   // found in the playroom, or from Admin (js/equip.js)
   const inHand = () => has() && (!window.Equip || window.Equip.sel() === 'gun');
   const isSmall = () => !!(S() && S().get('small'));
   let ac = null;

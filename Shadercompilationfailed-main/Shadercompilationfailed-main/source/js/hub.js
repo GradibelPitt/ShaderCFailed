@@ -347,6 +347,7 @@ function updateHub(dt){
   if(Snd.ctx&&!HB.wind&&!HB.gone&&HB.title<0){Snd.mute=true;const t=Snd.ctx.currentTime;Snd.droneOff();if(Snd.pad)Snd.pad.gain.setTargetAtTime(0,t,0.05);Snd.master.gain.setTargetAtTime(0.9,t,0.4);windOn();}
   if(HB.menu){P.yaw-=dt*0.022;P.pitch=0.05;return;} // the main menu: no walking, the view turns slowly over the grass (js/menu.js)
   const busy=HB.pick>=0; // a line has been chosen: you stand where you are until it takes you
+  if(window.SCF_WATCH)SCF_WATCH.pos(()=>[HB.x,HB.y,HB.z],a=>{HB.x=a[0];HB.y=Math.max(0,a[1]);HB.z=a[2];}); // the pocket watch's rewind (js/watch.js): where you stand, through SCF_FLYIN below
   {const I=!busy&&window.SCF_FLYIN&&SCF_FLYIN(4.6);if(I){ // Admin settings: Noclip / Free fly: through the screen and the computer, never under the grass
     const fx=Math.sin(P.yaw),fz=Math.cos(P.yaw),cp=Math.cos(P.pitch),sp=Math.sin(P.pitch);let x=fx*cp*I.f-fz*I.s,z=fz*cp*I.f+fx*I.s,y=sp*I.f+I.u;
     const l=Math.hypot(x,y,z);if(l>1){x/=l;y/=l;z/=l;}const d=I.sp*Math.min(dt,0.1);
@@ -365,7 +366,7 @@ function updateHub(dt){
   HB.x=wd(nx,HP);HB.z=wd(nz,HP); // no edge: only ever the nearest screen
   if(!on){HB.vy-=GRAV*dt;HB.y+=HB.vy*dt;if(HB.y<=0){if(HB.vy<-2.5)Snd.noise(0.12,300,0.9,0.07);HB.y=0;HB.vy=0;}}
   if(G.jb>0){G.jb-=dt;if(HB.y===0&&HB.vy===0&&P.cr<0.5&&!busy){HB.vy=Math.sqrt(2*GRAV*JUMP_H);HB.y=1e-4;G.jb=0;}}
-  if(on){HB.step+=moved;if(HB.step>0.78){HB.step=0;Snd.noise(0.11,700+Math.random()*500,0.7,0.03);}} // feet in grass
+  if(on){HB.step+=moved;if(HB.step>0.78){HB.step=0;}} // feet in grass
   // what the aim is on
   const aim=locked?null:HB.mouse,row=busy?-1:hubRow(aim);
   if(row!==HB.hover){HB.hover=row;HB.dirty=true;}
@@ -377,7 +378,9 @@ function hubGo(i){
   const go=HUB_ROWS[i].go;
   // ask the place to put you back where you last were in it (js/resume.js; noted only when you left it)
   const ticket=(to)=>{try{sessionStorage.setItem('scfResume',JSON.stringify({k:go,to,t:Date.now()}));}catch(e){}};
-  if(go==='pool'||go==='cinema'||go==='river'||go==='mirror')ticket('playroom.html');else if(go==='moon')ticket('moonstation.html');
+  if(go==='pool'||go==='river'||go==='mirror')ticket('playroom.html');else if(go==='moon')ticket('moonstation.html');
+  // the CINEMA line takes you straight into the projection booth (user 2026-12-13; js/store.js), not to where you were: every other way in is unchanged
+  if(go==='cinema'){try{sessionStorage.setItem('scfBooth',String(Date.now()));}catch(e){}}
   if(go==='pool'){(window.scfGo?scfGo('playroom.html'):(location.href='playroom.html'));return;} // the playroom and its pool are a page of their own
   if(go==='moon'){(window.scfGo?scfGo('moonstation.html'):(location.href='moonstation.html'));return;} // the Moon's station, a page of its own
   if(go==='cinema'){(window.scfGo?scfGo('playroom.html#cinema'):(location.href='playroom.html#cinema'));return;} // the cinema's hall, just inside its top exit door (by the projection booth's door): through the river hall's white door on the playroom's page
@@ -432,7 +435,7 @@ function resumeWhere(){
     return {key:'stairs',x:V.x,y,z:V.z,yaw:P.yaw,pitch:P.pitch};}
   if(m==='pool'){
     if(window.__bounce&&window.__bounce.on&&window.__bounceWhere)return window.__bounceWhere();
-    if(window.__store&&window.__store.on)return typeof window.__storeWhere==='function'?window.__storeWhere():null; // the store's own (js/store.js)
+    if(window.__store&&window.__store.on)return typeof window.__storeNote==='function'?window.__storeNote():null; // the store's own (js/store.js)
     const M=G.M;return M?{key:'ladder',x:M.cx,y:WAT_Y+0.5,z:M.cz,yaw:Math.atan2(M.lx,M.lz),pitch:0.3,cu:WAT_Y+0.5,li:G.li,seed:G.seed}:null;}
   if(m!=='play'||!lvl||xing)return null;
   if(G.climb)return G.M?{key:'ladder',x:G.M.cx,y:G.cu,z:G.M.cz,yaw:P.yaw,pitch:P.pitch,cu:G.cu,li:G.li,seed:G.seed}:null;
@@ -487,7 +490,7 @@ function resumeBoot(){
   if(k==='hub'){if(G.mode!=='hub')enterHub();resumeHub(r);}
   else if(k==='stairs'){if(G.mode!=='void')enterVoid();resumeVoid(r);}
   else if(k==='room'&&G.mode==='play')resumeRoom(r);
-  else hubIn(k,k==='store'?null:r);
+  else{if(k==='store')SCF_RESUME.arrive('store');hubIn(k,k==='store'?null:r);} // (the store takes its own note, js/store.js, only when told it is an arrival there)
 }
 function tickHub(dt){
   if(HB.title>=0&&!(window.SCF_LOADING&&SCF_LOADING.active)){HB.title+=dt;if(HB.title>=TTL_END){ttlOff();SCF_SAVE.set('titleSeen',true);}else ttlDraw(HB.title);}

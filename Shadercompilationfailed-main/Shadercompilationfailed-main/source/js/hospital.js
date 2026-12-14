@@ -663,8 +663,8 @@ for (const [z, s] of [[-3.0, 11], [-3.7, 12]]) { box(0.03, 0.34, 0.27, M.desk, 3
 const DESKFILE = box(0.24, 0.015, 0.32, std({ color: 0xe9d9a8, roughness: 0.8 }), 37.3, 0.785, -4.5, { cast: false, dyn: true });
 DESKFILE.visible = false;
 // the breaches (js/save.js SCF_BREACH) leave marks here, never explained: the pool's breach puts a fish tank in her office whose water never compiled
-const BREACH = (id) => { try { if (window.SCF_BREACH) return SCF_BREACH.has(id); return !!SAVE.get({ cinema: 'breachCinema', sat: 'breachSat' }[id]); } catch (e) { return false; } };
-if (BREACH('cinema')) {
+const BREACH = (id) => { try { if (window.SCF_BREACH) return SCF_BREACH.has(id); return !!SAVE.get({ pool: 'breachPool', cinema: 'breachCinema', sat: 'breachSat' }[id]); } catch (e) { return false; } };
+if (BREACH('pool')) {
   box(0.46, 0.74, 0.92, M.desk, 39.5, 0.37, -4.85, { col: true });
   box(0.42, 0.44, 0.86, std({ color: 0xdfe8ea, roughness: 0.05, transparent: true, opacity: 0.16, depthWrite: false }), 39.5, 0.96, -4.85, { cast: false, dyn: true, uv: false });
   box(0.39, 0.34, 0.83, GREY, 39.5, 0.91, -4.85, { cast: false, dyn: true });
@@ -1138,7 +1138,7 @@ function step(dt) {
     if (!blocked(P.pos.x, nz)) P.pos.z = nz; else P.vel.z = 0;
   }
   const hs = Math.hypot(P.vel.x, P.vel.z);
-  if (hs > 0.3) { const b0 = P.bob; P.bob += hs * dt; if (Math.floor(b0 / 0.7) !== Math.floor(P.bob / 0.7)) footstep(hs > 2.5 ? 1 : 0.65); }
+  if (hs > 0.3) { const b0 = P.bob; P.bob += hs * dt; if (false && Math.floor(b0 / 0.7) !== Math.floor(P.bob / 0.7)) footstep(hs > 2.5 ? 1 : 0.65); }
 }
 const VIEW = { pos: new THREE.Vector3(), yaw: 0, pitch: 0, roll: 0, k: 0 };   // a scripted head, blended over yours by k (the intro, the ending, the upload)
 function placeCamera() {

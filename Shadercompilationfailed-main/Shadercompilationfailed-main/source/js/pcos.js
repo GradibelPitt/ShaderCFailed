@@ -438,7 +438,7 @@
       const v = line; line = '';
       if (mode === 'pass') {
         text += 'Password: ' + '*'.repeat(v.length) + '\n'; mode = 'cmd';
-        if (PASS.includes(v.toLowerCase().replace(/[\s\-_.]/g, ''))) { if (window.SCF_BREACH && !SCF_BREACH.canUpload()) blocked(); else upload(); return; }
+        if (PASS.includes(v.toLowerCase().replace(/[\s\-_.]/g, ''))) { upload(); return; }   // (2026-12-14, user: the breaches are checked at the Spire's root login, js/spire.js, not here; blocked() is no longer called)
         tries++; say('su: Authentication failure' + (tries >= 1 ? '\n(The password is at the top of the stairs: STAIRS.EXE, on the desktop.)' : '') + '\n'); return;
       }
       text += prompt() + v + '\n'; if (v.trim()) { hist.push(v); hi = hist.length; } run(v);

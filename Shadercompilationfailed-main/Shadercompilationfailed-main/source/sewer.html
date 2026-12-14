@@ -2,6 +2,7 @@
 <html lang="en" data-level="sewer">
 <head>
 <meta charset="utf-8">
+<script src="js/i18n.js"></script><script src="js/i18n_zh.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ShaderCompilationFailed · Sewer</title>
 <!-- A brick sewer: a long barrel vault and a channel of running water, a fork and two more junctions, and past them the machine abyss (js/sewer.js). #frompool: you come up out of the flooded shaft by the back wall. Standalone for now. -->
@@ -13,7 +14,8 @@
 <script type="importmap">
 {"imports":{
   "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three-mesh-bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.8/build/index.module.js"
 }}
 </script>
 </head>
@@ -28,10 +30,13 @@
 </script>
 <script src="js/mouse.js"></script>
 <script src="js/save.js"></script>
+<script src="js/resume.js"></script>
 <script src="js/achieve.js"></script>
 <script src="js/progress.js"></script>
 <script src="js/gmenu.js"></script>
 <script src="js/objective.js"></script>
+<script src="js/equip.js"></script>
 <script type="module" src="js/sewer.js"></script>
+<script type="module" src="js/sewerresume.js"></script>
 </body>
 </html>

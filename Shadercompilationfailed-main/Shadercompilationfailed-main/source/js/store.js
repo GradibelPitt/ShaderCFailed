@@ -1039,7 +1039,7 @@ function stepPlayer(dt) {
   if (p.y <= g || (wasOn && v.y <= 0 && p.y - g < STEP + 0.02)) { if (!wasOn && v.y < -1.5) step(0.8); p.y = g; v.y = 0; player.onGround = true; } else player.onGround = false;
   player.ground = player.onGround ? 0.12 : Math.max(0, player.ground - dt);
   const c = ceilAt(p.x, p.z, p.y); if (p.y + player.h > c && v.y > 0) { v.y = 0; p.y = Math.max(g, c - player.h); }
-  if (player.onGround) { const b0 = player.bob; player.bob += Math.hypot(v.x, v.z) * dt; if (Math.floor(b0 * 8 / Math.PI) !== Math.floor(player.bob * 8 / Math.PI)) step(clamp(Math.hypot(v.x, v.z) / 3, 0.25, 1)); }
+  if (player.onGround) { const b0 = player.bob; player.bob += Math.hypot(v.x, v.z) * dt; if (false && Math.floor(b0 * 8 / Math.PI) !== Math.floor(player.bob * 8 / Math.PI)) step(clamp(Math.hypot(v.x, v.z) / 3, 0.25, 1)); }
 }
 const GR_SCENE = { THREE, scene: stage, camera };   // for the grapple launcher (js/grapple.js)
 function updatePlayer(dt) {
@@ -1200,9 +1200,9 @@ function interact() {
   P.g.visible = false; if (window.Equip) { window.Equip.add(P.id, { from: P.g, camera }); window.Equip.say(P.got, 3.5); } pickSound();
   if (P.id === 'socket') startFall();
 }
-function syncPickups() { for (const P of pickups) P.g.visible = !(window.Equip && window.Equip.has(P.id)); const SV = window.SCF_SAVE, gave = SV && Array.isArray(SV.get('adminItems')) ? SV.get('adminItems') : [];
-  // down only once the strip was really taken off that shelf: shelfDown, or (saves from before shelfDown) carrying it, unless Admin's Unlock all items gave it
-  if ((SV && SV.get('shelfDown')) || (window.Equip && window.Equip.has('socket') && !gave.includes('socket'))) fallNow(); }
+function syncPickups() { const E = window.Equip, got = (id) => !!(E && (E.found || E.has)(id)); for (const P of pickups) P.g.visible = !got(P.id); const SV = window.SCF_SAVE;
+  // down only once the strip was really taken off that shelf: shelfDown, or (saves from before shelfDown) having picked it up (Admin's does not count)
+  if ((SV && SV.get('shelfDown')) || got('socket')) fallNow(); }
 
 /* ------------------------------------------------------------------ */
 /* input                                                               */
@@ -1345,9 +1345,23 @@ if (SOLO && window.SCF_RESUME) window.SCF_RESUME.provide(storeNote);
   };
   window.__storeStartCinema = (st) => {
     if (!c0(st)) return false;
-    const rec = window.__cinemaResume; window.__cinemaResume = null; if (rec) storePlace(rec);
+    const rec = window.__cinemaResume; window.__cinemaResume = null;
+    if (boothTicket()) boothPlace(); else if (rec) storePlace(rec);
     return true;
   };
+}
+// The level-select hall's CINEMA line (js/hub.js, sessionStorage 'scfBooth', good for a minute, used once): straight into the projection
+// booth, at its back, facing the window and the screen, whatever the booth's state. Every other way in (the story, Continue, a reload) is as before.
+function boothTicket() {
+  let t = 0; try { t = +sessionStorage.getItem('scfBooth') || 0; sessionStorage.removeItem('scfBooth'); } catch (e) { t = 0; }
+  return t > 0 && Date.now() - t < 60000;
+}
+function boothPlace() {
+  const B = BL.BOOTH;
+  player.pos.set(BL.SX, BL.BF, B.z0 + 1.3); player.vel.set(0, 0, 0); player.yaw = Math.PI; player.pitch = -0.08;
+  player.mode = 'walk'; player.lad = null; player.crouch = false; cToggledOn = false; setScale(sizeTarget());
+  player.h = H_STAND; collide(); player.onGround = true; player.ground = 0.12; player.bob = 0; player.camY = player.pos.y + player.h - EYE;
+  for (const k in keys) keys[k] = false; since = 0;
 }
 
 /* ------------------------------------------------------------------ */

@@ -61,6 +61,7 @@ const MENU={
       <button class="xp" id="mCont">Continue</button>
       <button class="xp" id="mLoad">Load Game</button>
       <button class="xp" id="mAch">Achievements</button>
+      <button class="xp" id="mLang"><span data-l="en">English</span>/<span data-l="zh">中文</span></button><style>#mLang{justify-content:center;gap:12px}#mLang span{opacity:.45}#mLang span.on{opacity:1;font-weight:700}</style>
       <div class="info" id="minfo"></div>
     </div>
     <div class="body" id="machv" hidden>
@@ -77,7 +78,6 @@ const MENU={
       <div class="row2" id="mrowc" hidden><button class="xp" id="mNo">Cancel</button><button class="xp del hot" id="mYes">Delete</button></div>
     </div>
   </div>
-  <p class="hint">↑ ↓ to choose · Enter to confirm · Esc to go back</p>
 </div>`);
     const $m=(id)=>document.getElementById(id),S=window.SCF_SAVE;
     const WHERE=(d)=>({playroom:'The Playroom',level1:'Checkerboard rooms · '+((d.li||0)+1),level2:'The grey stairs',hub:'The white screen',moon:'Moon Station',bounce:'Bounce house',store:'The store',satellite:'Relay 0417',tower:'The Black Tower',towertop:'Tower top',hospital:'The hospital',spire:'The Spire',backstage:'Backstage',sewer:'The sewer',tvmaze:'The TV maze'})[d.scene]||'The Playroom';
@@ -113,6 +113,9 @@ const MENU={
       $m('maPrev').disabled=$m('maNext').disabled=list.length<2;
       $m('malist').innerHTML=s&&!shown.length?'<div class="empty">No achievements yet.</div>':'';for(const a of shown){const d=document.createElement('div');d.className='ach';d.innerHTML='<i></i><div><b></b><span></span></div>';d.querySelector('b').textContent=a.name;d.querySelector('span').textContent=a.desc;$m('malist').appendChild(d);}};
     $m('mAch').onclick=()=>showAch(true);
+    // language (js/i18n.js): English / 中文, switches the menu at once, kept for every save
+    const paintLang=()=>{for(const sp of document.querySelectorAll('#mLang span'))sp.classList.toggle('on',sp.dataset.l===(window.SCF_LANG?SCF_LANG():'en'));};paintLang();
+    $m('mLang').onclick=()=>{if(window.SCF_SETLANG)SCF_SETLANG(SCF_LANG()==='zh'?'en':'zh');paintLang();blip(660,0.04);};
     $m('maBack').onclick=()=>showAch(false);
     $m('maPrev').onclick=()=>{achI--;paintAch();blip(660,0.04);};
     $m('maNext').onclick=()=>{achI++;paintAch();blip(660,0.04);};

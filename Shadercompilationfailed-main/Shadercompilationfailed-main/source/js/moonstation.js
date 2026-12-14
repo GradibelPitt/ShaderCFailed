@@ -797,6 +797,7 @@ const keys = Object.create(null);
 let dragging = false, lastX = 0, lastY = 0;
 const locked = () => document.pointerLockElement === canvas;
 canvas.addEventListener('mousedown', (e) => {
+  if (window.__satLive) return;   // (inside RELAY 0417 now, js/satellite.js on this page: the pointer stays with it)
   initAudio();
   if (!locked()) { try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => { dragging = true; }); } catch (err) { dragging = true; } lastX = e.clientX; lastY = e.clientY; }
 });
@@ -824,7 +825,7 @@ function step(dt) {
   // the walls of the hall
   MX.clamp(P.pos);   // (the hall's walls, and the hut and the gantry: js/moonexplore.js)
   const hs = Math.hypot(P.vel.x, P.vel.z);
-  if (P.ground && hs > 0.3) { const b0 = P.bob; P.bob += hs * dt; if (Math.floor(b0 / 0.78) !== Math.floor(P.bob / 0.78)) footstep(hs > 3 ? 1.0 : 0.6); }
+  if (P.ground && hs > 0.3) { const b0 = P.bob; P.bob += hs * dt; if (false && Math.floor(b0 / 0.78) !== Math.floor(P.bob / 0.78)) footstep(hs > 3 ? 1.0 : 0.6); }
 }
 function placeCamera(t) {
   if (CAR.on) {   // in the driver's seat, a little shake that grows with the speed
@@ -1427,7 +1428,7 @@ function carE() {
   if (carNear()) { if (window.SCF_PROG) window.SCF_PROG.mark('moon.tug'); CAR.on = true; CAR.hintT = 7; CAR.tipT = 6; CAR.bare = false; CAR.pT = null; CAR.steer = CAR.sv = CAR.yr = CAR.roll = 0; P.vel.set(0, 0, 0); P.yaw = CAR.yaw; P.pitch = -0.22; initAudio(); }
 }
 function carBare(b) { CAR.bare = b; CAR.pT = b ? -0.02 : -0.22; CAR.tipT = 0; }
-addEventListener('keydown', (e) => { if (e.repeat || (window.SCF_G && window.SCF_G.isOpen())) return;
+addEventListener('keydown', (e) => { if (e.repeat || window.__satLive || (window.SCF_G && window.SCF_G.isOpen())) return;
   if (e.code === 'KeyE') { if (!MX.e()) carE(); } else if (e.code === 'KeyF' && CAR.on) carBare(!CAR.bare); });
 let eng = null;
 function drive(dt) {
@@ -1536,8 +1537,9 @@ if (window.SCF_RESUME) {
 
 /* ---------------- loop ---------------- */
 canvas.style.display = 'block';
-let last = -1, fadeT = 0;
+let last = -1, fadeT = 0, podFrom = null, mirN = 0;
 function frame(now) {
+  if (window.__satLive) return;   // inside RELAY 0417 (js/satellite.js took over this page after the dock): the Moon stops drawing
   requestAnimationFrame(frame);
   if (last < 0) last = now; const dt = clamp((now - last) / 1000, 0, 1 / 20); last = now; uTime.value += dt; if (!(window.SCF_LOADING && SCF_LOADING.active)) fadeT += dt;   // the arrival (fade, the name) waits for the loading screen to go
   if (!(window.SCF_G && window.SCF_G.isOpen())) { if (POD.active) POD.tick(dt); else if (CAR.on) drive(dt); else step(dt); }
@@ -1551,7 +1553,10 @@ function frame(now) {
   if (!MNAME.off && fadeT > 8.2) { MNAME.off = true; MNAME.el.style.opacity = '0'; }
   if (blinkMat) blinkMat.opacity = 0.15 + 0.85 * (Math.sin(uTime.value * Math.PI * 0.9) > 0.2 ? 1 : 0);
   grade.uniforms.uTime.value = uTime.value; grade.uniforms.uSpd.value = Math.pow(spdK, 1.3); grade.uniforms.uFade.value = clamp(1 - (fadeT - 0.4) / 3.5, 0, 1);
-  renderMirror();
+  // Load (user, 2026-12-14): once you are out in the pod the station's floor mirror is no longer drawn live: every 12th frame near the
+  // station, and frozen as it last was (a picture, then) once you are 1.5 km out. On foot it is drawn every frame as before.
+  if (!POD.active) { podFrom = null; renderMirror(); }
+  else { if (!podFrom) { podFrom = camera.position.clone(); mirN = 0; } if (camera.position.distanceTo(podFrom) < 1500 && (mirN++ % 12) === 0) renderMirror(); }
   composer.render();
 }
 requestAnimationFrame(frame);

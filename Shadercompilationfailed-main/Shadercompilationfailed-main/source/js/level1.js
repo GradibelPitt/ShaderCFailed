@@ -869,7 +869,7 @@ function drawWorld(w,pass,C,VP,fovy,asp,time,refl){
     if(sink>0)for(let i=0;i<8;i++){gl.uniformMatrix4fv(m.u.uModel,false,modelRY(M.cx,-DEEP*i,M.cz,M.th));gl.drawArrays(gl.TRIANGLES,R.deep[0],R.deep[1]);}
   }
   if(G.plucked&&pass===0&&!refl){ // the moon itself: torn out of the sky, swelling as it falls at you, then small in your hand
-    const Rt=cross(C.F,C.U),hand=[C.eye[0]+C.F[0]*0.5-C.U[0]*0.2+Rt[0]*0.16,C.eye[1]+C.F[1]*0.5-C.U[1]*0.2+Rt[1]*0.16,C.eye[2]+C.F[2]*0.5-C.U[2]*0.2+Rt[2]*0.16];
+    const Rt=cross(C.F,C.U),hand=[C.eye[0]+C.F[0]*0.5-C.U[0]*0.2-Rt[0]*0.16,C.eye[1]+C.F[1]*0.5-C.U[1]*0.2-Rt[1]*0.16,C.eye[2]+C.F[2]*0.5-C.U[2]*0.2-Rt[2]*0.16]; // in the LEFT hand (user 2026-12-14): the right keeps its item
     let p=hand,sc=0.06;
     if(G.pk>=0&&G.pk<0.45){const e=Math.pow(G.pk/0.45,2.2),d=Math.max(0.9,60*(1-e));const MD=G.mdir||PD;p=[C.eye[0]+MD[0]*d,C.eye[1]+MD[1]*d,C.eye[2]+MD[2]*d];sc=Math.max(0.06,8.4*Math.sqrt(1-e));}
     gl.uniform1f(m.u.uSeed,1.0);gl.uniform1f(m.u.uNoFog,1);
@@ -1038,7 +1038,7 @@ function updateClimb(dt){
   G.fwdRun=eaten?(G.fwdRun||0)+dt:0; // how long you have kept walking up it facing forward (stopSign reads it)
   const k=1-Math.exp(-dt*3);G.cl-=G.cl*k;G.ca-=G.ca*k;
   climbPos();
-  G.stepS+=Math.abs(du);const sd=onL?0.35:SD;if(G.stepS>sd){G.stepS-=sd;if(onL)Snd.tone(520+Math.random()*60,0.09,'triangle',0.035,0,true);else Snd.step(Math.random()<0.5);}
+  G.stepS+=Math.abs(du);const sd=onL?0.35:SD;if(G.stepS>sd){G.stepS-=sd;if(onL)Snd.tone(520+Math.random()*60,0.09,'triangle',0.035,0,true);}
   if(onL)G.walked*=Math.exp(-dt*0.6);else G.walked+=Math.abs(du);
   const dep=clamp(G.walked/(XE*0.73),0,1),e=1-Math.exp(-dt*1.5); // the dark comes on in step with the stair's length
   G.dark+=(dep-G.dark)*e;G.pix+=(Math.pow(dep,1.4)-G.pix)*e;G.hold+=(1-0.65*dep-G.hold)*e;
@@ -1058,6 +1058,7 @@ function updatePlay(dt){
   if(G.climb){updateClimb(dt);return;}
   if(flip){updateFlip(dt);return;}
   if(xing){updateCross(dt);return;}
+  if(window.SCF_WATCH)SCF_WATCH.pos(()=>[P.x,P.jy,P.z,P.g],a=>{if(a[3]!==P.g)return;P.x=a[0];P.jy=Math.max(0,a[1]);P.z=a[2];}); // the pocket watch's rewind (js/watch.js), never back across a gravity flip
   {const I=window.SCF_FLYIN&&SCF_FLYIN(4.6*(0.4+0.6*P.size));if(I){ // Admin settings: Noclip / Free fly: through the maze's walls, between its floor and its ceiling
     const fx=Math.sin(P.yaw),fz=Math.cos(P.yaw),cp=Math.cos(P.pitch),sp=Math.sin(P.pitch);let x=fx*cp*I.f-fz*P.g*I.s,z=fz*cp*I.f+fx*P.g*I.s,y=sp*I.f+I.u;
     const l=Math.hypot(x,y,z);if(l>1){x/=l;y/=l;z/=l;}const d=I.sp*Math.min(dt,0.1);
@@ -1086,7 +1087,7 @@ function updatePlay(dt){
     if(G.jb>0){G.jb-=dt;if(grounded()&&P.cr<0.5){P.vy=Math.sqrt(2*GRAV*JUMP_H*Math.max(0.45,P.size));G.jb=0;G.coyote=0;Snd.step(1);}}}
   const onFloor=P.jy<0.02&&P.vy===0;
   P.amp+=((moved/dt>0.4&&P.vy===0?1:0)-P.amp)*Math.min(1,dt*8);
-  if(P.vy===0){const b0=Math.floor(P.bob/PI);P.bob+=moved*2.0/Math.max(0.4,P.size);if(Math.floor(P.bob/PI)!==b0)Snd.step(b0&1);}
+  if(P.vy===0){const b0=Math.floor(P.bob/PI);P.bob+=moved*2.0/Math.max(0.4,P.size);if(false&&Math.floor(P.bob/PI)!==b0)Snd.step(b0&1);}
   const c=curCell(),W=lvl.W,pr=Math.max(0.085,PR*P.size),layer=P.g>0?0:1,sm=P.size<0.6;
   // the ladder is down: walk into it and you are on it
   if(G.M&&G.open>=1&&onFloor&&c===G.M.c&&P.w===G.M.w&&P.g>0&&G.cool<=0){
@@ -1259,3 +1260,5 @@ function restoreMaze(data){
   if(curCell()<0||!isFinite(P.x+P.z))toStart(); // a saved spot off the map: back to the start of the chamber
   bakeLight();
 }
+// the moon, once in your hand, has the LEFT hand (user 2026-12-14): js/inspect.js does not draw its own left-hand item over it, the right keeps its item
+window.SCF_LEFTBUSY=()=>{try{return !!(typeof G!=='undefined'&&G&&G.plucked);}catch(e){return false;}};

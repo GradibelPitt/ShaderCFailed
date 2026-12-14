@@ -2,6 +2,7 @@
 <html lang="zh-CN" data-level="moon">
 <head>
 <meta charset="utf-8">
+<script src="js/i18n.js"></script><script src="js/i18n_zh.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ShaderCompilationFailed · Moon Station</title>
 <!-- Moon Station: a hall of a station in orbit, on a page of its own (js/moonstation.js). Later planets get stations of their own. -->
@@ -34,7 +35,14 @@
 <script src="js/glitch.js"></script>
 <script src="js/achieve.js"></script>
 <script src="js/progress.js"></script>
+<script>
+  // inside RELAY 0417 (js/satellite.js, built on this page while the pod flies) the grapple swings on a rope: its clicks are taken first
+  window.__SATHOOK = null;
+  window.addEventListener('mousedown', function (e) { if (window.__SATHOOK && window.__SATHOOK(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+</script>
 <script src="js/gmenu.js"></script>
+<script src="js/objective.js"></script>
+<script src="js/watch.js"></script>
 <script src="js/equip.js"></script>
 <script type="module" src="js/moonstation.js"></script>
 </body>

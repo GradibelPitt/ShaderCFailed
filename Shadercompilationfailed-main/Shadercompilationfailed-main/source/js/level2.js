@@ -128,6 +128,7 @@ function vClear(x,z){const m=0.4;
 function updateVoid(dt){
   if(Snd.ctx&&!Snd.mute)Snd.silence();
   const asking=Qs.i>=0; // once the questions have started there is nothing left to do but fall
+  if(window.SCF_WATCH)SCF_WATCH.pos(()=>[V.x,V.y,V.z],a=>{V.x=a[0];V.y=a[1];V.z=a[2];V.vy=0;}); // the pocket watch's rewind (js/watch.js), through SCF_FLYIN below
   {const I=!asking&&window.SCF_FLYIN&&SCF_FLYIN(4.6);if(I){ // Admin settings: Noclip / Free fly
     const fx=Math.sin(P.yaw),fz=Math.cos(P.yaw),cp=Math.cos(P.pitch),sp=Math.sin(P.pitch);let x=fx*cp*I.f-fz*I.s,z=fz*cp*I.f+fx*I.s,y=sp*I.f+I.u;
     const l=Math.hypot(x,y,z);if(l>1){x/=l;y/=l;z/=l;}const d=I.sp*Math.min(dt,0.1);V.x+=x*d;V.z+=z*d;V.y+=y*d;

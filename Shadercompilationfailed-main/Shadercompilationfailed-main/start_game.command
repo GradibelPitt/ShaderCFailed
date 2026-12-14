@@ -6,7 +6,7 @@
 
 cd "$(dirname "$0")" || exit 1
 PORT=8080
-URL="http://127.0.0.1:$PORT"
+URL="http://127.0.0.1:$PORT/${SCF_Q:-}"
 
 # open the browser a moment after the server has started
 open_browser() { sleep 1.5; open "$URL"; }

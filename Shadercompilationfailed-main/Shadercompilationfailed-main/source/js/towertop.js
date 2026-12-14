@@ -1968,7 +1968,7 @@ function step(dt) {
   const np = walk(P.pos.x + P.vel.x * dt, P.pos.z + P.vel.z * dt); P.pos.x = np[0]; P.pos.z = np[1];
   P.pos.y = S.phase === 'deck' ? DECK_Y : 0;
   const hs = Math.hypot(P.vel.x, P.vel.z);
-  if (hs > 0.3) { const b0 = P.bob; P.bob += hs * dt; if (Math.floor(b0 / 0.72) !== Math.floor(P.bob / 0.72)) burst(0.05 + hs * 0.012, 0.14, 'lowpass', 900 + Math.random() * 400, 0.8); }
+  if (hs > 0.3) { const b0 = P.bob; P.bob += hs * dt; if (false && Math.floor(b0 / 0.72) !== Math.floor(P.bob / 0.72)) burst(0.05 + hs * 0.012, 0.14, 'lowpass', 900 + Math.random() * 400, 0.8); }
 }
 
 /* ---------------- the story of this page ---------------- */

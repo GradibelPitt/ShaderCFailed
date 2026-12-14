@@ -19,7 +19,7 @@
 (function () {
   if (window.SCF_INSPECT) return;
   const ITEMS = {
-    grapple: { name: 'Grapple launcher', desc: 'A claw on a reel of wire, in a grip made for one hand. It bites into the taped edges.', d: 0.62, look: [0.25, 1.15, 0.1], model: grappleModel },
+    grapple: { name: 'Grapple launcher', desc: 'An arrow pointer you can hold, pixel by pixel. Its point bites into the taped edges.', d: 0.42, look: [1.25, 0.5, 0], model: grappleModel, held: true },
     watch: { name: 'Pocket watch', desc: 'Gold, still warm. It ticks, but the hands do not move: they stay on 4:17.', d: 0.36, look: [0.2, -0.35, 0], model: watchModel },
     fuse: { name: 'Relay fuse', desc: 'The last broadcast fuse out of Relay 0417. Still warm. Something is printed on the glass: S-0417.', d: 0.82, look: [0.35, 1.0, 0.15], model: fuseModel },
     gun: { name: 'Size gun', desc: 'A toy ray gun, light as a straw.', d: 0.24, look: [0.2, 1.2, 0], model: sizeGunModel },
@@ -65,15 +65,16 @@
     return loading;
   }
   function model(id) {
-    if (mdl[id]) return mdl[id];
+    if (mdl[id] && !(mdl[id].userData.old && window.SCF_PIXCURSOR)) return mdl[id];
+    if (mdl[id]) { SC.remove(mdl[id]); delete mdl[id]; }   // (built before js/pixcursor.js had loaded: build it again)
     const it = ITEMS[id]; if (!it || !T) return null;
     let m = null; try { m = it.model ? it.model(T) : null; } catch (e) { console.warn('inspect model', id, e); }
     if (!m) m = iconModel(it);
     const g = new T.Group(); g.add(m); g.visible = false; SC.add(g);
     const bx = new T.Box3().setFromObject(m), c = bx.getCenter(new T.Vector3()), sz = bx.getSize(new T.Vector3()); m.position.sub(c);   // it turns about its middle
-    g.userData.size = Math.max(0.05, sz.x, sz.y, sz.z);
+    g.userData.size = Math.max(0.05, sz.x, sz.y, sz.z); g.userData.tip = (m.userData.tip ? m.userData.tip.clone().add(m.position) : new T.Vector3());
     m.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; } });
-    mdl[id] = g; return g;
+    g.userData.old = !!m.userData.old; mdl[id] = g; return g;
   }
 
   /* ---------------- poses ---------------- */
@@ -85,6 +86,17 @@
     const it = ITEMS[id], d = 0.55, a = CAM.aspect, h = Math.tan(25 * Math.PI / 180) * d;
     p.set(-h * a * 0.6, -h * 0.52 + Math.sin(t * 1.3) * 0.003, -d);
     q.setFromEuler(new T.Euler(it.look[0] * 0.6, it.look[1] + 0.5, it.look[2] + 0.12));
+  }
+  let handOut = false, caughtAt = -1e9;
+  const HELD_S = 0.5;   // the launcher in your hand is drawn at half its size, so it stays in the corner
+  function rightPose(g, p, q, t) {   // held low on the right, point forward and up toward the middle; its point at SCF_INSPECT.tip on the screen
+    const rec = window.SCF_GRAPPLE && window.SCF_GRAPPLE.firedAt ? clamp(1 - (performance.now() - window.SCF_GRAPPLE.firedAt) / 260, 0, 1) : 0;
+    const walk = window.SCF_GRAPPLE && window.SCF_GRAPPLE.busy && window.SCF_GRAPPLE.busy() ? 0 : 1;
+    q.setFromEuler(new T.Euler(0.95 + rec * 0.35, 0.42 + Math.sin(t * 0.9) * 0.02 * walk, 0.18));
+    const tipAt = screenAt(innerWidth * 0.7, innerHeight * (0.68 + Math.sin(t * 1.7) * 0.004 * walk), 0.42);
+    tipAt.z += rec * 0.05;
+    p.copy(g.userData.tip).multiplyScalar(HELD_S).applyQuaternion(q).negate().add(tipAt);
+    API.tip = { x: innerWidth * 0.7, y: innerHeight * 0.68, at: performance.now() };
   }
   function screenAt(x, y, d) {   // a point on the screen (pixels) at a distance in front of the eye, in the overlay camera's space
     const h = Math.tan(CAM.fov * Math.PI / 360) * d;
@@ -158,7 +170,7 @@
     const gOpen = !!(window.SCF_G && window.SCF_G.isOpen());
     if (S.mode !== 'off' && gOpen) { if (S.mode === 'in' || S.mode === 'look') close(); S.k = 1; }   // the book opened over it: put it away at once
     for (const k in mdl) mdl[k].visible = false;
-    let draw = false;
+    let draw = false, keepCv = false;
     if (S.mode !== 'off') {
       S.lt += dt; S.k = Math.min(1, S.k + dt / S.dur);
       const g = mdl[S.id], e = ease(S.k); let s = 1;
@@ -176,10 +188,23 @@
     }
     // the left hand
     const E = window.Equip, L = S.mode === 'off' && E && E.left ? E.left() : null;
-    if (L && ITEMS[L] && !gOpen && !hidden()) {
+    if (L && ITEMS[L] && !gOpen && !hidden() && !(API.leftBusy && API.leftBusy()) && !(window.SCF_LEFTBUSY && window.SCF_LEFTBUSY())) {   // (leftBusy / window.SCF_LEFTBUSY: the scene has put something of its own in that hand, a ball, the moon)
       const g = model(L); if (g) { leftPose(L, tmp.p, tmp.q, now / 1000); g.visible = true; g.position.copy(tmp.p); g.quaternion.copy(tmp.q); g.scale.setScalar(Math.min(1, 0.2 / g.userData.size)); draw = true; }
     }
-    if (draw) { cv.style.display = 'block'; R.render(SC, CAM); }
+    // the right hand: only things that are drawn held (the grapple launcher), while nothing is up close
+    const Rh = S.mode === 'off' && E && E.sel ? E.sel() : null;
+    if (Rh && ITEMS[Rh] && ITEMS[Rh].held && Rh !== L && !gOpen && !hidden() && !(API.hideRight && API.hideRight())) {
+      const g = model(Rh);
+      if (g) {   // while the pointer is out on its line (js/grapple.js, js/satellite.js) the hand is empty; caught again, it pops back in
+        rightPose(g, tmp.p, tmp.q, now / 1000);
+        const out = !!(window.SCF_GRAPPLE && window.SCF_GRAPPLE.out && window.SCF_GRAPPLE.out());
+        if (out) handOut = true; else if (handOut) { handOut = false; caughtAt = now; }
+        const c = clamp((now - caughtAt) / 160, 0, 1), sc = HELD_S * (0.7 + 0.3 * c + Math.sin(c * Math.PI) * 0.08);
+        if (!out) { g.visible = true; g.position.copy(tmp.p); g.quaternion.copy(tmp.q); g.scale.setScalar(sc); draw = true; }
+        else keepCv = true;   // (the hand is empty for a moment: the canvas stays up, empty, rather than being hidden and shown again each shot)
+      }
+    } else API.tip = null;
+    if (draw || keepCv) { if (!lastDraw) cv.style.display = 'block'; R.render(SC, CAM); draw = true; }
     else if (lastDraw) { R.clear(); cv.style.display = 'none'; }
     lastDraw = draw;
   }
@@ -249,7 +274,7 @@
     if (T) go(); else load().then(go);
   }
   const API = window.SCF_INSPECT = {
-    ITEMS, pickup, view, busy: active, held: null, canLook: null, hideLeft: null,
+    ITEMS, pickup, view, busy: active, held: null, canLook: null, hideLeft: null, hideRight: null, leftBusy: null, tip: null,
     after(fn) { if (active()) S.after.push(fn); else fn(); },
     define(id, def) { if (!id || !def) return; ITEMS[id] = Object.assign(ITEMS[id] || {}, def); if (mdl[id] && def.model) { SC.remove(mdl[id]); delete mdl[id]; } },
     close() { if (active()) close(); },
@@ -268,7 +293,8 @@
     put(g, new T.BoxGeometry(0.12, 0.12, 0.006), [std(0x1b1a1c, 0.5, 0.3), std(0x1b1a1c, 0.5, 0.3), std(0x1b1a1c, 0.5, 0.3), std(0x1b1a1c, 0.5, 0.3), std(0xffffff, 0.6, 0, { map: tex }), std(0x1b1a1c, 0.5, 0.3)]);
     return g;
   }
-  function grappleModel() {
+  function grappleModel() {   // the old desktop arrow pointer in 3D pixels (js/pixcursor.js); the older launcher below if that file is missing
+    if (window.SCF_PIXCURSOR) return window.SCF_PIXCURSOR.build(T, { s: 0.011 });
     const g = new T.Group(), body = std(0x2b2d31, 0.45, 0.6), dark = std(0x141416, 0.7, 0.1), steel = std(0xb9bec4, 0.25, 1), tape = std(0xe0692a, 0.6, 0), wire = std(0x8b8f94, 0.35, 0.9);
     put(g, new T.BoxGeometry(0.05, 0.065, 0.22), body, 0, 0, 0);                                     // the body
     put(g, new T.BoxGeometry(0.036, 0.11, 0.045), dark, 0, -0.075, 0.06, 0.28);                       // the grip
@@ -284,7 +310,7 @@
     put(g, new T.CylinderGeometry(0.032, 0.032, 0.03, 24), dark, 0.04, 0.0, 0.03, 0, 0, Math.PI / 2);    // the reel on its side
     put(g, new T.TorusGeometry(0.026, 0.006, 8, 28), wire, 0.04, 0.0, 0.03, 0, Math.PI / 2, 0);
     put(g, new T.BoxGeometry(0.008, 0.012, 0.09), steel, 0, 0.038, -0.03);                               // a sight rail
-    return g;
+    g.userData.old = true; return g;
   }
   function watchModel() {   // the same watch as on the stand in Relay 0417 (js/satellite.js), face toward +z
     const g = new T.Group(), R0 = 0.05, gold = std(0xd4a94e, 0.28, 1, { emissive: 0x3a2508, emissiveIntensity: 0.12 });

@@ -712,7 +712,7 @@ export function initLevels(K) {
     } else P.vel.y = 0;
     if (P.pos.y < W.killY) fell();
     const hs = Math.hypot(P.vel.x, P.vel.z);
-    if (P.ground && hs > 0.3) { const b0 = P.bob; P.bob += hs * dt; if (Math.floor(b0 / 0.72) !== Math.floor(P.bob / 0.72)) footstep(hs > 3 ? 1.0 : 0.6); }
+    if (P.ground && hs > 0.3) { const b0 = P.bob; P.bob += hs * dt; if (false && Math.floor(b0 / 0.72) !== Math.floor(P.bob / 0.72)) footstep(hs > 3 ? 1.0 : 0.6); }
   }
   function fell() {   // into the dark: back at the last safe place, and it costs you
     P.pos.copy(LV.cp.p); P.yaw = LV.cp.yaw; P.vel.set(0, 0, 0); P.ground = true; COMBAT.damage(30, null); shake(0.6); if (window.SCF_WATCH) window.SCF_WATCH.clear();

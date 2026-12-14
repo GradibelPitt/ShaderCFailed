@@ -34,7 +34,7 @@ set /p NODEV=<"%TEMP%\scf_nodev.txt"
 del "%TEMP%\scf_nodev.txt" >nul 2>&1
 echo Node.js %NODEV% found: %NODE%
 echo.
-start "" "http://127.0.0.1:%PORT%"
+start "" "http://127.0.0.1:%PORT%/%SCF_Q%"
 "%NODE%" server.js
 pause
 goto :eof
@@ -56,5 +56,5 @@ echo Node.js could not be installed.
 rem without Node.js: server.ps1, with the Windows PowerShell every Windows 10/11 has (it opens the browser itself)
 echo Serving the game with Windows PowerShell instead.
 echo.
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0server.ps1" -Port %PORT%
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0server.ps1" -Port %PORT% -Query "%SCF_Q%"
 pause

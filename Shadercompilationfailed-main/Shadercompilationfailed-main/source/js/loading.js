@@ -46,6 +46,7 @@
   function drawWord(dots) {
     wctx.clearRect(0, 0, word.width, word.height);
     wctx.fillStyle = light(bg) ? '#3a3f46' : '#d8dbe0';
+    if (window.SCF_LANG && SCF_LANG() === 'zh') { wctx.font = 'bold 22px "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif'; wctx.textBaseline = 'middle'; wctx.fillText('加载中' + '.'.repeat(dots), 8 * 4, word.height / 2 + 1); return; }   // Chinese (js/i18n.js): no 5x7 glyphs for it
     let x = 0; const s = 4;
     for (const ch of 'LOADING' + '.'.repeat(dots)) {
       const g = G5[ch], w = ch === '.' ? 4 : 6;
