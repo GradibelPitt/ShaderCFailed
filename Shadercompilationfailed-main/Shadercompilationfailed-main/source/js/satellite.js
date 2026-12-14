@@ -7,7 +7,7 @@
 // health bar, js/hpbar.js; Admin's Unlimited health is honoured); at zero you start again from the last ring of lights you fell past.
 // At the bottom a field slows you down. In the broadcast room a wall of screens lists patients, every one of them BROADCASTING, yours too:
 //   S-0417  STAMP 71%  BROADCASTING
-// Four fuses (E). With each one the Moon in the window turns redder; with the last your line reads SIGNAL LOST and the room goes red.
+// Four fuses (E). With the last your line reads SIGNAL LOST and the room goes red (the space outside stays as it is).
 // The last fuse stays in your hand (item 'fuse', Relay fuse). The door opens: a short platform, the red Moon, and nothing. Walk off it,
 // fall into white, and you are back in the grey stair void (level2.html#level-2).
 // Kept in the save: the breach, through js/save.js SCF_BREACH.set('sat') (save key breachSat; the Moon is red from then on),
@@ -180,7 +180,7 @@ function arcSlab(r0, r1, a0, a1, y, th, mat) {
   fl.rotation.x = -Math.PI / 2; fl.position.y = F; add(fl);
   const pad = new THREE.Mesh(new THREE.RingGeometry(2.2, 2.45, 64), cpMat); pad.rotation.x = -Math.PI / 2; pad.position.y = F + 0.01; add(pad, false);
   // the window's glass, and the door
-  const glass = new THREE.Mesh(new THREE.CylinderGeometry(R - 0.05, R - 0.05, 2.2, 16, 1, true, AW - AWW, AWW * 2), new THREE.MeshStandardMaterial({ color: 0x9fc0ff, transparent: true, opacity: 0.12, roughness: 0.05, metalness: 0.2, side: THREE.DoubleSide, depthWrite: false }));
+  const glass = new THREE.Mesh(new THREE.CylinderGeometry(R - 0.05, R - 0.05, 2.2, 16, 1, true, AW - AWW, AWW * 2), new THREE.MeshStandardMaterial({ color: 0xe8eeff, transparent: true, opacity: 0.035, roughness: 0.35, metalness: 0.2, side: THREE.DoubleSide, depthWrite: false }));
   glass.position.y = F + 2.5; add(glass, false);   // (the whole opening, F + 1.4 to F + 3.6: the window is cut out of two bands)
   // ribs on the wall every 8 m, light rings every 24 m, four light strips all the way down, cables
   const RIBS = Math.floor((FLOOR - 8) / 8), PER = 12;
@@ -503,6 +503,7 @@ const exitPod = { g: null, hatch: null, board: 0, on: false };
   const sk = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 2.8, 28, 1, true), hullMat); sk.rotation.x = Math.PI / 2; g.add(sk);
   const inner = new THREE.Mesh(new THREE.CylinderGeometry(1.14, 1.14, 2.8, 28, 1, true), new THREE.MeshStandardMaterial({ color: 0x24282d, roughness: 0.6, metalness: 0.5, side: THREE.BackSide })); inner.rotation.x = Math.PI / 2; g.add(inner);
   const nose = new THREE.Mesh(new THREE.SphereGeometry(1.2, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), hullMat); nose.rotation.x = Math.PI / 2; nose.position.z = 1.4; g.add(nose);
+  const noseIn = new THREE.Mesh(nose.geometry, inner.material); noseIn.rotation.x = Math.PI / 2; noseIn.position.z = 1.4; noseIn.scale.setScalar(0.95); g.add(noseIn);   // (its inside, seen through the hatch)
   const rim = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.07, 8, 40), hazMat); rim.position.z = -1.4; g.add(rim);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(1.32, 0.03, 6, 40), lampGreen); ring.position.z = -1.42; g.add(ring); exitPod.ring = ring;
   const seat = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.14, 0.6), darkMetal); seat.position.set(0, -0.62, 0.6); g.add(seat);
@@ -532,11 +533,22 @@ function boardTick(dt) {
   if (t > 1.8 && !exitPod.shutSnd) { exitPod.shutSnd = true; snd('door'); }
   if (t > 2.6 && !exitPod.left) { exitPod.left = true; snd('clunk'); afterBoard(); }
 }
-// what the pod does once you are in: set by the destination (not decided yet: for now it goes on to the grey stair void, as the walk-off did)
+// once you are in (user, 2026-12-14): the shutters open again out in space, halfway between the relay and the Moon Station, and you fly
+// the pod on from there (js/podflight.js). On the Moon Station page that is the same page: the relay stops, the Moon takes over
+// (window.__moon.flyFromRelay); opened as satellite.html it goes to moonstation.html?podmid.
 function afterBoard() {
   if (window.SCF_SAT && typeof window.SCF_SAT.onBoard === 'function') { window.SCF_SAT.onBoard(); return; }
-  S.phase = 'gone'; S.went = true; SAVE.set('scene', 'level2');
-  setTimeout(() => { (window.scfGo ? window.scfGo('level2.html#level-2', { bg: '#000' }) : (location.href = 'level2.html#level-2')); }, 400);
+  if (EMBED && window.__moon && typeof window.__moon.flyFromRelay === 'function') { leaveToMoon(); return; }
+  S.phase = 'gone'; S.went = true; SAVE.set('scene', 'moon');
+  setTimeout(() => { (window.scfGo ? window.scfGo('moonstation.html?podmid', { bg: '#000' }) : (location.href = 'moonstation.html?podmid')); }, 300);
+}
+function leaveToMoon() {
+  live = false; keys.clear(); letGo(false); obj(null);
+  HP.show(false); hud.style.opacity = '0'; pause.style.display = 'none'; try { window.Equip && window.Equip.prompt(null); } catch (e) {}
+  canvas.style.display = 'none'; if (EMBED.moonCanvas) EMBED.moonCanvas.style.display = 'block';
+  if (window.SCF_SAT) window.SCF_SAT.entered = false;
+  SAVE.set('scene', 'moon');
+  window.__moon.flyFromRelay();
 }
 
 let scrolled = 0;
@@ -560,23 +572,35 @@ function drawScreens(dt, lost) {
   t.needsUpdate = true;
 }
 
-/* ---------------- outside: the stars and the Moon ---------------- */
-const sky = {};
+/* ---------------- outside: the Moon Station's own space, round RELAY 0417 ---------------- */
+// (user, 2026-12-14: no red Moon out there; the parkour happens inside the relay, so its window and the door at the bottom show the very
+// space of the Moon Station page, reused as it is, not drawn again.) img/relay_sky/relay_*.jpg are six square views of moonstation.html
+// itself, taken from the relay's place with the relay hidden, along the relay's own axes (which are this level's axes), 90 degrees each,
+// in the order and turn of a CubeCamera's six faces. Here they are hung on a box round your eyes, each face exactly where it was seen,
+// so nothing of the picture is changed (no light, fog or tone mapping of this scene on it).
+const sky = { box: new THREE.Group() };
 {
-  const n = 2400, pos = new Float32Array(n * 3), r = rnd(5);
-  for (let i = 0; i < n; i++) { const u = r() * 2 - 1, a = r() * Math.PI * 2, s = Math.sqrt(1 - u * u); pos.set([Math.cos(a) * s * 900, u * 900 - FLOOR, Math.sin(a) * s * 900], i * 3); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  sky.stars = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false })); scene.add(sky.stars);
-  const dir = at(AD + 0.35, 1, 0).setY(0.22).normalize();
-  sky.moon = new THREE.Mesh(new THREE.SphereGeometry(150, 48, 32), new THREE.MeshBasicMaterial({ map: moonTex(), fog: false, color: 0xffffff }));
-  sky.moon.position.copy(dir.clone().multiplyScalar(620)).add(new V3(0, -FLOOR, 0)); sky.moon.rotation.y = 1.2; scene.add(sky.moon);
-  sky.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: (() => { const [c, gg] = cv(128, 128); const gr = gg.createRadialGradient(64, 64, 20, 64, 64, 64); gr.addColorStop(0, 'rgba(255,255,255,.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); gg.fillStyle = gr; gg.fillRect(0, 0, 128, 128); const t = new THREE.CanvasTexture(c); return t; })(), color: 0xffffff, fog: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-  sky.glow.scale.set(520, 520, 1); sky.glow.position.copy(sky.moon.position).add(dir.clone().multiplyScalar(40)); scene.add(sky.glow);
+  const cc = new THREE.CubeCamera(1, 10, new THREE.WebGLCubeRenderTarget(4)); cc.coordinateSystem = THREE.WebGLCoordinateSystem; cc.updateCoordinateSystem();
+  const D = 700, L = new THREE.TextureLoader(), names = ['px', 'nx', 'py', 'ny', 'pz', 'nz'];
+  cc.children.forEach((ch, i) => {
+    const t = L.load('img/relay_sky/relay_' + names[i] + '.jpg'); t.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(D * 2.004, D * 2.004), new THREE.ShaderMaterial({ uniforms: { map: { value: t }, expo: { value: renderer.toneMappingExposure } }, depthWrite: false, depthTest: true, fog: false, toneMapped: false,
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      // (this scene's last step tone maps the frame (ACES, js/three OutputPass): undone here, so what reaches the screen is the picture as taken)
+      fragmentShader: `uniform sampler2D map; uniform float expo; varying vec2 vUv;
+        const mat3 AIN = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
+        const mat3 AOUT = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
+        vec3 unfit(vec3 y){ y = clamp(y, 0.0, 0.985); vec3 A = 1.0 - 0.983729 * y, B = 0.0245786 - 0.4329510 * y, C = -(0.000090537 + 0.238081 * y);
+          return (-B + sqrt(max(B * B - 4.0 * A * C, 0.0))) / (2.0 * A); }
+        void main(){ vec3 c = texture2D(map, vUv).rgb;   // (decoded to linear: what the tone map put out)
+          vec3 x = inverse(AIN) * unfit(inverse(AOUT) * c); gl_FragColor = vec4(max(x, 0.0) * 0.6 / expo, 1.0); }` }));
+    m.quaternion.copy(ch.quaternion); m.position.set(0, 0, -D).applyQuaternion(ch.quaternion); m.renderOrder = -10; m.frustumCulled = false;
+    sky.box.add(m);
+  });
+  sky.box.renderOrder = -10; scene.add(sky.box);
   sky.red = 0;
 }
-function setRed(k) {   // 0 white Moon ... 1 blood moon
-  sky.red = k; const b = 0.62; sky.moon.material.color.setRGB(b * lerp(1, 1.3, k), b * lerp(1, 0.22, k), b * lerp(1, 0.16, k)); sky.glow.material.color.setRGB(lerp(0.4, 1, k), lerp(0.4, 0.15, k), lerp(0.45, 0.1, k));
-}
+function setRed(k) { sky.red = k; }   // (the Moon outside no longer turns red: user, 2026-12-14; the room still goes red inside)
 
 setRed(0);
 
@@ -1033,7 +1057,7 @@ function joinWatch() { if (window.SCF_WATCH) window.SCF_WATCH.join({ stop: true,
   snap: () => [S.p.x, S.p.y, S.p.z],
   load(a) { S.p.set(a[0], a[1], a[2]); S.v.set(0, 0, 0); },
   onRewind() { letGo(false); },
-  canUse: () => started && !watch.insp && !(S.dead > 0) && !S.turn && S.phase !== 'gone',
+  canUse: () => live && started && !watch.insp && !(S.dead > 0) && !S.turn && S.phase !== 'gone',
 }); }
 function step(dt) {
   clock += dt; S.t += dt;
@@ -1116,11 +1140,13 @@ function render(dt) {
   camera.position.set(S.p.x + (Math.random() - 0.5) * sh, S.p.y + EYE - ARR.sit * 0.55 + (Math.random() - 0.5) * sh, S.p.z);
   camera.rotation.set(S.pitch, S.yaw, 0);
   camera.updateMatrixWorld();
+  sky.box.position.copy(camera.position);   // (the far space stays far)
   carry.position.set(S.p.x * 0.6, S.p.y + (S.p.y > -1 ? 1.2 : 2.2), S.p.z * 0.6); carry.intensity = S.p.y < -FLOOR + 8 ? 12 : 30; below.position.set(S.p.x * 0.5, Math.max(-FLOOR + 3, S.p.y - 26), S.p.z * 0.5);
   ropeDraw();
   if (S.p.y < -FLOOR + 60) drawScreens(dt, S.done);
   fx.uniforms.uT.value = clock; fx.uniforms.uG.value = S.glitch; fx.uniforms.uHurt.value = Math.max(S.hurt, S.hp < 30 && !(window.SCF_INFHP && window.SCF_INFHP()) ? 0.35 + Math.sin(clock * 5) * 0.1 : 0);
-  fx.uniforms.uBlack.value = S.black; fx.uniforms.uWhite.value = S.white; fx.uniforms.uSpeed.value = sp; fx.uniforms.uRedAmb.value = S.redAmb * 0.35;
+  fx.uniforms.uBlack.value = S.black; fx.uniforms.uWhite.value = S.white; fx.uniforms.uSpeed.value = sp; const inRoom = clamp((R + 0.5 - Math.hypot(S.p.x, S.p.z)) / 1.5, 0, 1); fx.uniforms.uRedAmb.value = S.redAmb * 0.35 * inRoom;
+  bloom.strength = S.p.y < -FLOOR + 6 ? lerp(0.12, 0.55, inRoom) : 0.55;   // (out on the platform the room's glow does not wash over the space)
   if (wind) { wind.gn.gain.value = lerp(wind.gn.gain.value, 0.02 + sp * sp * 0.5 + (S.phase === 'gone' ? 0.4 : 0), Math.min(1, dt * 4)); wind.bp.frequency.value = 300 + sp * 900; }
   if (master) master.gain.value = vol();
   // the HUD
@@ -1134,6 +1160,7 @@ function render(dt) {
 }
 
 function frame(now) {
+  if (!live) return;   // (back out in the pod on the Moon Station page: the relay stops until you dock again)
   requestAnimationFrame(frame);
   if (last < 0) last = now; const dt = clamp((now - last) / 1000, 0, 1 / 20); last = now;
   const loading = !!(window.SCF_LOADING && window.SCF_LOADING.active);
@@ -1142,6 +1169,7 @@ function frame(now) {
   pause.style.display = !loading && !menu && started && !TEST && !locked() && S.phase !== 'gone' ? 'flex' : 'none';
   if (!started && !loading) { started = true; grappleReady(); startAt(); obj(relayDone() ? 'Go down the shaft' : 'Open the hatch'); if (relayDone()) { openHatch(true); } SAVE.set('scene', 'satellite'); if (ARR.mode !== 'pod') resumeAt(); }
   if (!paused) step(dt);
+  if (!live) return;   // (just flown off in the pod: nothing more of the relay is drawn)
   render(paused ? 0 : dt);
 }
 
@@ -1194,7 +1222,7 @@ window.__sat = {
   go(depth) { S.p.set(0, -depth, 0); S.v.set(0, 0, 0); if (!S.hatchOpen) openHatch(true); letGo(false); },
   bottom() { S.p.set(0, -FLOOR + 0.01, 0); S.v.set(0, 0, 0); if (!S.hatchOpen) openHatch(true); },
   put(x, z, yaw, pitch) { S.p.set(x, 0, z); S.okX = x; S.okZ = z; S.v.set(0, 0, 0); if (yaw !== undefined) S.yaw = yaw; if (pitch !== undefined) S.pitch = pitch; },
-  dock, ARR, SH, hasGrapple, missingGrapple, openHatch,
+  dock, ARR, SH, hasGrapple, missingGrapple, openHatch, boardPod, afterBoard, fx, bloom,
   aimAt(v) { const e = eye(), d = v.clone().sub(e); S.yaw = Math.atan2(-d.x, -d.z); S.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z)); },
   fuse(i) { const f = room.fuses[i]; return f.grip.getWorldPosition(new V3()); },
   target: () => { const t = target(); return t && t.kind; }, interact, V3,
@@ -1212,6 +1240,11 @@ if (!EMBED) {
   const SAT = window.SCF_SAT = { ready: false, entered: false };
   SAT.enter = function () {
     if (SAT.entered) return; SAT.entered = true; live = true; window.__satLive = true; keys.clear();
+    if (started) {   // docking again (after flying off in the pod): the same arrival, back in the airlock; the relay is as you left it
+      Object.assign(ARR, { t: 0, c1: false, sit: 0, lock: false }); exitPod.on = false; exitPod.board = 0; exitPod.shutSnd = exitPod.left = false;
+      S.v.set(0, 0, 0); S.dead = 0; S.white = 0; S.went = false; S.check = { y: 0, collar: true }; S.phase = S.hatchOpen ? 'fall' : 'collar';
+      ARR.mode = 'pod'; startAt(); obj(S.hatchOpen ? 'Go down the shaft' : 'Open the hatch');
+    }
     ARR.mode = 'pod'; canvas.style.display = 'block'; if (EMBED.moonCanvas) EMBED.moonCanvas.style.display = 'none';
     resize(); joinPage();
     try { const lk = document.pointerLockElement; if (lk && lk !== canvas) { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } } catch (e) {}

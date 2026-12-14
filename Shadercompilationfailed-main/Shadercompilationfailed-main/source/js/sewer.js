@@ -15,9 +15,16 @@
 // Another way to the abyss: two narrow side passages off the left walkway near the start drop you into fast water, and you drift with it
 // (pipes, chambers, a chute, a reservoir) until it pours out of the abyss's wall into a catch tank; a stair and a gantry lead to the mouth.
 // Debug: #slide (by the first passage), #drift, #drift2 (the reservoir), #falls (just before the fall), #landing (the tank's deck).
+// From the Black Tower: sewer.html#fromshepherd (or sessionStorage scfFrom = 'shepherd') puts you on a tower's high deck in the abyss, the
+// Shepherd's light gate shut behind you; sessionStorage scfGun = '1' means you carry the tower's pistol. Chimney things on the tank tops
+// along the high main spit soot at you (only on this way in). A ladder and a walk on the main lead to a control room, whose console turns
+// six arms into a way down to the next tower. Health (js/hpbar.js) is always shown; long falls hurt or kill; dead, you start again where
+// you came in. Debug: #fromshepherd, #enemies (the same, with the pistol), #console (standing at the console).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshBVH } from 'three-mesh-bvh';
+import { createHPBar } from './hpbar.js';
+import { buildPistol, GUN as PISTOL } from './towergun.js';
 
 const V3 = THREE.Vector3;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -2024,7 +2031,7 @@ const WHEELS = [];
   // a black lattice gantry crossing over it, and a lower walkway with a ladder
   aTruss(P3(22, -17, -36), P3(128, -17, -47), 3.4, 3.4, PAL.black, 0.3, true);
   aTruss(P3(70, y + 8, -76), P3(70, y + 8, -2), 2.4, 2.4, PAL.iron, 0.22, true);
-  railGaps(P3(24, y, -77.5), P3(126, y, -77.5), [[6.45, 8.55], [28.3, 30.2]], aRail); aRail(P3(126, y, -77.5), P3(126, y, -1));
+  railGaps(P3(24, y, -77.5), P3(126, y, -77.5), [[6.45, 8.55], [28.3, 30.2], [68.5, 70.5]], aRail); aRail(P3(126, y, -77.5), P3(126, y, -1));
   for (let i = 0; i < 26; i++) aLight(28 + rnd() * 94, y + 2 + rnd() * 9, -4 - rnd() * 70, rnd() < 0.75 ? 0 : 2, 1.3);
   // the flywheel of an engine at the floor's far corner
   const fw = new THREE.Group(), list = []; const sv = AB.length;
@@ -2083,6 +2090,7 @@ aTower(98, -335, 60, 38, ADECK, AYT, 504); aTower(-104, -262, 38, 52, ADECK, AYT
 }
 
 /* ---- pipes across the void ---- */
+const HPM = [];
 {
   const rnd = rng(4242);
   // near the mouth, to the left: bent pipes coming down from the overhang (see below)
@@ -2100,7 +2108,9 @@ aTower(98, -335, 60, 38, ADECK, AYT, 504); aTower(-104, -262, 38, 52, ADECK, AYT
   aPipe([P3(-64, -66, -130), P3(-30, -66, -168), P3(66, 66, -176), P3(97, 66, -170)], 3.6, PAL.steel, { seg: 14, every: 24 });
   // great mains from wall to wall, with a kink or two
   const mains = [[90, -196, 5.5], [150, -250, 6.5], [-70, -236, 5], [-105, -290, 6], [24, -330, 4.5], [190, -120, 4.2], [-200, -160, 5.2], [120, -64, 2.8]];
-  for (const [y, z, r] of mains) { const k = AX0 + 60 + rnd() * 160, dy = (rnd() - 0.5) * 60, dz = (rnd() - 0.5) * 50; aPipe([P3(AX0, y, z), P3(k, y, z), P3(k + 20 + rnd() * 30, y + dy, z + dz), P3(AX1, y + dy, z + dz)], r, rnd() < 0.5 ? PAL.rust : PAL.steel, { seg: 12, every: r * 5 }); }
+  for (const [y, z, r] of mains) { const k = AX0 + 60 + rnd() * 160, dy = (rnd() - 0.5) * 60, dz = (rnd() - 0.5) * 50, pts = [P3(AX0, y, z), P3(k, y, z), P3(k + 20 + rnd() * 30, y + dy, z + dz), P3(AX1, y + dy, z + dz)];
+    if (y === 190) HPM.push(...pts);   // the high main (see the high deck further on)
+    aPipe(pts, r, rnd() < 0.5 ? PAL.rust : PAL.steel, { seg: 12, every: r * 5 }); }
   for (let i = 0; i < 9; i++) { const x = AX0 + 30 + rnd() * 240, y = -130 + rnd() * 330, r = 2.5 + rnd() * 3.5, k = -150 - rnd() * 150, dx = (rnd() - 0.5) * 70, dy = (rnd() - 0.5) * 80;
     if (Math.abs(x - 20) < 45 && y > -40 && y < 60) continue;
     if (i === 8) { rnd(); continue; }   // (it ran through where the stair to the deep floor stands)
@@ -2244,11 +2254,8 @@ function dLamp(x, y, z, warm = true, I = 1) {
   dBox('paint', x, y - 0.255, z, 0.2, 0.014, 0.2, C_DRK, 0, true);
   aLight(x, y - 0.14, z, warm ? 0 : 1, 0.75); lampSite(x, y - 0.3, z, warm, I);
 }
-// ...and one on a post
-function dLampPost(x, y, z, dx = 0.35, dz = 0, warm = true) {
-  dCyl('paint', P3(x, y, z), P3(x, y + 2.9, z), 0.05, 0.04, 8, C_ST); dBox('paint', x, y + 0.03, z, 0.24, 0.06, 0.24, C_ST, 0, true);
-  dBeam('paint', P3(x, y + 2.86, z), P3(x + dx, y + 2.86, z + dz), 0.04, C_ST, true); dLamp(x + dx, y + 2.84, z + dz, warm);
-}
+// (there were lamps on posts all over the abyss, along the decks, the gantries and the floors: taken away, the place has light enough.
+// The lamps left are the bulkhead lamps on the stair towers and the one in the control room.)
 function stairTower(name, ox, oz, ax, az, wx, wz, yB, yT, o = {}) {
   const LEN = 7.6, WID = 2.5, LD = 1.5, n = o.n || Math.round((yT - yB) / 3.2), h = (yT - yB) / n, col = C_ST, way = [];
   const P = (a, w, y) => P3(ox + ax * a + wx * w, y, oz + az * a + wz * w);
@@ -2302,7 +2309,6 @@ function crestWalk(A, B, r, s0, s1, off, hw, gapE) {
     for (const u of [-hw * 0.8, hw * 0.8]) dBeam('paint', pt(sa, u).addScaledVector(nu, -0.02), pt(sa, u).addScaledVector(nu, -off - 0.1), 0.07, C_ST, true);
     dBeam('paint', pt(sa, -hw).addScaledVector(nu, -0.05), pt(sa, hw).addScaledVector(nu, -0.05), 0.07, C_ST, true); }
   for (const u of [-hw, hw]) { dBeam('paint', pt(s0, u).addScaledVector(nu, -0.05), pt(s1, u).addScaledVector(nu, -0.05), 0.07, C_ST, true); railGaps(pt(s0, u), pt(s1, u), u * lat.x > 0 && gapE ? [gapE] : []); }
-  for (let s = s0 + 8; s < s1; s += 22) { const p = pt(s, hw); dBeam('paint', p, P3(p.x, p.y + 2.5, p.z), 0.04, C_ST, true); dLamp(p.x - lat.x * 0.25, p.y + 2.5, p.z - lat.z * 0.25, false); }
   PATHS.push([pt(s0, 0), pt(s1, 0)]);
   return pt;
 }
@@ -2315,7 +2321,7 @@ function crestWalk(A, B, r, s0, s1, off, hw, gapE) {
   // L0: over the look-out's far edge a ladder to a platform hung under it; beside the ladder the edge is open, and you can just step off
   { const zr = lo.z - 5.02, yl = -9.5; ladder('L0', lo.x - 0.55, zr, yl, 0, 0, -1); gang(lo.x - 2.1, lo.x + 2.1, lo.z - 12.6, lo.z - 4.75, yl, 'nsew');
     for (const sx of [-1, 1]) { dRail(P3(lo.x + sx * 1.52, 0, lo.z - 4.62), P3(lo.x + sx * 1.02, 0, lo.z - 4.75)); aBeam(P3(lo.x + sx * 2.05, yl, lo.z - 12.55), P3(lo.x + sx * 1.6, -0.2, lo.z - 4.4), 0.11, PAL.iron); aBeam(P3(lo.x + sx * 2.05, yl, lo.z - 8.65), P3(lo.x + sx * 1.6, -0.2, lo.z - 4.4), 0.09, PAL.iron); aBeam(P3(lo.x + sx * 2.05, yl, lo.z - 4.8), P3(lo.x + sx * 1.9, -0.2, lo.z - 4.3), 0.09, PAL.iron); }
-    aBeam(P3(lo.x + 2.0, yl + 2.5, lo.z - 8.6), P3(lo.x + 2.0, yl, lo.z - 8.6), 0.05, PAL.iron); dLamp(lo.x + 1.8, yl + 2.5, lo.z - 8.4, false); }
+  }
   // L1: the balcony to the machine floor; L2: up to the low walkway
   ladder('L1', 60.1, -3.0, -30, 0, 1, 0); for (let y = -26; y < -2; y += 6) aBeam(P3(60.1, y, -3.0), P3(60.1, y, -0.05), 0.1, PAL.iron);
   ladder('L2', 70, -76.16, -30, -21.88, 0, -1);
@@ -2329,10 +2335,8 @@ function crestWalk(A, B, r, s0, s1, off, hw, gapE) {
   const t5 = stairTower('T5', 51.6, -152, -1, 0, 0, -1, -82, YG, { n: 13, foot: true, open: { 0: '0', 13: 'e' } });
   for (const x of [44, 51.6]) aBeam(P3(x, -82.3, -154.5), P3(x, -86, -152.3), 0.25, PAL.iron);
   gang(-17.5, 44, -154.5, -152, YG, 'ns'); aTruss(P3(-17.5, YG - 1.95, -153.25), P3(44, YG - 1.95, -153.25), 2.1, 1.7, PAL.iron, 0.14);
-  for (let x = -12; x < 44; x += 14) { dBeam('paint', P3(x, YG, -152.04), P3(x, YG + 2.6, -152.04), 0.05, C_ST, true); dLamp(x, YG + 2.6, -152.35, x % 28 === 0); }
   gang(-25.5, -17.5, -160, -152, YG, 'nsew', { n: [[0.5, 6.5]], e: [[5.5, 8]] });
   gang(-24.4, -19.6, -298, -160, YG + 0.02, 'we'); gang(-26, -18, -302, -298, YG + 0.02, 'nwe');
-  for (let z = -170; z > -296; z -= 18) { dBeam('paint', P3(-24.36, YG, z), P3(-24.36, YG + 2.6, z), 0.05, C_ST, true); dLamp(-24.0, YG + 2.6, z, (z / 18 | 0) % 2 === 0); }
   // L4: the long ladder from the middle floor's south edge to the deep floor
   ladder('L4', 12, -85.9, ADECK, -82, 0, 1, { off: 0.9 });
   // the walk down the sloping main, from a gangway off the middle floor's west edge to a platform at its elbow over the pit
@@ -2341,15 +2345,13 @@ function crestWalk(A, B, r, s0, s1, off, hw, gapE) {
   const bp = crestWalk(BA, BB, 3, sg - 0.25, se, OFF, 0.65, [0.2, 1.75]), g0 = bp(sg, 0), e0 = bp(se, 0);
   gang(g0.x + 0.6, 8, g0.z - 1.15, g0.z + 0.05, -82, 'ns');
   gang(13.4, 20, e0.z - 4, e0.z, e0.y, 'nsew', { s: [[e0.x - 13.4 - 0.8, e0.x - 13.4 + 0.8]], e: [[0.5, 2.0]] });
-  gang(20, 36, e0.z - 3.5, e0.z - 2.0, e0.y, 'ns'); dLampPost(28, e0.y, e0.z - 2.06, 0, -0.3, false);
+  gang(20, 36, e0.z - 3.5, e0.z - 2.0, e0.y, 'ns');
   const t6 = stairTower('T6', 36, e0.z - 1.5, 1, 0, 0, -1, ADECK, e0.y, { n: 6, open: { 0: 'e01', 6: 'e' } });
   aBeam(P3(16.7, e0.y - 0.2, e0.z - 2), P3(16.7, -137, -196), 0.3, PAL.iron); aBeam(P3(34.5, ADECK, e0.z - 2.75), P3(34.5, e0.y - 0.2, e0.z - 2.75), 0.35, PAL.iron); aBeam(P3(34.5, ADECK + 6, e0.z - 2.75), P3(24, e0.y - 0.25, e0.z - 2.75), 0.25, PAL.iron);
-  // rails round the pit, with pieces gone; lamps on posts at its corners
+  // rails round the pit, with pieces gone
   { const gone = (L, seed) => { const g = [], rnd = rng(seed); for (let s = 4 + rnd() * 10; s < L - 8; s += 10 + rnd() * 16) g.push([s, s + 3.8 + rnd() * 4]); return g; };
     railGaps(P3(-34.3, ADECK, -159.7), P3(34.3, ADECK, -159.7), gone(68.6, 11)); railGaps(P3(34.3, ADECK, -159.7), P3(34.3, ADECK, -250.3), gone(90.6, 12).concat([[16.1, 18.0]])); railGaps(P3(34.3, ADECK, -250.3), P3(-34.3, ADECK, -250.3), gone(68.6, 13)); railGaps(P3(-34.3, ADECK, -250.3), P3(-34.3, ADECK, -159.7), gone(90.6, 14));
-    for (const [x, z, dx, dz] of [[-34.6, -159.4, 0.3, -0.3], [34.6, -159.4, -0.3, -0.3], [34.6, -250.6, -0.3, 0.3], [-34.6, -250.6, 0.3, 0.3], [0, -159.4, 0, -0.35], [34.6, -205, -0.35, 0], [0, -250.6, 0, 0.35], [-34.6, -205, 0.35, 0]]) dLampPost(x, ADECK, z, dx, dz, false); }
-  // lamps where the old decks are: the landing, the catwalk, the look-out, the balcony, the tank's deck
-  for (const [x, y, z, w] of [[-3.05, 2.5, -4.9, 1], [3.05, 2.5, -4.9, 1], [0.8, 2.4, -30, 0], [-0.8, 2.4, -48, 1], [VP.x + 4.7, 2.5, VP.z + 1.2, 1], [VP.x - 3.4, 2.5, VP.z - 3.4, 0], [59.9, 2.5, -8.3, 1], [28, 2.4, -2.6, 0], [TK.x1 + 0.4, TK.rim + 2.5, STAIR.zc - 0.95, 1], [-20, 2.4, STAIR.zc - 0.8, 0]]) { aBeam(P3(x, y - 2.5, z), P3(x, y, z), 0.05, PAL.iron); dLamp(x, y, z, !!w); }
+  }
   // the ways, as points to walk between (for tests and for keeping the small things out of the way)
   const fl = (a) => a.map((p) => [p.x, p.y, p.z]);
   WAYS.down = [[lo.x, 0, lo.z], [31.5, 0, -84.2], [31.5, 0, -80], ...fl(t1.way), [31.5, -30, -77], [53.25, -30, -77], [53.25, -30, -83], ...fl(t2.way), [53.25, -82, -87.2], [53.75, -82, -151.2], ...fl(t3.way), [52, ADECK, -150]];
@@ -2425,6 +2427,147 @@ const PIT = { x0: -34, x1: 34, z0: -250, z1: -160, feet: [[-12, -248, 2.6]], out
     const g4 = new THREE.CircleGeometry(OUT.R + 0.5, 12); g4.rotateY(Math.PI); g4.translate(OUT.x, OUT.yc, 0.25); g4.userData.thin = true; COL.push(g4); }
 }
 
+/* ---- high up: the deck you come out on from the Shepherd's light gate, the walk along the high main, the control room, the pads ---- */
+// (abyss space) The main at y 190 runs east from the tower you arrive on to the far wall. A ladder goes from the deck's edge down to a
+// platform on it, a plate walk follows its crest to a control room, and by the room six arms (walks and pipes on turntables: see the
+// arms further on) can be turned from the console to make a way down to the next tower's floor. Round tank tops hang off the main.
+const HI = { arr: P3(-63.12, 206.92, -126.72), yaw: -1.844, pitch: -0.27, wy: 0, ry: 0, room: { x0: 64, x1: 73, z0: 0, z1: 0 }, con: null, panel: null, cam: null, look: null, door: P3(-68.2, 210.32, -126.72), perch: [], pads: [], stages: [] };
+const hiAxis = (x) => { for (let i = 1; i < HPM.length; i++) if (x <= HPM[i].x || i === HPM.length - 1) { const a = HPM[i - 1], b = HPM[i]; return new V3().lerpVectors(a, b, (x - a.x) / (b.x - a.x)); } return HPM[0].clone(); };
+// a plate walk along the crest of a pipe (as crestWalk, without lamps); gN, gS: gaps in the north and south rails, in metres from A
+function hiWalk(A, B, r, s0, s1, off, hw, gN = [], gS = []) {
+  const d = new V3().subVectors(B, A).normalize(), lat = new V3(-d.z, 0, d.x).normalize(), nu = new V3(0, 1, 0).addScaledVector(d, -d.y).normalize();
+  const pt = (s, u) => A.clone().addScaledVector(d, s).addScaledVector(nu, r + off).addScaledVector(lat, u), uvf = (p) => [p.clone().sub(A).dot(lat), p.clone().sub(A).dot(d)];
+  const n = Math.ceil((s1 - s0) / 2.5);
+  for (let i = 0; i < n; i++) { const sa = lerp(s0, s1, i / n), sb = lerp(s0, s1, (i + 1) / n), a = pt(sa, -hw), b = pt(sa, hw), c = pt(sb, hw), e = pt(sb, -hw), up = new V3().subVectors(b, a).cross(new V3().subVectors(e, a)).y > 0;
+    if (up) dFlat('plate', a, b, c, e, WHITE, false, uvf); else dFlat('plate', a, e, c, b, WHITE, false, uvf);
+    for (const u of [-hw * 0.8, hw * 0.8]) dBeam('paint', pt(sa, u).addScaledVector(nu, -0.02), pt(sa, u).addScaledVector(nu, -off - 0.1), 0.07, C_ST, true);
+    dBeam('paint', pt(sa, -hw).addScaledVector(nu, -0.05), pt(sa, hw).addScaledVector(nu, -0.05), 0.07, C_ST, true); }
+  for (const [u, gaps] of [[-hw, gN], [hw, gS]]) { dBeam('paint', pt(s0, u).addScaledVector(nu, -0.05), pt(s1, u).addScaledVector(nu, -0.05), 0.07, C_ST, true); railGaps(pt(s0, u), pt(s1, u), gaps.map((g) => [g[0] - s0, g[1] - s0])); }
+  PATHS.push([pt(s0, 0), pt(s1, 0)]);
+  return pt;
+}
+{
+  const [A0, A1, A2, A3] = HPM, R4 = 4.2, OFF = 0.85, dy = HI.arr.y;
+  const wy = HI.wy = A0.y + R4 + OFF, ry = HI.ry = Math.round((A2.y + R4 + OFF) * 100) / 100, zc = A2.z, RM = HI.room; RM.z0 = zc - 4; RM.z1 = zc + 4;
+  // the walk: three runs, from under the deck's edge to the room's door
+  const sA = -56.7 - A0.x;   // (the riser the main starts from stands in the way west of this)
+  { const pt = hiWalk(A0, A1, R4, sA, A0.distanceTo(A1) + 0.2, OFF, 0.65, [[sA, sA + 1.5]]); dRail(pt(sA, -0.65), pt(sA, 0.65)); }
+  hiWalk(A1, A2, R4, 0, A1.distanceTo(A2) + 0.2, OFF, 0.65);
+  hiWalk(A2, A3, R4, 0, RM.x0 - A2.x, OFF, 0.65, [[57.4 - A2.x, 60.6 - A2.x]]);
+  // the platform at the pipe's end, and the ladder up to the deck
+  gang(-62.7, -55.2, -127.3, A0.z - 0.65, wy, 'nwes', { s: [[6, 7.5]] });
+  for (const x of [-62.6, -58.9, -55.3]) aBeam(P3(x, wy - 0.15, -127.2), P3(x, A0.y + 0.6, A0.z - 4.05), 0.14, PAL.iron);
+  ladder('L5', -62.03, -125.4, wy, dy, 1, 0, { off: 0.3 });
+  for (const s of [-0.24, 0.24]) aBeam(P3(-62.2, dy - 0.3, -125.4 + s), P3(-62.2, dy - 1.1, -125.4 + s), 0.08, PAL.iron);
+  // the light gate you came through, in the wall behind: a round iris of eight blades, shut, the light behind it showing between them
+  { const c = HI.door, R = 3.0, k = R / 8.6;
+    aCyl(P3(c.x - 0.05, c.y, c.z), P3(c.x + 0.1, c.y, c.z), R + 0.95, R + 0.95, 8, PAL.steel);
+    { const g = new THREE.CircleGeometry(R * 1.03, 40); g.rotateY(Math.PI / 2); g.translate(c.x + 0.13, c.y, c.z); abAdd(g, [4.6, 4.2, 3.5], 0, GLOW2); }
+    for (let i = 0; i < 8; i++) { const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.lineTo(9.0 * k, -1.0 * k); sh.lineTo(8.6 * k, 4.2 * k); sh.lineTo(0, 0);
+      const g = new THREE.ExtrudeGeometry(sh, { depth: 0.14, bevelEnabled: false }); g.setIndex(Array.from({ length: g.attributes.position.count }, (_, j) => j));
+      g.rotateZ(i / 8 * 6.2832); g.rotateY(Math.PI / 2); g.translate(c.x + 0.18, c.y, c.z); abAdd(g, i % 2 ? PAL.steel : PAL.iron); }
+    aTorus(P3(c.x + 0.3, c.y, c.z), P3(1, 0, 0), R + 0.2, 0.34, PAL.iron, 32);
+    for (let i = 0; i < 8; i++) { const a = (i + 0.5) / 8 * 6.2832; aBox(c.x + 0.2, c.y + Math.sin(a) * (R + 0.62), c.z + Math.cos(a) * (R + 0.62), 0.3, 0.36, 0.36, PAL.black); }
+    aBox(c.x + 0.7, dy + 0.14, c.z, 1.4, 0.28, 4.6, PAL.conc);
+    LSITES.push({ p: P3(MOUTH.x + c.x + 2.4, c.y - 0.6, MOUTH.z + c.z), c: new V3(1.0, 0.93, 0.8), I: 2.2, range: 15, k: 0, d: 0 }); }
+  // round tank tops hung off the main on arms: where the chimney things sit
+  for (const [x, sg] of [[-50, 1], [-30, -1], [-6, 1], [16, -1], [38, 1]]) {
+    const c = hiAxis(x), pz = c.z + sg * 11, top = Math.round((c.y + 7.4) * 10) / 10, r = 2.3;
+    aCyl(P3(x, top - 2.8, pz), P3(x, top - 0.16, pz), r, r, 20, PAL.blue, false, 0.4); aCyl(P3(x, top - 0.18, pz), P3(x, top, pz), r * 1.04, r * 1.04, 20, [0.2, 0.15, 0.12]);
+    aCyl(P3(x, top - 1.9, pz), P3(x, top - 1.72, pz), r * 1.05, r * 1.05, 20, PAL.iron); aDome(x, top - 2.8, pz, r, PAL.blue, 14, 0.4, true);
+    for (let i = 0; i < 5; i++) { const a = i / 5 * 6.283 + 0.4 + x; aBox(x + Math.cos(a) * r, top - 0.02, pz + Math.sin(a) * r, 1.3, 0.1, 0.36, PAL.iron, -a).userData.nc = true; }
+    aBeam(P3(x, c.y + 1.2, c.z + sg * 3.7), P3(x, top - 2.5, pz - sg * 0.6), 0.55, PAL.iron); aBeam(P3(x, c.y - 3.0, c.z + sg * 2.7), P3(x, top - 2.9, pz - sg * 1.3), 0.38, PAL.iron);
+    mTankV(x + 2.9, top - 3.0, pz + sg * 0.6, 0.7, 2.0, PAL.pale, false);
+    HI.perch.push(P3(x, top, pz));
+  }
+  // the control room, astride the main where the walk ends
+  { const x0 = RM.x0, x1 = RM.x1, z0 = RM.z0, z1 = RM.z1, xm = (x0 + x1) / 2, C_RM = [0.15, 0.19, 0.21], t = 0.12;
+    const wl = (xa, xb, za, zb, ya, yb, col = C_RM) => dBox('paint', (xa + xb) / 2, ry + (ya + yb) / 2, (za + zb) / 2, xb - xa, yb - ya, zb - za, col);
+    dBox('plate', xm, ry - 0.05, zc, x1 - x0, 0.1, z1 - z0, WHITE); dBox('paint', xm, ry + 3.07, zc, x1 - x0 + 0.5, 0.14, z1 - z0 + 0.5, C_DRK);
+    for (const x of [x0 + 1.8, x1 - 1.8]) { aBox(x, ry - 0.5, zc, 0.4, 0.8, z1 - z0 + 0.2, PAL.iron); for (const s of [-1, 1]) aBeam(P3(x, ry - 0.7, zc + s * 3.95), P3(x, A2.y - 1.6, zc + s * 3.85), 0.3, PAL.iron); }
+    // west: the door
+    wl(x0, x0 + t, z0, zc - 0.7, 0, 3); wl(x0, x0 + t, zc + 0.7, z1, 0, 3); wl(x0, x0 + t, zc - 0.7, zc + 0.7, 2.15, 3);
+    for (const s of [-0.76, 0.76]) dBox('paint', x0 - 0.02, ry + 1.08, zc + s, 0.2, 2.16, 0.1, C_YEL, 0, true);
+    // north, east and south: a band of windows
+    wl(x0, x1, z0, z0 + t, 0, 1.0); wl(x0, x1, z0, z0 + t, 2.3, 3); for (const x of [x0 + 0.06, x0 + 2.3, xm, x1 - 2.3, x1 - 0.06]) wl(x - 0.06, x + 0.06, z0, z0 + t, 1.0, 2.3, C_DRK);
+    wl(x1 - t, x1, z0, z1, 0, 1.0); wl(x1 - t, x1, z0, z1, 2.3, 3); for (const z of [z0 + 0.06, zc - 1.4, zc + 1.4, z1 - 0.06]) wl(x1 - t, x1, z - 0.06, z + 0.06, 1.0, 2.3, C_DRK);
+    wl(x0, x0 + 1.6, z1 - t, z1, 0, 3); wl(x1 - 1.6, x1, z1 - t, z1, 0, 3); wl(x0 + 1.6, x1 - 1.6, z1 - t, z1, 0, 1.0); wl(x0 + 1.6, x1 - 1.6, z1 - t, z1, 2.3, 3); wl(xm - 0.06, xm + 0.06, z1 - t, z1, 1.0, 2.3, C_DRK);
+    // the console's desk under the north windows, a dark screen over them, a locker, a lamp
+    dBox('paint', xm, ry + 0.45, z0 + 0.62, 2.9, 0.9, 0.92, C_ST); dBox('paint', xm, ry + 0.915, z0 + 0.62, 3.0, 0.05, 1.0, C_DRK, 0, true);
+    dBox('paint', xm, ry + 2.64, z0 + 0.26, 1.5, 0.6, 0.12, C_DRK, 0, true); { const g = new THREE.PlaneGeometry(1.36, 0.46); g.translate(xm, ry + 2.64, z0 + 0.33); abAdd(g, [0.35, 0.7, 1.0], 0, GLOW2); }
+    dBox('paint', x1 - 0.5, ry + 1.0, z1 - 0.9, 0.7, 2.0, 1.3, C_GRN); dBox('paint', x0 + 0.5, ry + 0.4, z1 - 0.8, 0.7, 0.8, 1.1, C_GRY);
+    dLamp(xm, ry + 3.0, zc + 0.8, false, 0.9);
+    pFlange(P3(x1 - 1.5, ry + 3.16, zc), P3(0, 1, 0), 0.3, C_DRK); dCyl('paint', P3(x1 - 1.5, ry + 3.1, zc), P3(x1 - 1.5, ry + 4.2, zc), 0.22, 0.22, 10, C_GRY);
+    HI.con = P3(xm, ry, z0 + 1.62); HI.panel = P3(xm, ry + 0.94, z0 + 0.62);
+    PATHS.push([P3(x0 - 2, ry, zc), P3(xm, ry, zc)], [P3(xm, ry, zc), HI.con]);
+  }
+  // the camera over the arms, on a mast and a boom
+  { const mz = zc + 1.9; aBeam(P3(55, ry - 0.8, mz), P3(55, 223, mz), 0.3, PAL.iron); aBeam(P3(55, 222.85, mz + 0.4), P3(55, 222.85, -135), 0.24, PAL.iron); aBeam(P3(55, 216, mz), P3(55, 222.7, -130), 0.1, PAL.iron).userData.nc = true;
+    aBox(55, 222.35, -134.6, 0.5, 0.5, 0.9, PAL.black); aLight(55, 222.0, -134.6, 2, 0.8);
+    HI.cam = P3(55, 221.9, -134.6); HI.look = P3(71, 186, -147.5); }
+  // the pads the arms turn on: the first a balcony off the walk, the others on columns off a lattice girder hung under the main, the last the next tower's floor
+  { const tw = TOWERS.find((t) => Math.abs(t.x - 119.8) < 1.5 && t.y1 > 178 && t.y1 < 184), fy = tw ? tw.y1 : 181.1, gy = 177.2, gz = -166, gx = 60;
+    const P = HI.pads; P.push(P3(59, ry, zc - 6.6), P3(66, ry - 1.73, -141), P3(55, ry - 3.48, -150), P3(66, ry - 5.23, -159.5), P3(77, ry - 6.98, -167.5), P3(84, ry - 8.73, -157), P3(91.5, fy, -145.4));   // (clear of the riser on that floor)
+    gang(57.4, 60.6, zc - 8.4, zc - 0.65, ry); for (const x of [57.44, 60.56]) { dRail(P3(x, ry, zc - 0.65), P3(x, ry, zc - 4.4)); aBeam(P3(x, ry - 0.2, zc - 8.3), P3(x, A2.y - 0.4, zc - 4.15), 0.16, PAL.iron); }
+    aTruss(P3(gx, gy, zc - 4.7), P3(gx, gy, gz - 1.1), 2.2, 2.2, PAL.black, 0.2); aTruss(P3(gx - 1.1, gy, gz), P3(93, gy, gz), 2.2, 2.2, PAL.black, 0.2);
+    for (const s of [-1.1, 1.1]) aBeam(P3(gx + s, gy + 2.2, zc - 4.9), P3(gx + s, A2.y - 0.6, zc - 4.1), 0.22, PAL.iron);
+    aBeam(P3(93, gy + 0.3, gz), P3(98, gy - 5.5, gz), 0.4, PAL.iron);
+    for (let i = 1; i < 6; i++) { const p = P[i];
+      const f = Math.abs(p.z - gz) < Math.abs(p.x - gx) && p.x > gx ? P3(clamp(p.x, gx, 92), gy + 1.1, gz) : P3(gx, gy + 1.1, clamp(p.z, gz, zc - 5));
+      if (Math.hypot(f.x - p.x, f.z - p.z) > 0.5) { aBeam(f, P3(p.x, gy + 1.1, p.z), 0.36, PAL.iron); aBeam(P3(f.x, gy + 2.2, f.z), P3(p.x, lerp(gy + 2.2, p.y, 0.6), p.z), 0.2, PAL.iron); }
+      aCyl(P3(p.x, gy + 0.7, p.z), P3(p.x, p.y - 0.16, p.z), 0.3, 0.3, 10, PAL.steel); aCyl(P3(p.x, p.y - 0.5, p.z), P3(p.x, p.y - 0.16, p.z), 0.45, 1.1, 12, PAL.iron);
+      aCyl(P3(p.x, p.y - 0.16, p.z), P3(p.x, p.y, p.z), 1.5, 1.5, 24, PAL.steel); }
+    for (let i = 0; i < 6; i++) aTorus(P3(P[i].x, P[i].y + 0.015, P[i].z), P3(0, 1, 0), 1.42, 0.05, PAL.ochre, 28).userData.nc = true;
+    dRect('haz', 89.8, 93.2, -147.0, -143.8, fy + 0.015, WHITE, true);
+  }
+  // further down (see the arms): four more sets off the tower's west side, floor to floor, and a fifth across to the machine floor.
+  // Each: pads on columns off a lattice girder out of the tower's face, a landing against the face, a ladder down to the next floor.
+  { const P = HI.pads, twr = (y) => TOWERS.find((t) => Math.abs(t.x - 120.5) < 4 && Math.abs(t.z + 159) < 5 && Math.abs(t.y1 - y) < 2), F = [181, 134, 70, 23, -27].map(twr), fy = F.map((t) => t.y1), xf = F.map((t) => t.x - t.tw / 2), ST = HI.stages;
+    ST.push({ pads: P, kinds: ['walk', 'pipe', 'walk', 'pipe', 'walk', 'pipe'], way: [[89.7, -150], [89.7, -158]] });
+    const ring = (p) => { aTorus(P3(p.x, p.y + 0.015, p.z), P3(0, 1, 0), 1.42, 0.05, PAL.ochre, 28).userData.nc = true; };
+    const mark = (p) => { ring(p); dRect('haz', p.x - 1.4, p.x + 1.4, p.z - 1.4, p.z + 1.4, p.y + 0.016, WHITE, true); };
+    const head = (p) => { aCyl(P3(p.x, p.y - 0.5, p.z), P3(p.x, p.y - 0.16, p.z), 0.45, 1.1, 12, PAL.iron); aCyl(P3(p.x, p.y - 0.16, p.z), P3(p.x, p.y, p.z), 1.5, 1.5, 24, PAL.steel); ring(p); };
+    // a pad on a column off the nearest of the girders ([x0, z0, x1, z1] each, their foot at gy)
+    const post = (p, gy, G) => { let f = null; for (const [x0, z0, x1, z1] of G) { const ex = x1 - x0, ez = z1 - z0, t = clamp(((p.x - x0) * ex + (p.z - z0) * ez) / (ex * ex + ez * ez), 0, 1), q = P3(x0 + ex * t, gy + 1.1, z0 + ez * t); if (!f || Math.hypot(q.x - p.x, q.z - p.z) < Math.hypot(f.x - p.x, f.z - p.z)) f = q; }
+      if (Math.hypot(f.x - p.x, f.z - p.z) > 0.5) { aBeam(f, P3(p.x, gy + 1.1, p.z), 0.36, PAL.iron); aBeam(P3(f.x, gy + 2.2, f.z), P3(p.x, lerp(gy + 2.2, p.y, 0.5), p.z), 0.2, PAL.iron); }
+      aCyl(P3(p.x, gy + 0.7, p.z), P3(p.x, p.y - 0.16, p.z), 0.3, 0.3, 10, PAL.steel); head(p); };
+    const girder = (x0, x1, gy, gz) => { aTruss(P3(x1, gy, gz), P3(x0, gy, gz), 2.2, 2.2, PAL.black, 0.2); for (const s of [-1.1, 1.1]) aBeam(P3(x1, gy - 9, gz + s), P3(lerp(x1, x0, 0.6), gy, gz + s), 0.3, PAL.iron); };
+    // the rails a sliding walk runs on, across both its pads
+    const runway = (a, b) => { const l = new V3(b.z - a.z, 0, a.x - b.x).normalize(); for (const p of [a, b]) { const q = P3(p.x, p.y - 0.3, p.z); aBeam(q.clone().addScaledVector(l, -6.6), q.clone().addScaledVector(l, 6.6), 0.26, PAL.iron); for (const s of [-1, 1]) aBeam(P3(p.x, p.y - 3.4, p.z), q.clone().addScaledVector(l, s * 5), 0.14, PAL.iron); } };
+    // a landing against the face (x1), a ladder off its west edge at lz down to yb, the last arm coming in at az
+    const land = (name, x0, x1, z0, z1, y, lz, az, yb) => { gang(x0, x1, z0, z1, y, 'nsw', { w: [[lz - z0 - 0.45, lz - z0 + 0.45], [az - z0 - 1.0, az - z0 + 1.0]] });
+      for (const z of [z0 + 0.25, z1 - 0.25]) { aBeam(P3(x0 + 0.1, y - 0.22, z), P3(x1, y - 0.22, z), 0.18, PAL.iron); aBeam(P3(x0 + 0.2, y - 0.3, z), P3(x1, y - 2.4, z), 0.14, PAL.iron); }
+      ladder(name, x0, lz, yb, y, -1, 0, { off: x1 - x0 }); };
+    // 2: from the floor the first arms reach (181) to the next (134), at the tower's north-west corner
+    { const y = fy[0], S = { pads: [P3(90.3, y, -187), P3(80, y - 2.6, -191.5), P3(72, y - 5.2, -183.5), P3(82.5, y - 7.9, -178), P3(95.9, y - 10.6, -182.3)], kinds: ['walk', 'pipe', 'draw', 'walk'], way: [[95.15, -172], [95.15, -164]] }, Q = S.pads, gy = y - 17.6;
+      mark(Q[0]); girder(70.5, xf[0], gy, -182); for (let i = 1; i < 4; i++) post(Q[i], gy, [[70.5, -182, xf[0], -182]]);
+      land('H2', 95.4, xf[0], -183.5, -178.9, Q[4].y, -179.7, Q[4].z, fy[1]); S.lad = [[96.4, -179.7, -1, 0]]; ST.push(S); }
+    // 3: 134 to 70, at the south-west corner
+    { const y = fy[1], S = { pads: [P3(91.4, y, -158.5), P3(80, y - 3, -163), P3(69, y - 6, -157), P3(71.5, y - 9, -145), P3(82, y - 12, -139.5), P3(94.5, y - 15, -137)], kinds: ['walk', 'pipe', 'slide', 'walk', 'pipe'], way: [] }, Q = S.pads, gy = y - 21.7;
+      mark(Q[0]); girder(67, xf[1] - 1.7, gy, -158); aTruss(P3(76, gy, -156.9), P3(76, gy, -137.5), 2.2, 2.2, PAL.black, 0.2); for (let i = 1; i < 5; i++) post(Q[i], gy, [[67, -158, xf[1], -158], [76, -158, 76, -137.5]]); runway(Q[2], Q[3]);
+      land('H3', 94, xf[1], -138.4, -133, Q[5].y, -134, Q[5].z, fy[2]); dRail(P3(92.25, fy[2], -136.4), P3(92.25, fy[2], -131.6)); S.lad = [[95, -134, -1, 0]]; ST.push(S); }
+    // 4: 70 to 23; the landing has a narrow end, clear of the great wheel under it, and the ladder comes down on a deck built out from the floor
+    { const y = fy[2], S = { pads: [P3(93.9, y, -139.5), P3(83.5, y - 2.9, -133), P3(72.5, y - 5.8, -138.5), P3(82, y - 8.7, -146.5), P3(95.1, y - 11.6, -144)], kinds: ['walk', 'draw', 'pipe', 'walk'], way: [] }, Q = S.pads, gy = y - 18.4, py = Q[4].y, x1 = xf[2];
+      mark(Q[0]); girder(71, x1, gy, -144); for (let i = 1; i < 4; i++) post(Q[i], gy, [[71, -144, x1, -144]]);
+      gang(94.6, x1, -146, -141.2, py, 'nw', { w: [[1, 3]] }); dRail(P3(94.6, py, -141.24), P3(96, py, -141.24)); gang(96, x1, -141.2, -139.2, py, 's'); dRail(P3(96.04, py, -141.2), P3(96.04, py, -140.65)); dRail(P3(96.04, py, -139.75), P3(96.04, py, -139.2));
+      for (const z of [-145.75, -141.45]) { aBeam(P3(94.7, py - 0.22, z), P3(x1, py - 0.22, z), 0.18, PAL.iron); aBeam(P3(94.8, py - 0.3, z), P3(x1, py - 2.4, z), 0.14, PAL.iron); }
+      ladder('H4', 96, -140.2, fy[3], py, -1, 0, { off: x1 - 96 }); S.lad = [[96.5, -140.2, -1, 0]]; ST.push(S); }
+    // 5: 23 down to the bed of the great wheel (5.5), and a ladder off its south end to the floor at -27
+    { const y = fy[3], S = { pads: [P3(92.4, y, -138.2), P3(82.5, y - 4.35, -131.5), P3(72.5, y - 8.7, -138.5), P3(82.5, y - 13.05, -146.5), P3(95.6, 5.5, -141.5)], kinds: ['walk', 'slide', 'pipe', 'walk'], way: [[99.6, -137.4], [99.6, -129.5]] }, Q = S.pads, gy = 0.15;
+      gang(90.6, 94.95, -140.9, -135.9, y + 0.012); for (const z of [-140.6, -138.4, -136.2]) aBeam(P3(90.7, y - 0.25, z), P3(94.9, y - 1.0, z), 0.3, PAL.iron); ring(Q[0]);
+      girder(68.5, xf[3], gy, -142.5); for (let i = 1; i < 4; i++) post(Q[i], gy, [[68.5, -142.5, xf[3], -142.5]]); runway(Q[1], Q[2]); ring(Q[4]);
+      ladder('H5', 97, -137.97, fy[4], 5.5, 0, 1); S.lad = [[97, -138.8, 0, 1]]; ST.push(S); }
+    // 6: from the floor at -27 south across the gap to a gangway off the machine floor's north edge; the pads stand on columns from the middle floor
+    { const y = fy[4], S = { pads: [P3(97, y, -127.3), P3(101.5, -27.9, -116.5), P3(95, -28.6, -106), P3(99.5, -29.3, -95.5), P3(93.5, -30, -85.3)], kinds: ['walk', 'slide', 'pipe', 'walk'], way: [[93.5, -75.5]] }, Q = S.pads;
+      mark(Q[0]); for (let i = 1; i < 4; i++) { const p = Q[i]; aCyl(P3(p.x, -82, p.z), P3(p.x, p.y - 0.16, p.z), 0.42, 0.42, 12, PAL.steel); aCyl(P3(p.x, -82, p.z), P3(p.x, -81.6, p.z), 1.0, 1.0, 12, PAL.iron); head(p); } runway(Q[1], Q[2]);
+      gang(91.8, 95.2, -87.2, -83.4, -30); gang(92.6, 94.4, -83.4, -78, -30, 'we'); ring(Q[4]);
+      for (const x of [92, 95]) aBeam(P3(x, -30.2, -87), P3(x, -31.8, -78.1), 0.24, PAL.iron);
+      PATHS.push([P3(93.5, -30, -85.3), P3(93.5, -30, -75.5)]); ST.push(S); }
+    // the ways between them, on the floors
+    for (let k = 0; k < ST.length - 1; k++) { const S = ST[k], e = S.pads[S.pads.length - 1], n = ST[k + 1].pads[0]; let a = P3(e.x, n.y, e.z); for (const w of S.way.concat([[n.x, n.z]])) { const b = P3(w[0], n.y, w[1]); PATHS.push([a, b]); a = b; } }
+  }
+}
+
 /* ---- join it all ---- */
 let abyssTris = 0;
 {
@@ -2448,7 +2591,7 @@ function abRay(x, y, z, dx, dy, dz, far, side = THREE.FrontSide) {
   for (const b of ABY.bvh) { const h = b.raycastFirst(_ray, side, 0, far); if (h && (!best || h.distance < best.distance)) best = h; }
   return best;
 }
-const ABY = { bvh: [], Line3: THREE.Line3, thin: null, rail: null, last: { x: 1e9, y: 0, z: 1e9 }, tris: 0, on: false, fallTop: 0, lad: null, ladCool: 0, auto: null, slideT: 0, dip: 0, chk: false, hint: null, air: 0, falls: 0 };
+const ABY = { bvh: [], Line3: THREE.Line3, thin: null, rail: null, dyn: null, dynRail: null, last: { x: 1e9, y: 0, z: 1e9 }, tris: 0, on: false, fallTop: 0, lad: null, ladCool: 0, auto: null, slideT: 0, dip: 0, chk: false, hint: null, air: 0, falls: 0 };
 {
   // rails stop the body but are not ground: nobody stands on a hand rail
   const solid = [], thin = [], rails = [], sort = (g) => (g.userData.rail ? rails : g.userData.thin ? thin : solid).push(g); for (const g of AB) sort(g); for (const g of ABG) thin.push(g);
@@ -2456,6 +2599,226 @@ const ABY = { bvh: [], Line3: THREE.Line3, thin: null, rail: null, last: { x: 1e
   ABY.rail = colTree(rails); const t = colTree(solid); ABY.thin = colTree(thin); ABY.bvh.push(t, ABY.thin); ABY.tris = t.geometry.index.count / 3 + ABY.thin.geometry.index.count / 3;
   AB.forEach((g) => g.dispose()); AB.length = 0;
 }
+/* ---- the arms: walks and pipes on turntables, turned from the control room's console ---- */
+// Six by the control room, then set under set down the tower's west side and across to the machine floor (HI.stages). A walk or a pipe
+// turns about its pad (yaw) and tips at its hinge (pitch); a draw only tips; a slide runs sideways on two rails. All move smoothly and
+// within limits. What stops you is one small tree of their triangles, moved with them (ABY.dyn, ABY.dynRail). Turned right, each reaches
+// the next pad and the last of a set its landing.
+// The console: E by it. The picture splits: above, a camera; below, the console. Nothing taken: W A S D and the mouse fly the camera
+// (Space up, C down, Shift faster), the wheel picks an arm (it lights up, and the camera goes to it if it is out of sight). Enter takes
+// the arm, then W A S D and the mouse move it, Enter lets it go. E or Esc leaves. Kept in SCF_SAVE sewerPipes ([[yaw, pitch] an arm]).
+const ARMS = [], CON = { on: false, sel: 0, grab: false, dial: 0, btn: 0, jx: 0, jy: 0, mx: 0, my: 0, wheelAt: 0, prompt: false, cam: null, pcam: null, parts: null, cyaw: 0, cpit: 0, vel: new V3(), fly: null, moved: false };
+const HULL = new THREE.ShaderMaterial({ uniforms: { uCol: { value: new THREE.Color(1, 0.62, 0.12) }, uW: { value: 0.075 } }, side: THREE.BackSide,
+  vertexShader: 'uniform float uW; void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position + normal * uW, 1.0); }', fragmentShader: 'uniform vec3 uCol; void main() { gl_FragColor = vec4(uCol, 1.0); }' });
+const TINT = new THREE.MeshBasicMaterial({ color: 0xff9a22, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+function hiPart(build, mat) { const sv = AB.length; build(); const list = AB.splice(sv), m = new THREE.Mesh(mergeGeometries(list, false), mat || abyssMat); list.forEach((q) => q.dispose()); return m; }
+{
+  const OFFS = [[0.95, 0.2], [-1.2, -0.14], [0.7, 0.26], [-1.45, 0.17], [1.05, -0.2], [-0.8, 0.24]], MAG = [0.9, 1.3, 0.75, 1.15, 1.4];
+  const raw = (list) => { let nv = 0, ni = 0; for (const q of list) { nv += q.attributes.position.count; ni += q.index.count; } const pos = new Float32Array(nv * 3), idx = new Uint32Array(ni); let vo = 0, io = 0;
+    for (const q of list) { pos.set(q.attributes.position.array, vo * 3); const ia = q.index.array; for (let j = 0; j < ia.length; j++) idx[io + j] = ia[j] + vo; io += ia.length; vo += q.attributes.position.count; } return { pos, idx, vo: 0 }; };
+  HI.stages.forEach((S, st) => { const P = S.pads; S.c = P.reduce((c, p) => c.addScaledVector(p, 1 / P.length), new V3());
+    for (let j = 0; j < P.length - 1; j++) {
+      const i = ARMS.length, a = P[j], b = P[j + 1], kind = S.kinds[j], dx = b.x - a.x, dz = b.z - a.z, len = a.distanceTo(b) + (j === P.length - 2 ? 1.5 : 0.7);
+      const L = mkLists(), keep = DT; DT = L;
+      if (kind !== 'pipe') {   // a grating walk in a yellow frame, a rail each side
+        dRect('grate', -0.6, 0.6, -len, -0.45, 0.06, WHITE);
+        for (const s of [-0.6, 0.6]) dBox('paint', s, -0.03, -(len + 0.45) / 2, 0.09, 0.18, len - 0.45, C_YEL);
+        for (let z = -0.6; z > -len; z -= 1.5) dBox('paint', 0, -0.04, z, 1.2, 0.1, 0.07, C_ST, 0, true);
+        for (const s of [-0.57, 0.57]) dRail(P3(s, 0.06, -1.9), P3(s, 0.06, -len + 1.5), 1.05, C_ST);
+        // (a slide has shoes on the rails, the others a hinge)
+        if (kind === 'slide') { for (const z of [-0.62, -len + 1.0]) dBox('paint', 0, -0.13, z, 1.7, 0.12, 0.34, C_DRK, 0, true); }
+        else dCyl('paint', P3(-0.72, -0.12, -0.2), P3(0.72, -0.12, -0.2), 0.2, 0.2, 10, C_DRK, true);
+        if (kind === 'draw') for (const s of [-0.66, 0.66]) { dBeam('paint', P3(s, 0, -0.5), P3(s, 2.1, -0.5), 0.1, C_YEL, true); dBeam('paint', P3(s, 2.05, -0.5), P3(s, 0.1, -len * 0.55), 0.06, C_DRK, true); dBox('paint', s, 1.2, 0.1, 0.16, 0.5, 0.7, C_DRK, 0, true); }   // (posts, stays and weights)
+      } else {                 // a rusty pipe from an elbow at the pad: you walk its crest
+        const r = 0.7, cy = 0.14 - r;
+        dCyl('paint', P3(0, cy, -0.3), P3(0, cy, -len), r, r, 16, [0.36, 0.2, 0.13]);
+        for (let z = -1.2; z > -len + 0.3; z -= 2.6) dCyl('paint', P3(0, cy, z - 0.07), P3(0, cy, z + 0.07), r * 1.12, r * 1.12, 16, C_DRK, true);
+        dCyl('paint', P3(0, cy, -len - 0.08), P3(0, cy, -len), r * 1.12, r * 1.12, 16, C_DRK, true);
+        dCyl('paint', P3(0, -1.2, 0), P3(0, -0.01, 0), 0.8, 0.8, 16, C_DRK, true);
+      }
+      DT = keep;
+      const g = new THREE.Group(); g.rotation.order = 'YXZ'; g.position.copy(a); AG.add(g);
+      const solid = [], rails = [], all = [];
+      for (const k in L) { if (!L[k].length) continue; g.add(new THREE.Mesh(mergeGeometries(L[k], false), DM[k])); for (const q of L[k]) { all.push(q); if (!q.userData.nc) (q.userData.rail ? rails : solid).push(q); } }
+      const hg = mergeGeometries(all, false), hull = new THREE.Mesh(hg, HULL), tint = new THREE.Mesh(hg, TINT); hull.visible = tint.visible = false; g.add(hull, tint);
+      const hd = Math.atan2(-dx, -dz), sp = Math.atan2(b.y - a.y, Math.hypot(dx, dz)), o = OFFS[i] || [(i % 2 ? -1 : 1) * MAG[i % 5], OFFS[i % 6][1]];
+      const A = { i, st, kind, g, o: a.clone(), lat: new V3(-dz, 0, dx).normalize(), hd, mid: new V3().addVectors(a, b).multiplyScalar(0.5), pipe: kind === 'pipe', len, sy: hd, sp, y0: hd + o[0] * 0.5 - 1.9, y1: hd + o[0] * 0.5 + 1.9, p0: -0.5, p1: 0.4, dy: hd + o[0], dp: clamp(sp + o[1], -0.5, 0.4), yaw: 0, pitch: 0, ty: 0, tp: 0, solid: raw(solid), rails: raw(rails), hull, tint };
+      if (kind === 'draw') { A.y0 = A.y1 = A.dy = hd; A.p0 = sp - 0.12; A.p1 = sp + 1.2; A.dp = sp + 1.05; }   // (found raised)
+      if (kind === 'slide') { A.sy = 0; A.y0 = -5.6; A.y1 = 5.6; A.dy = o[0] > 0 ? 4.4 : -4.4; A.p0 = A.p1 = A.dp = sp; }   // (its 'yaw' is metres along the rails)
+      ARMS.push(A); all.forEach((q) => q.dispose());
+    } });
+}
+function armPose(a) { if (a.kind === 'slide') { a.g.position.set(a.o.x + a.lat.x * a.yaw, a.o.y, a.o.z + a.lat.z * a.yaw); a.g.rotation.set(a.pitch, a.hd, 0); } else a.g.rotation.set(a.pitch, a.yaw, 0); }
+function armsLoad(v) {
+  if (v === undefined) { try { v = JSON.parse(sessionStorage.getItem('sewerPipes') || 'null'); } catch (e) { v = null; } if (!Array.isArray(v)) v = window.SCF_SAVE ? window.SCF_SAVE.get('sewerPipes') : null; }
+  // (a list kept when there were only the first six still holds for them; the others stand as found)
+  ARMS.forEach((a, i) => { const q = Array.isArray(v) && Array.isArray(v[i]) && isFinite(v[i][0]) && isFinite(v[i][1]) ? v[i] : [a.dy, a.dp]; a.ty = a.yaw = clamp(+q[0], a.y0, a.y1); a.tp = a.pitch = clamp(+q[1], a.p0, a.p1); armPose(a); });
+}
+function armsSave() { const v = ARMS.map((a) => [Math.round(a.ty * 1000) / 1000, Math.round(a.tp * 1000) / 1000]); try { sessionStorage.setItem('sewerPipes', JSON.stringify(v)); } catch (e) { /* private mode */ } if (window.SCF_SAVE) window.SCF_SAVE.set('sewerPipes', v); }
+function armsFill(list = ARMS) {
+  for (const key of ['solid', 'rails']) { const P = ARMS.geo[key].attributes.position.array;
+    for (const a of list) { a.g.updateMatrix(); const e = a.g.matrix.elements, s = a[key], q = s.pos;
+      for (let i = 0, o = s.vo * 3; i < q.length; i += 3, o += 3) { const x = q[i], y = q[i + 1], z = q[i + 2]; P[o] = e[0] * x + e[4] * y + e[8] * z + e[12]; P[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; P[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14]; } } }
+}
+function armsPlace(list) { armsFill(list); ABY.dyn.refit(); ABY.dynRail.refit(); }
+{
+  ARMS.geo = {};
+  for (const key of ['solid', 'rails']) { let nv = 0, ni = 0; for (const a of ARMS) { nv += a[key].pos.length / 3; ni += a[key].idx.length; } const pos = new Float32Array(nv * 3), idx = new Uint32Array(ni); let vo = 0, io = 0;
+    for (const a of ARMS) { const s = a[key]; s.vo = vo; for (let i = 0; i < s.idx.length; i++) idx[io + i] = s.idx[i] + vo; io += s.idx.length; vo += s.pos.length / 3; }
+    const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); cg.setIndex(new THREE.BufferAttribute(idx, 1)); ARMS.geo[key] = cg; }
+  armsLoad(); armsFill();
+  ABY.dyn = new MeshBVH(ARMS.geo.solid, { maxLeafTris: 8 }); ABY.dynRail = new MeshBVH(ARMS.geo.rails, { maxLeafTris: 8 }); ABY.bvh.push(ABY.dyn);
+}
+// put them as given ([[yaw, pitch] an arm]; null: as they were first found; 'solved': so that they make the way down), and keep that
+function armsSet(v) { armsLoad(v === 'solved' ? ARMS.map((a) => [a.sy, a.sp]) : v); armsPlace(); armsSave(); }
+function stepArms(dt) {
+  const moved = [], k = 1 - Math.exp(-dt * 9);
+  for (const a of ARMS) { const dy = a.ty - a.yaw, dp = a.tp - a.pitch; if (Math.abs(dy) + Math.abs(dp) < 1e-6) continue;
+    a.yaw += Math.abs(dy) < 3e-4 ? dy : dy * k; a.pitch += Math.abs(dp) < 3e-4 ? dp : dp * k; armPose(a); moved.push(a); }
+  if (moved.length) armsPlace(moved);
+}
+/* ---- the console: a dial, a button, a stick and three levers on the desk; two cameras for the split picture ---- */
+// The camera over the arms starts on its boom and flies where you send it, inside CAMB and not through what is solid.
+const CAMB = { x0: MOUTH.x + 22, x1: MOUTH.x + 164, y0: -24, y1: 236, z0: MOUTH.z - 214, z1: MOUTH.z - 42 };
+{
+  const p = HI.panel, G = new THREE.Group(); G.position.copy(p); AG.add(G);
+  const lit = (w, h, d, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: 0x120d08, fog: false, toneMapped: false })); m.position.set(x, y, z); G.add(m); return m; };
+  G.add(hiPart(() => { for (const [x, w, d] of [[-0.95, 0.7, 0.7], [-0.2, 0.46, 0.46], [0.45, 0.52, 0.52], [1.11, 0.66, 0.66]]) aBox(x, 0.012, 0, w, 0.024, d, PAL.steel);
+    aCyl(P3(-0.2, 0.02, 0), P3(-0.2, 0.05, 0), 0.13, 0.12, 16, PAL.iron); aBall(0.45, 0.02, 0, 0.11, PAL.black, 12, 1, 0.5, 1);
+    for (const x of [0.91, 1.11, 1.31]) aBox(x, 0.03, 0, 0.05, 0.02, 0.46, PAL.black);
+    for (let i = 0; i < 12; i++) { const a = i / 12 * 6.2832; aBox(-0.95 + Math.sin(a) * 0.2, 0.027, -Math.cos(a) * 0.2, 0.012, 0.006, 0.04, PAL.pale, -a); } }));
+  const dial = hiPart(() => { aCyl(P3(0, 0, 0), P3(0, 0.07, 0), 0.15, 0.13, 16, PAL.iron); aBox(0, 0.078, -0.07, 0.035, 0.02, 0.17, PAL.ochre); }); dial.position.set(-0.95, 0.024, 0); G.add(dial);
+  const lamps = []; for (let i = 0; i < 6; i++) { const a = i / 6 * 6.2832; lamps.push(lit(0.055, 0.03, 0.055, -0.95 + Math.sin(a) * 0.28, 0.04, -Math.cos(a) * 0.28)); }
+  const btn = lit(0.17, 0.05, 0.17, -0.2, 0.075, 0); btn.geometry = new THREE.CylinderGeometry(0.085, 0.09, 0.05, 16);
+  const stick = hiPart(() => { aCyl(P3(0, 0, 0), P3(0, 0.22, 0), 0.02, 0.018, 8, PAL.pale); aBall(0, 0.25, 0, 0.05, PAL.rust, 10); }); stick.position.set(0.45, 0.05, 0); G.add(stick);
+  const lever = (x, col) => { const m = hiPart(() => { aBox(0, 0.09, 0, 0.03, 0.2, 0.03, PAL.pale); aBox(0, 0.2, 0, 0.1, 0.055, 0.055, col); }); m.position.set(x, 0.0, 0); G.add(m); return m; };
+  CON.parts = { dial, lamps, btn, stick, ly: lever(0.91, PAL.ochre), lp: lever(1.11, PAL.blue), lc: lever(1.31, PAL.pale) };
+  CON.cam = new THREE.PerspectiveCamera(66, 2, 0.3, 1700); CON.cam.rotation.order = 'YXZ'; CON.cam.position.set(MOUTH.x + HI.cam.x, HI.cam.y, MOUTH.z + HI.cam.z);
+  { const d = new V3().subVectors(HI.look, HI.cam); CON.cyaw = Math.atan2(-d.x, -d.z); CON.cpit = Math.atan2(d.y, Math.hypot(d.x, d.z)); CON.cam.rotation.set(CON.cpit, CON.cyaw, 0); }
+  CON.pcam = new THREE.PerspectiveCamera(19, 6, 0.05, 60); CON.pcam.position.set(MOUTH.x + p.x + 0.06, p.y + 1.3, MOUTH.z + p.z + 1.05); CON.pcam.lookAt(MOUTH.x + p.x + 0.06, p.y + 0.06, MOUTH.z + p.z - 0.02);
+}
+function conNear() {
+  const p = player.pos, c = HI.con, dx = MOUTH.x + c.x - p.x, dz = MOUTH.z + c.z - p.z; if (Math.abs(p.y - c.y) > 0.6 || dx * dx + dz * dz > 1.7 * 1.7) return false;
+  const fx = MOUTH.x + HI.panel.x - p.x, fz = MOUTH.z + HI.panel.z - p.z, l = Math.hypot(fx, fz) || 1; return (-Math.sin(player.yaw) * fx - Math.cos(player.yaw) * fz) / l > 0.35;
+}
+const _cv = new V3(), _cw = new V3(), _cs = new THREE.Vector2();
+const CAMD = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0], [0.7, -0.14, 0.7], [-0.7, -0.14, 0.7], [0.7, -0.14, -0.7], [-0.7, -0.14, -0.7]];
+// the camera: moved a step, one axis at a time, so that it slides along what it meets
+function camGo(dx, dy, dz) {
+  const p = CON.cam.position, B = CAMB;
+  const go = (mx, my, mz) => { const nx = clamp(p.x + mx, B.x0, B.x1), ny = clamp(p.y + my, B.y0, B.y1), nz = clamp(p.z + mz, B.z0, B.z1), l = Math.hypot(nx - p.x, ny - p.y, nz - p.z); if (l < 1e-6) return;
+    if (abRay(p.x - MOUTH.x, p.y, p.z - MOUTH.z, (nx - p.x) / l, (ny - p.y) / l, (nz - p.z) / l, l + 1.3, THREE.DoubleSide)) return; p.set(nx, ny, nz); };
+  go(dx, 0, 0); go(0, dy, 0); go(0, 0, dz);
+}
+// is the arm in plain sight of the camera
+function conSees(a) {
+  const c = CON.cam, m = _cw.set(MOUTH.x + a.mid.x, a.mid.y + 1.6, MOUTH.z + a.mid.z), d = c.position.distanceTo(m); if (d > 60 || d < 7) return false;
+  c.rotation.set(CON.cpit, CON.cyaw, 0); c.updateMatrixWorld(); c.matrixWorldInverse.copy(c.matrixWorld).invert(); _cv.copy(m).project(c); if (Math.abs(_cv.x) > 0.72 || Math.abs(_cv.y) > 0.72 || _cv.z > 1) return false;
+  return !abRay(c.position.x - MOUTH.x, c.position.y, c.position.z - MOUTH.z, (m.x - c.position.x) / d, (m.y - c.position.y) / d, (m.z - c.position.z) / d, d - 2.5, THREE.DoubleSide);
+}
+// a place to see it from: off to one side and above, in the clear; the side you are on now is tried first, then the open west and south
+function conView(a) {
+  const c = CON.cam.position, m = a.mid, cur = Math.atan2(c.x - MOUTH.x - m.x, c.z - MOUTH.z - m.z), R = 25, B = CAMB;
+  for (const el of [0.8, 1.15, 0.45]) for (const b of [cur, -1.1, cur + 0.8, cur - 0.8, 0, -2.2, 3.1416, 1.57]) {
+    const dx = Math.sin(b) * Math.cos(el), dy = Math.sin(el), dz = Math.cos(b) * Math.cos(el), x = MOUTH.x + m.x + dx * R, y = m.y + 1.6 + dy * R, z = MOUTH.z + m.z + dz * R;
+    if (x < B.x0 || x > B.x1 || y < B.y0 || y > B.y1 || z < B.z0 || z > B.z1) continue;
+    if (abRay(m.x, m.y + 1.6, m.z, dx, dy, dz, R + 2, THREE.DoubleSide)) continue;
+    if (!CAMD.some((d) => abRay(x - MOUTH.x, y, z - MOUTH.z, d[0], d[1], d[2], 5, THREE.DoubleSide))) return { x, y, z, yaw: Math.atan2(dx, dz), pit: -el };   // (and nothing close about it)
+  }
+  return null;
+}
+// the set of arms the camera is looking at, and the arm of it nearest the middle of the picture
+function conStage() { const c = CON.cam.position, cp = Math.cos(CON.cpit); _cv.set(c.x - MOUTH.x - Math.sin(CON.cyaw) * cp * 26, c.y + Math.sin(CON.cpit) * 26, c.z - MOUTH.z - Math.cos(CON.cyaw) * cp * 26); let best = 0, bd = 1e18; HI.stages.forEach((S, i) => { const d = S.c.distanceToSquared(_cv); if (d < bd) { bd = d; best = i; } }); return best; }
+function conMid(st) { const c = CON.cam.position, cp = Math.cos(CON.cpit), fx = -Math.sin(CON.cyaw) * cp, fy = Math.sin(CON.cpit), fz = -Math.cos(CON.cyaw) * cp; let best = -1, bd = 1e18;
+  for (const a of ARMS) { if (a.st !== st) continue; const x = a.mid.x + MOUTH.x - c.x, y = a.mid.y - c.y, z = a.mid.z + MOUTH.z - c.z, t = x * fx + y * fy + z * fz, d = x * x + y * y + z * z - t * t; if (d < bd) { bd = d; best = a.i; } } return best; }
+// at the console the things you carry are put away: the item corner is hidden and nothing in it can be used (user 2026-12-14)
+let conHeld = null;
+// (the things' own mouse listeners run before this page's: with the console on, the hands are simply empty, and filled again after)
+function conHands(on) {
+  const E = window.Equip; if (!E || !E.scene) return;
+  if (on) { conHeld = E.sel(); E.scene({ items: () => [], only: [] }); return; }
+  if (PG.has) E.scene({ items: () => (PG.has ? ['pistol'] : []), only: ['grapple', 'watch', 'gun', 'socket', 'pump', 'rocket', 'fuse'], sel: conHeld || 'pistol' }); else E.scene(null);
+  conHeld = null;
+}
+function conHud(on) { for (const id of ['equip', 'grapple', 'eqsay', 'sizegun', 'scfW']) { const e = document.getElementById(id); if (e) e.style.visibility = on ? 'hidden' : ''; } }
+let conInsp = false;
+function conInspect() {   // (js/inspect.js comes late: its hooks are wrapped the first time the console is used)
+  const I = window.SCF_INSPECT; if (conInsp || !I) return; conInsp = true;
+  const look = I.canLook, hl = I.hideLeft, hr = I.hideRight;
+  I.canLook = () => !CON.on && !(look && look() === false); I.hideLeft = () => CON.on || !!(hl && hl()); I.hideRight = () => CON.on || !!(hr && hr());
+}
+addEventListener('keydown', (e) => { if (CON.on && (e.code === 'KeyI' || /^Digit/.test(e.code))) e.stopImmediatePropagation(); }, true);
+addEventListener('contextmenu', (e) => { if (CON.on) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+function conEnter() { if (CON.on) return; conInspect(); conHands(true); conHud(true); CON.on = true; CON.grab = false; CON.mx = CON.my = 0; CON.moved = false; CON.fly = null; CON.vel.set(0, 0, 0); player.vel.set(0, 0, 0); if (window.Equip) window.Equip.prompt(null); CON.prompt = false; }
+function conLeave() { if (!CON.on) return; conHands(false); conHud(false); CON.on = false; CON.grab = false; CON.fly = null; armsSave(); }
+// the wheel: the next arm, top to bottom and round again; if you have flown the camera to another set, the arm of that set in the middle of the picture
+function conPick(d) {
+  if (!CON.on || CON.grab) return; const n = ARMS.length; let s = -1;
+  if (CON.moved) { const st = conStage(); if (ARMS[CON.sel].st !== st) s = conMid(st); }
+  if (s < 0) s = (CON.sel + (d > 0 ? 1 : n - 1)) % n;
+  CON.sel = s; CON.moved = false; CON.fly = null;
+  if (!conSees(ARMS[s])) { const v = conView(ARMS[s]), c = CON.cam.position; if (v) { let dy = v.yaw - CON.cyaw; dy -= Math.round(dy / 6.2832) * 6.2832; CON.fly = { t: 0, T: clamp(c.distanceTo(_cv.set(v.x, v.y, v.z)) / 90, 0.7, 1.6), x: c.x, y: c.y, z: c.z, yaw: CON.cyaw, pit: CON.cpit, to: v, dy }; CON.vel.set(0, 0, 0); } }
+}
+function conGrab() { if (!CON.on) return; CON.grab = !CON.grab; CON.btn = 1; if (!CON.grab) armsSave(); }
+function conTurn(dyaw, dpitch) { if (!CON.on || !CON.grab) return; const a = ARMS[CON.sel]; a.ty = clamp(a.ty + (a.kind === 'slide' ? -dyaw * 5 : dyaw), a.y0, a.y1); a.tp = clamp(a.tp + dpitch, a.p0, a.p1); }
+function conLook(mx, my) { if (!CON.on || CON.grab) return; CON.cyaw -= mx; CON.cpit = clamp(CON.cpit - my, -1.5, 1.2); CON.moved = true; CON.fly = null; }
+addEventListener('keydown', (e) => {
+  if (typing(e) || e.repeat) return;
+  if (CON.on) {
+    if (e.code === 'Enter' || e.code === 'NumpadEnter') { conGrab(); e.preventDefault(); e.stopImmediatePropagation(); }
+    else if (e.code === 'KeyE' || e.code === 'Escape') { conLeave(); e.preventDefault(); e.stopImmediatePropagation(); }
+    return;
+  }
+  if (e.code === 'KeyE' && !paused() && LIFE.dead < 0 && conNear()) { conEnter(); e.stopImmediatePropagation(); }
+}, true);
+addEventListener('wheel', (e) => { if (!CON.on) return; e.stopImmediatePropagation(); if (Math.abs(e.deltaY) < 4) return; const t = performance.now(); if (t - CON.wheelAt < 140) return; CON.wheelAt = t; conPick(e.deltaY); }, { capture: true, passive: true });
+addEventListener('mousedown', (e) => { if (CON.on || LIFE.dead >= 0) e.stopImmediatePropagation(); }, true);
+addEventListener('mousemove', (e) => { if (!CON.on || paused()) return; const mx = e.movementX || 0, my = e.movementY || 0; if (CON.grab) conTurn(-mx * 0.0022, -my * 0.0022); else { const sk = 0.0022 * (window.SCF_SETTINGS ? window.SCF_SETTINGS.get('sens') : 1); conLook(mx * sk, my * sk); } CON.mx += mx; CON.my += my; });
+function stepCon(dt) {
+  const a = ARMS[CON.sel], Q = CON.parts, C = CON.cam, k = 1 - Math.exp(-dt * 12);
+  let kx = 0, ky = 0;
+  if (CON.on) { kx = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0); ky = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0); }
+  if (CON.on && CON.grab) conTurn(-kx * 0.7 * dt, ky * 0.45 * dt);
+  stepArms(dt);
+  // the camera: on its way to an arm just picked, or flown by hand (not while an arm is held)
+  if (CON.on) {
+    const ku = CON.grab ? 0 : (keys.has('Space') ? 1 : 0) - (keys.has('KeyC') ? 1 : 0), F = CON.fly;
+    if (!CON.grab && (kx || ky || ku)) { CON.fly = null; CON.moved = true; }
+    if (CON.fly) { F.t = Math.min(1, F.t + dt / F.T); const e = ease(F.t); C.position.set(lerp(F.x, F.to.x, e), lerp(F.y, F.to.y, e), lerp(F.z, F.to.z, e)); CON.cyaw = F.yaw + F.dy * e; CON.cpit = lerp(F.pit, F.to.pit, e); if (F.t >= 1) CON.fly = null; }
+    else { const sp = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 34 : 13, cp = Math.cos(CON.cpit), sy = Math.sin(CON.cyaw), cy = Math.cos(CON.cyaw), g = CON.grab ? 0 : 1;
+      _cv.set((-sy * cp * ky + cy * kx) * g, (Math.sin(CON.cpit) * ky + ku) * g, (-cy * cp * ky - sy * kx) * g); if (_cv.lengthSq() > 1) _cv.normalize();
+      CON.vel.lerp(_cv.multiplyScalar(sp), 1 - Math.exp(-dt * 7)); if (CON.vel.lengthSq() > 1e-4) camGo(CON.vel.x * dt, CON.vel.y * dt, CON.vel.z * dt); }
+    C.rotation.set(CON.cpit, CON.cyaw, 0);
+  }
+  // the selected arm glows: amber while it is only picked, pale green and beating once it is taken; the glow is thicker the further off it is
+  for (const q of ARMS) q.hull.visible = q.tint.visible = CON.on && q === a;
+  if (CON.on) { const b = 0.75 + 0.25 * Math.sin(time * 7); HULL.uniforms.uW.value = clamp(C.position.distanceTo(_cw.set(MOUTH.x + a.mid.x, a.mid.y, MOUTH.z + a.mid.z)) * 0.0042, 0.075, 0.5);
+    if (CON.grab) { HULL.uniforms.uCol.value.setRGB(0.5 * b, 1.5 * b, 1.1 * b); TINT.color.setRGB(0.3, 1.0, 0.75); TINT.opacity = 0.2 + 0.16 * b; } else { HULL.uniforms.uCol.value.setRGB(1.5, 0.8, 0.12); TINT.color.setRGB(1.0, 0.6, 0.13); TINT.opacity = 0.2; } }
+  // the desk: the dial follows the wheel and a lamp shows the set, the button goes down while an arm is held, the stick leans with the keys and
+  // the mouse, two levers show where the arm stands and the third how high the camera is
+  const want = CON.sel / ARMS.length * 6.2832; let dd = want - CON.dial; dd -= Math.round(dd / 6.2832) * 6.2832; CON.dial += dd * k;
+  CON.btn += ((CON.on && CON.grab ? 1 : 0) - CON.btn) * k;
+  CON.jx += (clamp(kx + CON.mx * 0.08, -1, 1) - CON.jx) * k; CON.jy += (clamp(ky - CON.my * 0.08, -1, 1) - CON.jy) * k; CON.mx = CON.my = 0;
+  Q.dial.rotation.y = -CON.dial; Q.btn.position.y = 0.075 - 0.03 * CON.btn; Q.btn.material.color.setRGB(0.5 + 2.2 * CON.btn, 0.07 + 0.25 * CON.btn, 0.04);
+  Q.stick.rotation.set(-CON.jy * 0.5, 0, -CON.jx * 0.5);
+  Q.ly.rotation.x = lerp(-0.7, 0.7, (a.yaw - a.y0) / (a.y1 - a.y0 || 1)); Q.lp.rotation.x = lerp(0.7, -0.7, (a.pitch - a.p0) / (a.p1 - a.p0 || 1)); Q.lc.rotation.x = lerp(0.7, -0.7, (C.position.y - CAMB.y0) / (CAMB.y1 - CAMB.y0));
+  Q.lamps.forEach((m, i) => { if (CON.on && i === a.st) { if (CON.grab) m.material.color.setRGB(0.3, 2.4, 1.2); else m.material.color.setRGB(2.4, 1.3, 0.2); } else m.material.color.setRGB(0.07, 0.05, 0.03); });
+  // E over the console while you stand at it
+  const near = !CON.on && LIFE.dead < 0 && conNear();
+  if (window.Equip && (near || CON.prompt)) { if (near) { _cv.set(MOUTH.x + HI.panel.x, HI.panel.y + 0.25, MOUTH.z + HI.panel.z).project(camera); window.Equip.prompt((_cv.x * 0.5 + 0.5) * innerWidth, (-_cv.y * 0.5 + 0.5) * innerHeight); } else window.Equip.prompt(null); CON.prompt = near; }
+}
+// the split picture: the camera over most of the screen, the desk in a strip along the bottom
+function conRender() {
+  renderer.getSize(_cs); const w = _cs.x, h = _cs.y, hb = Math.round(h * 0.26), gap = 4, keep = dome.position.clone(), dv = dust.visible;
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, w, h); renderer.setClearColor(0x000000, 1); renderer.clear();
+  renderer.setScissorTest(true); dust.visible = false;
+  CON.cam.aspect = w / (h - hb - gap); CON.cam.updateProjectionMatrix(); dome.position.copy(CON.cam.position);
+  renderer.setViewport(0, hb + gap, w, h - hb - gap); renderer.setScissor(0, hb + gap, w, h - hb - gap); renderer.render(scene, CON.cam);
+  CON.pcam.aspect = w / hb; CON.pcam.updateProjectionMatrix(); dome.position.copy(CON.pcam.position);
+  renderer.setViewport(0, 0, w, hb); renderer.setScissor(0, 0, w, hb); renderer.render(scene, CON.pcam);
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, w, h); dome.position.copy(keep); dust.visible = dv;
+}
+
 /* ---- small things by the ways: valves, pumps, boxes, drums, crates, vents, hatches, lamps on posts. Made in pieces by place, each drawn only when you are near. ---- */
 const CHUNKS = [], _bx = new THREE.Box3(), _I4 = new THREE.Matrix4();
 function chunk(cx, cy, cz, fn) { const L = mkLists(); DT = L; fn(); DT = DK; CHUNKS.push({ c: P3(MOUTH.x + cx, cy, MOUTH.z + cz), L, g: null }); }
@@ -2517,15 +2880,14 @@ function scatter(seed, x0, x1, z0, z1, y, n) {
       else if (k === 4) { const s = 0.7 + rnd() * 0.5; pCrate(x, y, z, s, ry, rnd() < 0.5 ? C_GRN : [0.33, 0.27, 0.17]); if (rnd() < 0.5) pCrate(x + Math.cos(ry) * 0.05, y + s * 0.8 + 0.03, z, s * 0.62, ry + 0.3, C_GRY); }
       else if (k === 5) pVent(x, y, z);
       else if (k === 6) { pHatch(x, y, z, ry); }
-      else if (k === 7) dLampPost(x, y, z, 0.3 * Math.cos(ry), 0.3 * Math.sin(ry), rnd() < 0.7);
+      else if (k === 7) rnd();   // (a lamp on a post stood here: the place is left empty, the number it drew is still drawn)
       else if (k === 8) { pPuddle(x, y, z, 0.9 + rnd() * 0.8, rnd() * 6); const top = abRay(x, y + 60, z, 0, -1, 0, 59.5); if (top && top.point.y > y + 2.5) DRIPS2.push({ x, z, top: top.point.y, bot: y, y: 0, v: 0, wait: rnd() * 3, gap: 0.8 + rnd() * 2.5 }); }
     }
   });
 }
-// lamps on posts along a line, and a tray of cables beside it if asked
+// a tray of cables along a line (a row of lamps on posts stood along each of these lines once)
 function lampRow(seed, a, b, every, tray) {
-  chunk((a.x + b.x) / 2, a.y, (a.z + b.z) / 2, () => { const len = a.distanceTo(b), n = Math.max(1, Math.round(len / every)), rnd = rng(seed), d = new V3().subVectors(b, a).normalize();
-    for (let i = 0; i <= n; i++) { const p = new V3().lerpVectors(a, b, i / n); if (freeAt(p.x, p.y, p.z, 0.2, 3)) dLampPost(p.x, p.y, p.z, -d.z * 0.35, d.x * 0.35, rnd() < 0.75); }
+  chunk((a.x + b.x) / 2, a.y, (a.z + b.z) / 2, () => {
     if (tray) pTray(P3(a.x + tray[0], a.y + 2.2, a.z + tray[1]), P3(b.x + tray[0], b.y + 2.2, b.z + tray[1]), a.y); });
 }
 {
@@ -2786,11 +3148,24 @@ const SPAWNS = {
   tower: { p: [MOUTH.x - 22, -39.58, MOUTH.z - 232], yaw: 0.35, pitch: -0.3 },
   pitfloor: { p: [MOUTH.x + 22, PITF, MOUTH.z - 190], yaw: 0.9, pitch: 0.12 },
 };
+SPAWNS.console = { p: [MOUTH.x + HI.con.x, HI.con.y, MOUTH.z + HI.con.z], yaw: 0, pitch: -0.3 };
+// how you came in: by the tunnel (or a debug start), up the flooded shaft from the pool, or through the Shepherd's light gate. It says where
+// you start again when you die (mode), whether the chimney things are there (foes) and whether you have the tower's pistol (gun).
+const ENTRY = { mode: 'tunnel', foes: false, gun: false };
+function toArrival() {
+  const a = HI.arr, y = abFloor(a.x, a.y, a.z); snapLights = true;
+  player.pos.set(MOUTH.x + a.x, y === null ? a.y : y, MOUTH.z + a.z); player.vel.set(0, 0, 0); player.yaw = HI.yaw; player.pitch = HI.pitch; player.eyeY = player.pos.y; player.onGround = true;
+  ABY.on = true; ABY.fallTop = player.pos.y; ABY.lad = ABY.auto = null; where.reg = ABR.i;
+}
 // coming up out of the flooded shaft: the camera is moved for you (under water, up, out over the rim), then you have it
 let arrive = null, snapLights = true;
 function spawn() {
   ride.on = false; ride.phase = ''; ride.under = false; ABY.on = false; ABY.lad = ABY.auto = null;
-  const h = location.hash.slice(1); let from = null; try { from = sessionStorage.getItem('scfFrom'); if (from === 'poolShaft') sessionStorage.removeItem('scfFrom'); } catch (e) { /* private mode */ }
+  const h = location.hash.slice(1); let from = null, gun = false; try { from = sessionStorage.getItem('scfFrom'); if (from === 'poolShaft' || from === 'shepherd') sessionStorage.removeItem('scfFrom'); gun = sessionStorage.getItem('scfGun') === '1'; } catch (e) { /* private mode */ }
+  const shep = h === 'fromshepherd' || h === 'enemies' || (from === 'shepherd' && h !== 'frompool' && !SPAWNS[h]);
+  ENTRY.mode = shep ? 'shepherd' : h === 'frompool' || from === 'poolShaft' ? 'pool' : 'tunnel'; ENTRY.foes = shep; ENTRY.gun = gun || h === 'enemies';
+  if (window.SCF_WATCH && window.SCF_WATCH.cancel) window.SCF_WATCH.cancel();
+  if (shep) { arrive = null; toArrival(); return; }
   if (h === 'frompool' || from === 'poolShaft') { arrive = { t: 0, wet: false }; player.pos.set(-2.45, 0, 1.75); player.vel.set(0, 0, 0); player.yaw = -0.07; player.pitch = -0.03; player.eyeY = 0; player.onGround = true; return; }
   const s = SPAWNS[h]; if (!s) return;
   if (s.ride) { snapLights = true; rideJoin(s.ride); player.yaw = -ride.th; player.pitch = -0.04; return; }
@@ -2805,7 +3180,7 @@ addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 const locked = () => document.pointerLockElement === canvas;
 canvas.addEventListener('click', () => { initAudio(); if (AC && AC.state === 'suspended') AC.resume(); if (!locked() && !paused()) { try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* fine */ } } });
-addEventListener('mousemove', (e) => { if (!locked() || paused() || (arrive && !arrive.free)) return; const sk = 0.0022 * (window.SCF_SETTINGS ? window.SCF_SETTINGS.get('sens') : 1); player.yaw -= (e.movementX || 0) * sk; player.pitch = clamp(player.pitch - (e.movementY || 0) * sk, -1.5, 1.5); });
+addEventListener('mousemove', (e) => { if (!locked() || paused() || (arrive && !arrive.free) || CON.on || LIFE.dead >= 0) return; const sk = 0.0022 * (window.SCF_SETTINGS ? window.SCF_SETTINGS.get('sens') : 1); player.yaw -= (e.movementX || 0) * sk; player.pitch = clamp(player.pitch - (e.movementY || 0) * sk, -1.5, 1.5); });
 
 // Where you may stand: the two walkways and the bridge of the main tunnel, and every region beyond (ledges, rooms, catwalks, the great pipe).
 // A point outside is brought to the nearest place inside, which is also what slides you along walls, kerbs and railings and keeps you
@@ -2879,7 +3254,7 @@ const _cast = { intersectsBounds: (b) => b.intersectsBox(_cb), intersectsTriangl
 function abBody(x, y, z, grounded) {
   _grounded = grounded; _seg.start.set(x, y + STEP + R, z); _seg.end.set(x, y + H - R, z); _cn.set(0, 0, 0); let any = false;
   for (let it = 0; it < 4; it++) { _touch = false; _cb.min.set(_seg.start.x - R, _seg.start.y - R, _seg.start.z - R); _cb.max.set(_seg.end.x + R, _seg.end.y + R, _seg.end.z + R);
-    _hlMin = 0.25; for (const b of ABY.bvh) b.shapecast(_cast); _hlMin = 0.06; ABY.rail.shapecast(_cast); if (!_touch) break; any = true; }
+    _hlMin = 0.25; for (const b of ABY.bvh) b.shapecast(_cast); _hlMin = 0.06; ABY.rail.shapecast(_cast); ABY.dynRail.shapecast(_cast); if (!_touch) break; any = true; }
   return any;
 }
 // the floor you could stand on under (x, z), from `top` down `far`
@@ -2894,7 +3269,7 @@ function abInside(x, y, z) {
   let odd = 0, back = 0;
   for (const [dx, dy, dz] of [[0.0131, 0.9998, 0.0077], [0.7437, 0.2113, 0.6342], [-0.3911, 0.5527, -0.7359]]) {
     _ray.origin.set(x, y, z); _ray.direction.set(dx, dy, dz).normalize(); let n = 0, near = null;
-    for (const b of ABY.bvh) if (b !== ABY.thin) for (const h of b.raycast(_ray, THREE.DoubleSide)) { n++; if (!near || h.distance < near.distance) near = h; }
+    for (const b of ABY.bvh) if (b !== ABY.thin && b !== ABY.dyn) for (const h of b.raycast(_ray, THREE.DoubleSide)) { n++; if (!near || h.distance < near.distance) near = h; }
     if (n % 2) odd++; if (near && near.face.normal.dot(_ray.direction) > 0) back++;
   }
   return odd === 3 && back > 0;
@@ -2965,12 +3340,12 @@ function abStep(dt) {
     }
     const top = Math.max(yp, y) + STEP, g = abGround(x, top, z, top - y + (player.onGround ? 0.45 : 0.02));
     if (g.ok && (player.onGround || v.y <= 0 || g.y > y)) {
-      if (!player.onGround) { A.dip = Math.min(0.45, Math.max(A.dip, -v.y * 0.022)); if (A.fallTop - g.y > 1) A.falls++; }
+      if (!player.onGround) { A.dip = Math.min(0.45, Math.max(A.dip, -v.y * 0.022)); if (A.fallTop - g.y > 1) A.falls++; landed(A.fallTop - g.y, x > TK.x0 && x < TK.x1 && z > TK.z0 && z < 0 && g.y < TK.wy); }
       y = g.y; v.y = 0; player.onGround = true; A.slideT = 0;
     } else if (g.steep && g.sy >= y - 0.02) {
       y = g.sy; if (abBody(x, y, z, true)) { x = _seg.start.x; z = _seg.start.z; }
       const vn = v.dot(g.n); if (vn < 0) v.addScaledVector(g.n, -vn); A.slideT += h;
-      player.onGround = A.slideT > 1.0 && v.lengthSq() < 2.5; if (player.onGround) v.y = 0;   // (wedged: stand, so you can jump out)
+      player.onGround = A.slideT > 1.0 && v.lengthSq() < 2.5; if (player.onGround) { v.y = 0; landed(A.fallTop - y, false); A.fallTop = y; }   // (wedged: stand, so you can jump out)
     } else player.onGround = false;
     // no walking in under something too low to stand under
     if (og && player.onGround && abRay(x, y + STEP, z, 0, 1, 0, H - STEP, THREE.DoubleSide) && !abRay(xp, yp + STEP, zp, 0, 1, 0, H - STEP, THREE.DoubleSide)) { x = xp; y = yp; z = zp; v.x = 0; v.z = 0; }
@@ -2986,7 +3361,12 @@ const GR_SCENE = { THREE, scene, camera };   // for the grapple launcher (js/gra
 function walkStep(dt) {
   const p = player.pos;
   if (arrive && !arrive.free) return;
-  if (window.SCF_FLY && SCF_FLY(p, player.yaw, player.pitch, dt, player.vel, WALK)) { ride.on = false; ride.under = false; ride.fly = true; player.onGround = false; player.eyeY = p.y; ABY.lad = ABY.auto = null; ABY.chk = true; ABY.fallTop = p.y; return; }   // Admin: noclip (it also takes you out of the drift)
+  if (LIFE.dead >= 0 || CON.on) { player.vel.set(0, 0, 0); return; }
+  if (window.SCF_FLY && SCF_FLY(p, player.yaw, player.pitch, dt, player.vel, WALK)) {
+    // the pocket watch carrying you back along your path comes through here too (js/watch.js): that is not noclip, the drift goes on
+    if (window.SCF_WATCH && window.SCF_WATCH.rewinding && window.SCF_WATCH.rewinding()) { if (!ride.on) { player.onGround = false; player.eyeY = p.y; ABY.lad = ABY.auto = null; ABY.fallTop = p.y; } return; }
+    ride.on = false; ride.under = false; ride.fly = true; player.onGround = false; player.eyeY = p.y; ABY.lad = ABY.auto = null; ABY.chk = true; ABY.fallTop = p.y; return;   // Admin: noclip (it also takes you out of the drift)
+  }
   if (ride.fly) { ride.fly = false; rideRescue(); }
   if (ride.on) { rideStep(dt); return; }
   if (window.SCF_PULL && SCF_PULL(GR_SCENE, p, dt, player.vel, H)) { player.onGround = false; player.eyeY = p.y; ABY.lad = ABY.auto = null; ABY.chk = true; ABY.fallTop = p.y; return; }   // the grapple's line has you
@@ -3217,6 +3597,205 @@ function stepAbFx(dt) {
   drip2Geo.attributes.position.needsUpdate = true;
 }
 /* ---------------------------------------------------------------- */
+/* health, falls, dying; the chimney things and their soot; the pistol */
+/* ---------------------------------------------------------------- */
+// Health is the shared bar (js/hpbar.js), always shown. A drop of more than DROP.free metres hurts, DROP.k a metre past that (water does
+// not). Dead: the view sinks and goes dark, then you are back where you came in (the high deck, the shaft's walkway, or the tunnel's start).
+const LIFE = { hp: 100, max: 100, dead: -1, hurtT: 0, wake: 0, deaths: 0, lastFall: 0 }, DROP = { free: 6, k: 9 }, DEAD_T = 2.1;
+const HPB = createHPBar(); HPB.show(true);
+const VEIL = document.createElement('div'); VEIL.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:4'; document.body.appendChild(VEIL);
+const HURT = document.createElement('div'); HURT.style.cssText = 'position:fixed;inset:0;opacity:0;pointer-events:none;z-index:4;background:radial-gradient(ellipse at center,rgba(120,0,0,0) 42%,rgba(150,12,0,.6) 100%)'; document.body.appendChild(HURT);
+function noiseHit(vol, f0, f1, dur, q = 0.7) {
+  if (!AC || AC.state !== 'running' || !noiseBuf) return;
+  const t = AC.currentTime, s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain(); s.buffer = noiseBuf; f.type = 'bandpass'; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur); f.Q.value = q;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.connect(f); f.connect(g); g.connect(master); s.start(t, Math.random() * 1.5); s.stop(t + dur + 0.05);
+}
+function toneHit(vol, f0, f1, dur, type = 'sine') {
+  if (!AC || AC.state !== 'running') return;
+  const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.02);
+}
+const fallDamage = (h) => (h <= DROP.free ? 0 : (h - DROP.free) * DROP.k);
+function hurt(n) {
+  if (LIFE.dead >= 0 || !(n > 0)) return false;
+  if (window.SCF_INFHP && window.SCF_INFHP()) return false;                    // Admin settings: Unlimited health
+  if (window.SCF_WATCH && window.SCF_WATCH.inv && window.SCF_WATCH.inv()) return false;   // the pocket watch is carrying you back
+  LIFE.hp -= n; LIFE.hurtT = 1; noiseHit(0.5, 500, 120, 0.22); toneHit(0.25, 120, 50, 0.2);
+  if (LIFE.hp <= 0) { LIFE.hp = 0; LIFE.dead = 0; LIFE.deaths++; conLeave(); PG.trig = false; }
+  return true;
+}
+// down on a floor after a fall of h metres (wet: into water)
+function landed(h, wet) { LIFE.lastFall = h; if (!wet) hurt(fallDamage(h)); }
+function respawn() {
+  LIFE.dead = -1; LIFE.hp = LIFE.max; LIFE.hurtT = 0; LIFE.wake = 1;
+  ride.on = false; ride.phase = ''; ride.under = false; ride.fly = false; ABY.lad = ABY.auto = null; ABY.dip = 0; arrive = null; player.vel.set(0, 0, 0); snapLights = true;
+  if (ENTRY.mode === 'shepherd') toArrival();
+  else { const q = ENTRY.mode === 'pool' ? [-2.45, 1.75] : [-2.1, 1.6]; ABY.on = false; player.pos.set(q[0], 0, q[1]); player.yaw = -0.07; player.pitch = -0.03; settle(q[0], q[1]); player.pos.y = player.eyeY = ground(); player.onGround = true; where.reg = -1; }
+  if (window.SCF_WATCH && window.SCF_WATCH.cancel) window.SCF_WATCH.cancel();
+}
+function stepLife(dt) {
+  if (LIFE.dead >= 0) { LIFE.dead += dt; if (LIFE.dead >= DEAD_T) respawn(); }
+  LIFE.hurtT = Math.max(0, LIFE.hurtT - dt * 1.8); LIFE.wake = Math.max(0, LIFE.wake - dt * 1.3);
+}
+function drawLife(dt) {
+  HPB.update(dt, LIFE.hp, LIFE.max);
+  VEIL.style.opacity = (LIFE.dead >= 0 ? clamp((LIFE.dead - 0.5) / 1.1, 0, 1) : LIFE.wake).toFixed(3); HURT.style.opacity = (LIFE.dead >= 0 ? 0.9 : LIFE.hurtT * 0.8).toFixed(3);
+}
+
+/* ---- soot: chunky square bits, black and grey with a few embers, on a coarse grid ---- */
+const SOOT = [], SOOT_N = 700, SHOTS = [], _sm = new THREE.Matrix4(), _sc = new THREE.Color();
+const sootMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ fog: false, toneMapped: false }), SOOT_N);
+sootMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); sootMesh.frustumCulled = false; sootMesh.count = 0; sootMesh.setColorAt(0, _sc.setRGB(0, 0, 0)); scene.add(sootMesh);
+function soot(x, y, z, vx, vy, vz, T, s, em) { if (SOOT.length >= SOOT_N) SOOT.shift(); SOOT.push({ x, y, z, vx, vy, vz, t: 0, T, s, em, g: 0.012 + Math.random() * 0.05 }); }
+function burst(x, y, z, n, sp, em = 0.25) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.2832, b = Math.random() * 2 - 1, c = Math.sqrt(1 - b * b), v = sp * (0.3 + Math.random()); soot(x, y, z, Math.cos(a) * c * v, b * v + 0.6, Math.sin(a) * c * v, 0.5 + Math.random() * 0.9, [0.16, 0.24, 0.32][i % 3], Math.random() < em); } }
+function stepSoot(dt) {
+  const G = 0.08;
+  if (dt > 0) for (let i = SOOT.length - 1; i >= 0; i--) { const q = SOOT[i]; q.t += dt; if (q.t >= q.T) { SOOT.splice(i, 1); continue; } const k = Math.exp(-dt * 1.6); q.vx *= k; q.vy = q.vy * k + 0.5 * dt; q.vz *= k; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt; }
+  const n = SOOT.length; sootMesh.count = n; if (!n) return;
+  for (let i = 0; i < n; i++) { const q = SOOT[i], a = q.t / q.T, s = a < 0.55 ? q.s : a < 0.8 ? q.s * 0.66 : q.s * 0.33;
+    _sm.makeScale(s, s, s).setPosition(Math.round(q.x / G) * G, Math.round(q.y / G) * G, Math.round(q.z / G) * G); sootMesh.setMatrixAt(i, _sm);
+    if (q.em) { const e = a < 0.5 ? 1 : a < 0.75 ? 0.5 : 0.15; _sc.setRGB(2.4 * e + q.g, 0.7 * e + q.g, 0.1 * e + q.g); } else _sc.setRGB(q.g, q.g, q.g * 1.1);
+    sootMesh.setColorAt(i, _sc); }
+  sootMesh.instanceMatrix.needsUpdate = true; sootMesh.instanceColor.needsUpdate = true;
+}
+
+/* ---- the chimney things: squat stacks of rusty sheet on the tank tops, an ember for a mouth; they stay where they are and spit soot ---- */
+// Only there when you came in by the light gate. In range and in plain sight they draw breath (the mouth flares) and spit a ball of soot at
+// you; a ball that reaches you hurts. The pistol kills them (FOE.hp); without it nothing does. While the pocket watch holds time they and
+// their soot stand still.
+const FOE = { hp: 6, range: 46, gap: 2.6, wind: 0.55, speed: 15, dmg: 12, r: 1.3, size: 1.4 }, FOES = [];
+HI.perch.forEach((p, i) => {
+  const g = new THREE.Group(); g.position.copy(p); g.scale.setScalar(FOE.size); g.visible = false; AG.add(g);
+  const body = hiPart(() => {
+    for (let k = 0; k < 3; k++) { const a = k / 3 * 6.283 + 0.5; aBox(Math.cos(a) * 0.44, 0.1, Math.sin(a) * 0.44, 0.26, 0.2, 0.32, PAL.iron, -a); }
+    aCyl(P3(0, 0.16, 0), P3(0, 1.25, 0), 0.68, 0.5, 12, [0.44, 0.23, 0.12], false, 0.35);
+    aCyl(P3(0, 0.4, 0), P3(0, 0.48, 0), 0.675, 0.665, 12, PAL.iron); aCyl(P3(0, 0.92, 0), P3(0, 0.99, 0), 0.59, 0.58, 12, PAL.iron);
+    aCyl(P3(0, 1.25, 0), P3(0, 1.44, 0), 0.55, 0.62, 12, [0.3, 0.17, 0.1]);
+    for (let k = 0; k < 4; k++) { const a = k / 4 * 6.283 + 0.78; aBeam(P3(Math.cos(a) * 0.5, 1.44, Math.sin(a) * 0.5), P3(Math.cos(a) * 0.5, 1.66, Math.sin(a) * 0.5), 0.06, PAL.iron); }
+    aCyl(P3(0, 1.66, 0), P3(0, 1.9, 0), 0.8, 0.12, 12, [0.36, 0.19, 0.11]);
+    aBox(0, 0.74, -0.58, 0.7, 0.4, 0.14, PAL.black); aBox(0, 0.97, -0.6, 0.78, 0.06, 0.2, PAL.iron); aBox(0, 0.51, -0.61, 0.78, 0.06, 0.2, PAL.iron);
+    for (const s of [-1, 1]) { aBox(s * 0.24, 1.16, -0.52, 0.2, 0.13, 0.1, PAL.black); aBox(s * 0.62, 0.7, -0.2, 0.1, 0.34, 0.2, PAL.iron, s * 0.4); }
+  });
+  const emb = new THREE.MeshBasicMaterial({ color: 0x000000, fog: false, toneMapped: false }), glowG = new THREE.Group();
+  for (const [w, h, x, y, z] of [[0.56, 0.26, 0, 0.74, -0.655], [0.12, 0.07, -0.24, 1.16, -0.575], [0.12, 0.07, 0.24, 1.16, -0.575]]) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.02), emb); m.position.set(x, y, z); glowG.add(m); }
+  body.add(glowG); g.add(body);
+  FOES.push({ i, g, body, emb, hp: FOE.hp, cool: 1.4 + i * 0.37, wind: -1, pop: 0, hitT: 0, los: false, losT: i * 0.04, dead: -1, spits: 0, pos: new V3(MOUTH.x + p.x, p.y + 0.9 * FOE.size, MOUTH.z + p.z), my: p.y + 0.76 * FOE.size });
+});
+const wrapPi = (a) => a - Math.round(a / 6.2832) * 6.2832;
+function spit(f, dx, dy, dz, d) {
+  const ox = f.pos.x + dx / d * 1.1, oy = f.my + dy / d * 1.1, oz = f.pos.z + dz / d * 1.1;
+  SHOTS.push({ x: ox, y: oy, z: oz, vx: dx / d * FOE.speed, vy: dy / d * FOE.speed, vz: dz / d * FOE.speed, t: 0, acc: 0 }); f.spits++;
+  for (let i = 0; i < 7; i++) soot(ox, oy, oz, dx / d * 3 + Math.random() * 2 - 1, dy / d * 3 + Math.random() * 1.5, dz / d * 3 + Math.random() * 2 - 1, 0.5 + Math.random() * 0.5, 0.24, i === 0);
+  const v = 1 / (1 + d * 0.07); noiseHit(0.9 * v, 900, 140, 0.3, 0.5); toneHit(0.35 * v, 90, 45, 0.25, 'triangle');
+}
+function hurtFoe(f, x, y, z) {
+  const d = window.SCF_DMG ? window.SCF_DMG(GUN.dmg, f.hp) : GUN.dmg;   // (Admin settings: Damage)
+  f.hp -= d; f.hitT = 1; burst(x, y, z, 6, 3, 0.6);
+  if (f.hp <= 0) { f.hp = 0; f.dead = 0; f.wind = -1; burst(f.pos.x, f.pos.y + 0.2, f.pos.z, 46, 5, 0.3); noiseHit(0.8, 700, 60, 0.6, 0.4); toneHit(0.3, 160, 30, 0.5, 'sawtooth'); }
+  else noiseHit(0.3, 2600, 900, 0.07, 2);
+}
+function stepShots(dt) {
+  if (!(dt > 0)) return; const p = player.pos;
+  for (let i = SHOTS.length - 1; i >= 0; i--) {
+    const s = SHOTS[i], px = s.x, py = s.y, pz = s.z; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt; s.t += dt; let end = 0;
+    // you: the ball's last step against your body (a line from shin to head)
+    if (LIFE.dead < 0) for (let k = 0; k <= 2 && !end; k++) { const x = lerp(px, s.x, k / 2), y = lerp(py, s.y, k / 2), z = lerp(pz, s.z, k / 2); if (Math.hypot(x - p.x, y - clamp(y, p.y + 0.25, p.y + 1.65), z - p.z) < 0.72) end = 1; }
+    if (!end && zone.see && abRay(px - MOUTH.x, py, pz - MOUTH.z, s.vx / FOE.speed, s.vy / FOE.speed, s.vz / FOE.speed, FOE.speed * dt + 0.15, THREE.DoubleSide)) end = 2;
+    if (!end && s.t > FOE.range * 1.4 / FOE.speed) end = 3;
+    if (end) { SHOTS.splice(i, 1); burst(s.x, s.y, s.z, end === 1 ? 16 : 9, end === 1 ? 4 : 2.5); if (end === 1) hurt(FOE.dmg); continue; }
+    // the ball itself: a knot of big bits made afresh as it flies, and a trail left behind
+    s.acc += dt; while (s.acc > 0.022) { s.acc -= 0.022; const r = () => (Math.random() - 0.5) * 0.5;
+      soot(s.x + r(), s.y + r(), s.z + r(), s.vx * 0.75, s.vy * 0.75, s.vz * 0.75, 0.1 + Math.random() * 0.08, 0.4, false); soot(s.x + r(), s.y + r(), s.z + r(), s.vx * 0.7, s.vy * 0.7, s.vz * 0.7, 0.12, 0.32, Math.random() < 0.3);
+      soot(s.x + r(), s.y + r(), s.z + r(), s.vx * 0.12 + r(), s.vy * 0.12 + 0.3, s.vz * 0.12 + r(), 0.7 + Math.random() * 0.6, 0.24, Math.random() < 0.12); }
+  }
+}
+function stepFoes(dt) {
+  const on = ENTRY.foes, W = window.SCF_WATCH, dtE = W && W.frozen && W.frozen() ? 0 : dt, tE = W && W.ft ? W.ft(time) : time, p = player.pos;
+  for (const f of FOES) {
+    f.g.visible = on; if (!on) continue;
+    if (f.dead >= 0) { if (f.dead < 1) { f.dead = Math.min(1, f.dead + dtE / 0.8); const k = ease(f.dead); f.body.scale.set(1 + 0.3 * k, 1 - 0.7 * k, 1 + 0.3 * k); f.body.rotation.z = 0.3 * k; f.emb.color.setRGB(1.5 * (1 - k), 0.4 * (1 - k), 0); } continue; }
+    const dx = p.x - f.pos.x, dy = p.y + 1.2 - f.my, dz = p.z - f.pos.z, d = Math.hypot(dx, dy, dz) || 1;
+    f.losT -= dtE; if (f.losT <= 0) { f.losT = 0.2; f.los = LIFE.dead < 0 && d < FOE.range && !abRay(f.pos.x - MOUTH.x + dx / d * 1.1, f.my + dy / d * 1.1, f.pos.z - MOUTH.z + dz / d * 1.1, dx / d, dy / d, dz / d, d - 1.8, THREE.DoubleSide); }
+    if (d < FOE.range * 1.4) f.g.rotation.y += wrapPi(Math.atan2(-dx, -dz) - f.g.rotation.y) * (1 - Math.exp(-dtE * 4));
+    f.cool -= dtE;
+    if (f.wind >= 0) { f.wind += dtE; if (f.wind >= FOE.wind) { f.wind = -1; f.cool = FOE.gap; f.pop = 1; spit(f, dx, dy, dz, d); } }
+    else if (!f.los) f.cool = Math.max(f.cool, 0.7);
+    else if (f.cool <= 0) f.wind = 0;
+    f.pop = Math.max(0, f.pop - dtE * 5); f.hitT = Math.max(0, f.hitT - dtE * 6);
+    const w = f.wind >= 0 ? f.wind / FOE.wind : 0, br = 1 + 0.03 * Math.sin(tE * 2.3 + f.i * 1.7), sx = 1 + 0.14 * w - 0.1 * f.pop;
+    f.body.scale.set(sx, br * (1 - 0.14 * w + 0.2 * f.pop), sx);
+    const e = 0.55 + 0.13 * Math.sin(tE * 5 + f.i) + 1.5 * w + 2 * f.hitT; f.emb.color.setRGB(2.0 * e, 0.62 * e + 1.2 * f.hitT, 0.1 * e + 1.2 * f.hitT);
+  }
+  stepShots(dtE); stepSoot(dtE);
+}
+
+/* ---- the pistol (the Black Tower's: js/towercombat.js, js/towergun.js): yours if you came with it (sessionStorage scfGun) ---- */
+// A slot in the item bar beside what you carry (js/equip.js Equip.scene). In hand: hold the left button to fire, straight down the middle
+// of the view. No magazine, as in the tower. GUN.dmg a round, through Admin's SCF_DMG.
+const GUN = { dmg: 2, gap: 0.1, far: 160 }, PG = { has: false, trig: false, cool: 0, kick: 0, rec: 0, flashT: 0, shots: 0, vm: null, xh: null, hm: null };
+const gunHeld = () => PG.has && (!window.Equip || !window.Equip.scene || window.Equip.sel() === 'pistol');
+function gunSync() {
+  if (PG.has === ENTRY.gun) return; PG.has = ENTRY.gun;
+  if (window.Equip && window.Equip.scene) {
+    if (PG.has) { window.Equip.define('pistol', { name: 'Pistol', icon: '<path d="M4 11h29v8H17l-2 3"/><path d="M8 19l-3 14h7l3-11"/><path d="M33 13h4" opacity=".6"/><path d="M14 22c0 3 2 4 4 4" opacity=".6"/>' });
+      window.Equip.scene({ items: () => (PG.has ? ['pistol'] : []), only: ['grapple', 'watch', 'gun', 'socket', 'pump', 'rocket', 'fuse'], sel: 'pistol' }); }
+    else window.Equip.scene(null);
+  }
+  if (PG.has && !PG.vm) vmBuild();
+}
+function vmBuild() {
+  const vs = new THREE.Scene(), vc = new THREE.PerspectiveCamera(70, camera.aspect, 0.01, 10), rig = new THREE.Group(); vs.add(vc); vc.add(rig);
+  vs.add(new THREE.HemisphereLight(0xc4d2de, 0x30363c, 3.2)); const dl = new THREE.DirectionalLight(0xe6eef6, 5); dl.position.set(-0.5, 1, 0.6); vs.add(dl); { const rl = new THREE.DirectionalLight(0x9fb8d0, 2.5); rl.position.set(1, 0.3, -0.4); vs.add(rl); }
+  { const pm = new THREE.PMREMGenerator(renderer), es = new THREE.Scene(), c = mkCanvas(64), x = c.getContext('2d'), gr = x.createLinearGradient(0, 0, 0, 64); gr.addColorStop(0, '#dfe8f0'); gr.addColorStop(0.5, '#56626c'); gr.addColorStop(1, '#16191c'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; es.add(new THREE.Mesh(new THREE.SphereGeometry(5, 32, 16), new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, fog: false }))); vs.environment = pm.fromScene(es, 0.02).texture; pm.dispose(); }
+  const B = buildPistol(true); rig.add(B.group);
+  const fc = mkCanvas(128), g = fc.getContext('2d'); g.translate(64, 64);
+  for (let i = 0; i < 7; i++) { g.rotate(6.2832 / 7 + (i * 0.37 % 0.3)); const r = g.createLinearGradient(0, 0, 60, 0); r.addColorStop(0, 'rgba(255,240,200,1)'); r.addColorStop(1, 'rgba(255,140,40,0)'); g.fillStyle = r; g.beginPath(); g.moveTo(0, -5); g.lineTo(58 * (0.6 + (i * 0.53 % 0.4)), 0); g.lineTo(0, 5); g.fill(); }
+  { const r2 = g.createRadialGradient(0, 0, 0, 0, 0, 30); r2.addColorStop(0, 'rgba(255,250,230,1)'); r2.addColorStop(1, 'rgba(255,160,60,0)'); g.fillStyle = r2; g.beginPath(); g.arc(0, 0, 30, 0, 6.2832); g.fill(); }
+  const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(fc), color: new THREE.Color(1.9, 1.35, 0.85), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); flash.visible = false;
+  B.group.add(flash); flash.position.set(0, PISTOL.boreY, -0.215); flash.scale.setScalar(0.09);
+  PG.vm = { vs, vc, rig, flash };
+  // the crosshair and the mark of a hit, as in the tower
+  const XH = document.createElement('div'); XH.style.cssText = 'position:fixed;left:50%;top:50%;width:0;height:0;pointer-events:none;z-index:5;display:none';
+  XH.innerHTML = [['-1px', '-12px', '2px', '7px'], ['-1px', '5px', '2px', '7px'], ['-12px', '-1px', '7px', '2px'], ['5px', '-1px', '7px', '2px'], ['-1px', '-1px', '2px', '2px']].map((q) => `<i style="position:absolute;left:${q[0]};top:${q[1]};width:${q[2]};height:${q[3]};background:rgba(255,240,235,.85);box-shadow:0 0 0 1px rgba(0,0,0,.55)"></i>`).join(''); document.body.appendChild(XH);
+  const HM = document.createElement('div'); HM.style.cssText = 'position:fixed;left:50%;top:50%;width:0;height:0;pointer-events:none;z-index:6;opacity:0';
+  HM.innerHTML = [45, -45, 135, -135].map((r) => `<i style="position:absolute;left:-1px;top:-6px;width:2px;height:9px;background:var(--hc,#fff);box-shadow:0 0 0 1px rgba(0,0,0,.5),0 0 6px var(--hg,transparent);transform:rotate(${r}deg) translateY(-11px)"></i>`).join(''); document.body.appendChild(HM);
+  PG.xh = XH; PG.hm = HM;
+}
+function marker(kill) { const HM = PG.hm; if (!HM || !HM.animate) return; HM.style.setProperty('--hc', kill ? '#ff4326' : '#fff'); HM.style.setProperty('--hg', kill ? 'rgba(255,60,30,.9)' : 'transparent');
+  HM.animate([{ opacity: 1, transform: `scale(${kill ? 1.5 : 1.25})` }, { opacity: 1, transform: 'scale(1)', offset: 0.25 }, { opacity: 0, transform: 'scale(1)' }], { duration: kill ? 520 : 320, easing: 'cubic-bezier(.2,.8,.2,1)' }); }
+const raySphere = (o, d, c, r) => { const x = c.x - o.x, y = c.y - o.y, z = c.z - o.z, b = x * d.x + y * d.y + z * d.z, q = x * x + y * y + z * z - b * b; if (q > r * r) return -1; const t = b - Math.sqrt(r * r - q); return t >= 0 ? t : -1; };
+const _go = new V3(), _gd = new V3();
+function gunFire() {
+  PG.cool = GUN.gap; PG.kick = 1; PG.rec = Math.min(0.06, PG.rec + 0.011); PG.flashT = 0.045; PG.shots++; noiseHit(0.55, 3200, 500, 0.11, 0.4); toneHit(0.4, 170, 45, 0.12, 'triangle');
+  if (PG.vm) PG.vm.flash.material.rotation = Math.random() * 6.2832;
+  const p = player.pos, cp = Math.cos(player.pitch); _go.set(p.x, player.eyeY + H - EYE, p.z); _gd.set(-Math.sin(player.yaw) * cp, Math.sin(player.pitch), -Math.cos(player.yaw) * cp);
+  let best = GUN.far, foe = null;
+  if (zone.see) { const h = abRay(_go.x - MOUTH.x, _go.y, _go.z - MOUTH.z, _gd.x, _gd.y, _gd.z, GUN.far); if (h) best = h.distance; }
+  if (ENTRY.foes) for (const f of FOES) { if (f.dead >= 0) continue; const t = raySphere(_go, _gd, f.pos, FOE.r); if (t >= 0 && t < best) { best = t; foe = f; } }
+  const x = _go.x + _gd.x * best, y = _go.y + _gd.y * best, z = _go.z + _gd.z * best;
+  if (foe) { hurtFoe(foe, x, y, z); marker(foe.dead >= 0); } else if (best < GUN.far) burst(x - _gd.x * 0.1, y - _gd.y * 0.1, z - _gd.z * 0.1, 4, 1.6, 0.8);
+  return foe;
+}
+addEventListener('mousedown', (e) => { if (e.button === 0 && locked() && !paused()) PG.trig = true; });
+addEventListener('mouseup', (e) => { if (e.button === 0) PG.trig = false; }); addEventListener('blur', () => { PG.trig = false; });
+const gunFree = () => gunHeld() && LIFE.dead < 0 && !CON.on && !ride.on && !(arrive && !arrive.free);
+function stepGun(dt) {
+  gunSync(); PG.cool = Math.max(0, PG.cool - dt); PG.kick *= Math.exp(-dt * 16); PG.rec *= Math.exp(-dt * 8); PG.flashT = Math.max(0, PG.flashT - dt);
+  if (PG.trig && PG.cool <= 0 && gunFree()) gunFire();
+  if (PG.xh) PG.xh.style.display = gunFree() ? 'block' : 'none';
+}
+function gunRender() {
+  const V = PG.vm; if (!V || !gunFree()) return;
+  if (V.vc.aspect !== camera.aspect) { V.vc.aspect = camera.aspect; V.vc.updateProjectionMatrix(); }
+  const k = PG.kick, sw = Math.sin(bob.t) * 0.002;
+  V.rig.position.set(0.070 + sw, -0.060 + Math.abs(sw) * 0.6 + k * 0.004, -0.190 + k * 0.022); V.rig.rotation.set(0.04 + k * 0.11, 0.06, 0); V.flash.visible = PG.flashT > 0;
+  renderer.autoClear = false; renderer.clearDepth(); renderer.render(V.vs, V.vc); renderer.autoClear = true;
+}
+// everything of the game that moves on its own, once a frame (tests call it too)
+function stepGame(dt) { stepLife(dt); stepGun(dt); stepFoes(dt); stepCon(dt); }
+
+/* ---------------------------------------------------------------- */
 /* the frame                                                         */
 /* ---------------------------------------------------------------- */
 // the five roaming lights: each goes to one of the five nearest lamps, fading out and in when it moves
@@ -3239,7 +3818,8 @@ function frame() {
   const now = performance.now(); const dt = Math.min(0.05, (now - last) / 1000); last = now; time += dt; frames++;
   const busy = window.SCF_LOADING && window.SCF_LOADING.active;
   jumpQ = Math.max(0, jumpQ - dt);
-  if (!busy && !paused()) walkStep(dt);
+  if (!busy && !paused()) { walkStep(dt); stepGame(dt); }
+  drawLife(dt);
   const p = player.pos;
   // which world is in sight: the abyss is drawn only from the last passage on
   const dm = Math.hypot(p.x - MOUTH.x, p.z - MOUTH.z);
@@ -3266,21 +3846,24 @@ function frame() {
     if (arrive && arrive.free) arrive.t += dt;
     zone.under = false;
     camera.position.set(p.x, player.eyeY + H - EYE - stoop.v - (ABY.on ? ABY.dip : 0) + (moving ? Math.sin(bob.t) * 0.03 : 0), p.z);
-    camera.rotation.set(player.pitch, player.yaw, 0);
+    camera.rotation.set(player.pitch - PG.rec, player.yaw, 0);
   }
+  // dying: down and over on your side
+  if (LIFE.dead >= 0) { const k = ease(clamp(LIFE.dead / 0.9, 0, 1)); camera.position.y -= 1.25 * k; camera.rotation.x += 0.22 * k; camera.rotation.z += 0.95 * k; }
   if (arrive && busy) { camera.position.set(WELL.x, -8.2, WELL.z); camera.rotation.set(1.42, -0.07, 0); zone.under = true; }
   // under water the murk closes in
   if (zone.under) { scene.fog.color.copy(UFOG); scene.fog.density = 0.3; } else if (ride.on && ride.phase === 'drift') rideFog(ride.s, scene.fog); else if (scene.fog.density !== 0.026) { scene.fog.color.copy(FOG); scene.fog.density = 0.026; }
   dome.position.copy(camera.position);
   stepLights(dt); stepAbFx(dt); stepAudio(); drawFx(); stepRideFx(dt);
   if (frames < 4) renderer.shadowMap.needsUpdate = true;
-  renderer.render(scene, camera);
+  if (CON.on) conRender(); else { renderer.render(scene, camera); gunRender(); }
 }
 if (window.SCF_LOADING && window.SCF_LOADING.hold) window.SCF_LOADING.hold(() => frames > 3);
 requestAnimationFrame(frame);
 window.__sw = { player, keys, scene, camera, renderer, LAMPS, SPAWNS, SITES, POOL, settle, floorAt, ground, walkStep, edge, branches, regions, regionsAt, ROUTE, MOUTH, GP, VP, WELL, zone, M, AG,
   paths: { R1, P2, D2, N3, W3, FP }, ends: { D2: D2_FALL, W3: W3_BARS }, get arrive() { return arrive; }, get tris() { return abyssTris; },
   ABY, PIT, PITF, LADDERS, WAYS, CHUNKS, LSITES, VENTS, TOWERS, abRay, abInside, abFloor, abHas, get detTris() { return detTris; },
+  HI, ENTRY, LIFE, DROP, FOE, FOES, SHOTS, SOOT, GUN, PG, CON, ARMS, HPB, hurt, respawn, fallDamage, stepGame, gunFire, gunHeld, armsSet, conEnter, conLeave, conPick, conGrab, conTurn, conNear, conLook, conSees, conView, camGo, CAMB, toArrival, spawn,
   ride, rideJoin, rideAt, rideMargin, RF, RIDE: { L: RL, RS, SLIDES, TK, STAIR, OUT, FALL, ROUTE2, RCH, speed: R_SPEED, umax: R_UMAX } };
 // picking up where you left off (js/sewerresume.js asks settle and floorAt): out in the abyss a place is on some level, so its height is kept in mind
 try { const t = window.SCF_RESUME && window.SCF_RESUME.take(['sewer']); if (t && t.rec && isFinite(t.rec.y)) ABY.hint = { x: t.rec.x, y: t.rec.y, z: t.rec.z }; } catch (e) { /* no note */ }

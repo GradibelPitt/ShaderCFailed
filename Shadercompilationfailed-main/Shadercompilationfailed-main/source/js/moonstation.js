@@ -1507,7 +1507,7 @@ const MX = initExplore({ THREE, scene, camera, P, keys, CAR, SAVE, EYE, GRAV, XL
 // gantry's far end beside it. Coming back without the grapple launcher (Admin took it back), you are put on this side of the light wall.
 if (window.SCF_RESUME) {
   const R = window.SCF_RESUME, D = MX.api.deck;
-  R.provide(() => {
+  R.provide(window.__moonResume = () => {   // (kept on window: the relay inside, js/satellite.js, gives it back when you fly off)
     const r = { key: 'moon', x: P.pos.x, y: P.pos.y, z: P.pos.z, yaw: P.yaw, pitch: P.pitch, cx: CAR.x, cz: CAR.z, cyaw: CAR.yaw, car: CAR.on ? 1 : 0 };
     if (POD.active) { r.x = D.x1 + 0.6; r.y = D.y; r.z = D.z; r.yaw = Math.PI / 2; r.pitch = -0.1; r.car = 0; }
     else if (CAR.on || r.y > -4) r.y = 0;
@@ -1562,5 +1562,17 @@ function frame(now) {
 requestAnimationFrame(frame);
 // a handle for testing from the console
 window.__moon = { P, camera, CAR, carE, pod: POD, skipFade() { fadeT = 99; } };
+// Out of RELAY 0417 in the pod (user, 2026-12-14): the shutters open halfway between the relay and the station, you flying the pod.
+// js/satellite.js calls this when you board the pod outside its broadcast room (or moonstation.html?podmid, from satellite.html).
+window.__moon.flyFromRelay = function () {
+  const g = window.__moon.mx && window.__moon.mx.pod, a = POD.debug.dockWorld();
+  const b = g && g.pos ? (g.pos.isVector3 ? g.pos.clone() : new V3(...g.pos)) : new V3(-5800, -80, -9750);
+  const pos = a.clone().lerp(b, 0.5), dir = b.clone().sub(pos).normalize();
+  if (window.__satLive) { window.__satLive = false; canvas.style.display = 'block'; last = -1; requestAnimationFrame(frame); }
+  try { if (document.pointerLockElement && document.pointerLockElement !== canvas) { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } } catch (e) {}
+  if (window.SCF_RESUME && window.__moonResume) window.SCF_RESUME.provide(window.__moonResume);
+  fadeT = 99; POD.start({ pos, dir, group: g && g.group, fly: true });
+};
+if (/[?&]podmid(&|$)/.test(location.search)) setTimeout(() => window.__moon.flyFromRelay(), 1200);
 // moonstation.html?pod: straight into the pod (from the gantry, if it is there), for testing
 if (/[?&]pod(&|$)/.test(location.search)) setTimeout(() => { fadeT = 99; const g = window.__moon.mx && window.__moon.mx.pod; POD.start(g ? { pos: g.pos, dir: g.dir, group: g.group } : {}); }, 1200);

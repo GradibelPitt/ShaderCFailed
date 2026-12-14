@@ -178,9 +178,10 @@ export function initPod(ctx) {
     S.vel.set(0, 0, 0); S.t = 0; S.dockT = 0; S.shake = 0; S.endT = 0; S.dk = null; S.auto = false; S.apStage = -1; mdx = mdy = 0;
     // the pod model on the gantry leaves with you (you are inside it now), and the walking HUD goes: item bar, grapple hint, helmet visor
     POD.group = o.group || null; if (POD.group) POD.group.visible = false; hideWalkHud(true);
-    POD.active = true; POD.phase = 'launch'; cock.visible = true; hud.style.display = 'block'; fade.style.opacity = '0'; helpOn = true; helpT = 0;
+    POD.active = true; POD.phase = o.fly ? 'fly' : 'launch'; cock.visible = true;
+    if (o.fly) { S.t = 4; S.shutK = 1.3; SHUT.set(1); } else S.shutK = 0;   // (out of the relay: already flying, the shutters open on space) hud.style.display = 'block'; fade.style.opacity = '0'; helpOn = true; helpT = 0;
     if (window.SCF_PROG) window.SCF_PROG.mark('moon.pod');
-    SHUT.set(0); setTimeout(prepSat, 2500);   // (after the launch's first seconds: building the relay's inside costs a moment)
+    if (!o.fly) SHUT.set(0); setTimeout(prepSat, 2500);   // (after the launch's first seconds: building the relay's inside costs a moment)
     if (window.SCF_G && window.SCF_G.setPages) window.SCF_G.setPages(() => [{ img: 'img/help-pod-relay.jpg', cap: 'relay 0417', t: 'Relay 0417', b: '' }, { img: 'img/help-pod-ring.jpg', cap: 'the green ring', t: 'The green ring', b: '' }]);
     audio(); thud(0.6);
     return POD;
@@ -229,6 +230,7 @@ export function initPod(ctx) {
   POD.tick = function (dt) {
     if (!POD.active) return;
     S.t += dt; S.hitT -= dt; S.shake = Math.max(0, S.shake - dt * 1.5);
+    if (S.shutK > 0) { S.shutK = Math.max(0, S.shutK - dt); SHUT.set(smooth(S.shutK)); }
     dockWorld(); dockVel.copy(dockW).sub(dockPrev).divideScalar(Math.max(dt, 1e-4)); dockPrev.copy(dockW);
     if (dockVel.length() > 400) dockVel.set(0, 0, 0);   // (the first frame, or a jump)
     const sens = 0.0022 * (window.SCF_SETTINGS ? window.SCF_SETTINGS.get('sens') : 1);

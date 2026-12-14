@@ -1268,7 +1268,9 @@ export function initDeep(T) {
     D.fin = true; bossBar(false); BKBAR.style.opacity = '0';
     if (IRIS.snd) { IRIS.snd.stop(); IRIS.snd = null; } if (BOSS.beamSnd) { BOSS.beamSnd.stop(); BOSS.beamSnd = null; }
     if (/noroof/.test(location.search)) { END.style.opacity = '1'; return; }
-    if (window.scfGo) window.scfGo('towertop.html', { bg: '#fff' }); else location.href = 'towertop.html';
+    // (user 2026-12-14: the light gate now leads to the machine abyss under the sewer, js/sewer.js; towertop.html is no longer reached from here)
+    try { sessionStorage.setItem('scfFrom', 'shepherd'); sessionStorage.setItem('scfGun', S.has ? '1' : '0'); } catch (e) { /* fine */ }
+    if (window.scfGo) window.scfGo('sewer.html#fromshepherd', { bg: '#fff' }); else location.href = 'sewer.html#fromshepherd';
   }
   function enterLevels(i) {   // (the seven levels past the Shepherd, js/deeplevels.js: no longer reached, user 2026-12-13; kept for the console only)
     D.phase = 'levels'; D.lock = false; D.look = null; bossBar(false); BKBAR.style.opacity = '0';
