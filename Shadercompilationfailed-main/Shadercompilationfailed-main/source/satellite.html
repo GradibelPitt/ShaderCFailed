@@ -2,7 +2,7 @@
 <html lang="en" data-level="sat">
 <head>
 <meta charset="utf-8">
-<script src="js/i18n.js"></script><script src="js/i18n_zh.js"></script>
+<script src="js/i18n.js"></script><script src="js/i18n_zh.js"></script><script src="book/book.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ShaderCompilationFailed · Relay 0417</title>
 <!-- Relay 0417: inside the satellite the pod docks to (from moonstation.html). A long fall down its maintenance shaft, the grapple
@@ -14,7 +14,7 @@
 </style>
 <script type="importmap">
 {"imports":{
-  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three":"./js/three_fov.js",
   "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
 }}
 </script>
@@ -32,6 +32,7 @@
   window.__SATHOOK = null;
   window.addEventListener('mousedown', function (e) { if (window.__SATHOOK && window.__SATHOOK(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
 </script>
+<script src="js/settings.js"></script>
 <script src="js/mouse.js"></script>
 <script src="js/save.js"></script>
 <script src="js/resume.js"></script>

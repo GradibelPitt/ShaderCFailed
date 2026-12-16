@@ -627,6 +627,6 @@ void main(){
   col+=vec3(1.0,0.93,0.80)*(1.0-smoothstep(0.0018,0.0042,abs(hd-0.013)))*uHint*0.55;
   col=mix(col,uFlash,clamp(uFlashA,0.0,1.0));
   col=mix(col,col*vec3(0.45,0.92,0.95)+vec3(0.0,0.035,0.045),uSea); // under the water
-  col=mix(col,vec3(0.004,0.035,0.045),uDrown);                       // and deep in it
+  col=mix(col,col*0.35+vec3(0.02,0.19,0.20),uDrown);                  // and deep in it: deep green water, never black (user 2026-12-16: black reads as a freeze)
   col=mix(col,vec3(1.0,0.985,0.96),uFade);
   o=vec4(col,1.0);}`;

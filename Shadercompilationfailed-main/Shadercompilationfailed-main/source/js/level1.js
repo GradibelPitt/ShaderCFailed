@@ -213,6 +213,9 @@ const LH=16,LT=LH+1,DEEP_N=46,DEEP=DEEP_N*0.35,NSTEP=80,SD=0.4,SR=0.248,XS=1,XE=
 // It only goes on down once the mist has the whole building (G.deep); WAT_UP is how far above the water it starts to show, DIVE how deep you go before you are through.
 const WAT_Y=-16,WAT_UP=15,DIVE=2.6;
 const hx=x=>x<XS?LH:LH+(x-XS)*SR/SD;
+// After the rocket has gone up out of the grey stairs (save rocketLaunched, js/rocketlaunch.js; user 2026-12-16) they are destroyed for good:
+// the landing ends in a door of light instead of the black stair, and walking into it brings you out on the white screen's field (js/hub.js).
+const GATE_U=LH+1.05,rocketGone=()=>!!(window.SCF_SAVE&&SCF_SAVE.get('rocketLaunched'));
 
 /* ---------- geometry ---------- */
 function buildGeometry(L,seed){
@@ -527,7 +530,7 @@ function buildGeometry(L,seed){
   for(let i=0;i<LA;i++)for(let j=0;j<LO;j++){sv(i,j);sv(i+1,j);sv(i+1,j+1);sv(i,j);sv(i+1,j+1);sv(i,j+1);}
   const sphCount=A.length/13-sphStart;
   // the way out, built once around the origin (stairs toward +x) and set down on the cell where the moon is taken
-  let lad=null,tun=null,deep=null,hatch=null;
+  let lad=null,tun=null,deep=null,hatch=null,gate=null;
   {const ps=()=>A.length/13;let k=ps();
     box(0.23,0.27,0,LT,-0.22,-0.18,11);box(0.23,0.27,0,LT,0.18,0.22,11);
     for(let y=0.3;y<LH-0.1;y+=0.35)box(0.235,0.265,y-0.015,y+0.015,-0.18,0.18,11);
@@ -551,8 +554,15 @@ function buildGeometry(L,seed){
     tun=[k,ps()-k];k=ps();
     // seen from below, all of that is hidden: only the hatch shows, a black square the ladder goes up into
     box(-0.9,0.45,LH-0.13,LH-0.11,-0.45,0.45,8);
-    hatch=[k,ps()-k];}
-  return {writ,data:new Float32Array(A),starts,counts,doorStart,doorCount,mdStart,mdCount,sphStart,sphCount,rects,shr,lad,tun,deep,hatch,varH,varV,akH,akV,cmask,mur};
+    hatch=[k,ps()-k];k=ps();
+    // once the rocket has gone: the same landing, closed off where the stair began, with the door of light (material 10) in that wall
+    box(-1,-0.9,LH-0.12,LH,-0.93,0.93,8);box(0.45,XS,LH-0.12,LH,-0.93,0.93,8);
+    box(-0.9,0.45,LH-0.12,LH,-0.93,-0.45,8);box(-0.9,0.45,LH-0.12,LH,0.45,0.93,8);
+    box(-1.07,-1,LH-0.12,c0,-1,1,8);box(-1,XS,LH-0.12,c0,0.93,1,8);box(-1,XS,LH-0.12,c0,-1,-0.93,8);box(-1.07,XS,c0,c0+0.12,-1,1,8);
+    box(XS,XS+0.12,LH-0.12,c0,0.42,0.93,8);box(XS,XS+0.12,LH-0.12,c0,-0.93,-0.42,8);box(XS,XS+0.12,LH+2.15,c0,-0.42,0.42,8);
+    box(XS-0.03,XS,LH,LH+2.15,-0.42,0.42,10);
+    gate=[k,ps()-k];}
+  return {writ,data:new Float32Array(A),starts,counts,doorStart,doorCount,mdStart,mdCount,sphStart,sphCount,rects,shr,lad,tun,deep,hatch,gate,varH,varV,akH,akV,cmask,mur};
 }
 /* ---------- game state ---------- */
 // Each chamber has its own weather: sky horizon/zenith, cloud, meadow tint, fog, daylight, ambient, print tint.
@@ -667,7 +677,7 @@ function toLadder(u){
   const L=lvl,W=L.W;let c=curCell();
   if(c<0||!L.ch[c]||L.fh[c]){for(let i=0;i<W*L.H;i++)if(L.ch[i]&&!L.fh[i]&&L.st[i]<0){c=i;break;}P.x=(c%W+0.5)*CELL;P.z=(((c/W)|0)+0.5)*CELL;} // it comes down through an opening in the ceiling
   G.M=placeStairs();G.plucked=true;G.pk=-1;G.hit=true;G.crack=1;G.opening=true;G.open=1;G.hold=1;bakeLight();
-  poolPreload();G.climb=true;G.deep=true;G.cu=u;G.cl=0;G.ca=0;P.vx=P.vz=0;P.pitch=0;climbPos();Snd.droneOn();
+  G.climb=true;G.deep=true;G.cu=u;G.cl=0;G.ca=0;P.vx=P.vz=0;P.pitch=0;climbPos();Snd.droneOn();
 }
 function toStart(){const W=lvl.W,c=lvl.start;P.x=(c%W+0.5)*CELL;P.z=(((c/W)|0)+0.5)*CELL;P.g=1;P.w=0;P.small=!!SCF_SAVE.get('small');P.size=P.small?0.28:1;P.jy=0;P.vy=0;P.vx=P.vz=0;P.pitch=0;}
 function loadLevel(li,seed){
@@ -861,7 +871,7 @@ function drawWorld(w,pass,C,VP,fovy,asp,time,refl){
   const M=G.M;
   if(M&&G.hit&&w===M.w){
     // the landing and the black stair only once your head is up through the hatch; from anywhere below, just the black square of the hatch
-    const up=G.climb&&C.eye[1]>LH-0.6,TN=up?R.tun:R.hatch;
+    const up=G.climb&&C.eye[1]>LH-0.6,TN=up?(rocketGone()?R.gate:R.tun):R.hatch;
     gl.uniformMatrix4fv(m.u.uModel,false,modelRY(M.cx,0,M.cz,M.th));gl.drawArrays(gl.TRIANGLES,TN[0],TN[1]);
     const q=ease(clamp((G.open-0.45)/0.55,0,1)); // the ladder lets itself down out of the dark
     if(q>0.01){const mm=modelRY(M.cx,LT*(1-q),M.cz,M.th);mm[5]=q;gl.uniformMatrix4fv(m.u.uModel,false,mm);gl.drawArrays(gl.TRIANGLES,R.lad[0],R.lad[1]);}
@@ -983,9 +993,10 @@ function diveFx(){
   if(G.drown<0.85||G.cu<WAT_Y-DIVE-EYE-0.8)G.gone=false; // climbed back up (or on down again) out of the deep green: going down again goes through again
   // if the pool and the two places behind its ENTER holes are not all built yet, you hang in the dark water until they are, behind the
   // loading screen (in the same dark green): built before you get there, nothing stutters down in the pool
-  if(G.drown>=1&&!G.gone){if(poolAllReady()){G.gone=true;poolHandOver();}else if(window.SCF_LOADING&&!SCF_LOADING.active)SCF_LOADING.wait(()=>poolAllReady()||G.drown<0.85||G.mode!=='play',{bg:'#01090b',fadeIn:700});}
+  // (only built now, behind that loading screen: building it any earlier, on the ladder in plain sight, froze the room for seconds)
+  if(G.drown>=1&&!G.gone){poolPreload();if(poolAllReady()){G.gone=true;poolHandOver();}else if(window.SCF_LOADING&&!SCF_LOADING.active)SCF_LOADING.wait(()=>poolAllReady()||G.drown<0.85||G.mode!=='play',{bg:'#063a3e',fadeIn:700});}
 }
-// The inverted pool is built in the background as soon as you get on the ladder (js/poolflip.js, its own canvas over this one),
+// The inverted pool is built once you are deep in the water under the ladder, behind the loading screen (js/poolflip.js, its own canvas over this one),
 // and takes the screen deep under the water, where both pictures are the same dark green. Same page, nothing reloads.
 let poolLoading=false;
 const poolAllReady=()=>!!window.__poolReady&&!!(window.__bounceReady||window.__bounceFailed)&&!!(window.__storeReady||window.__storeFailed);
@@ -1029,7 +1040,8 @@ function updateClimb(dt){
   // climbing down goes on down. Before that, climbing down brings the room back as it always did.
   if(!G.deep&&onL&&G.sink>=0.985)G.deep=true;
   if(du<0&&G.cu<=0&&!G.deep){G.climb=false;Snd.droneOff();climbPos();P.jy=0;G.cool=0.6;G.dark=0;G.pix=0;G.hold=1;G.fovAdd=0;return;}
-  const u0=G.cu;G.cu=clamp(G.cu+du,G.deep?WAT_Y-DIVE-EYE-2:0,UEND);du=G.cu-u0;
+  const gone=rocketGone(),u0=G.cu;G.cu=clamp(G.cu+du,G.deep?WAT_Y-DIVE-EYE-2:0,gone?GATE_U:UEND);du=G.cu-u0;
+  if(gone&&G.cu>LH){G.fade=Math.max(G.fade,clamp((G.cu-LH-0.35)/(GATE_U-LH-0.35),0,1));if(G.cu>=GATE_U-0.02){enterHub();return;}} // the door of light: whiter as you near it, then the field
   if(G.deep)diveFx();
   // Walk up facing forward and the stair never ends: every two metres gained are quietly taken away again.
   // Only someone climbing backwards, eyes on the way they came, actually gets anywhere.
@@ -1093,7 +1105,6 @@ function updatePlay(dt){
   if(G.M&&G.open>=1&&onFloor&&c===G.M.c&&P.w===G.M.w&&P.g>0&&G.cool<=0){
     const M=G.M,dx=M.cx+M.nx*0.25-P.x,dz=M.cz+M.nz*0.25-P.z,dd=Math.hypot(dx,dz);
     if(dd<0.75&&(dd<0.2?Math.hypot(tx,tz)>0.5:(dx*tx+dz*tz)/dd>0.6)){
-      poolPreload();
       G.climb=true;G.cu=0;G.cl=(P.x-M.cx)*M.lx+(P.z-M.cz)*M.lz;G.ca=(P.x-M.cx)*M.nx+(P.z-M.cz)*M.nz+0.25;P.vx=P.vz=0;Snd.droneOn();return;}}
   if(c>=0&&onFloor){
     const cxw=(c%W+0.5)*CELL,czw=(((c/W)|0)+0.5)*CELL,fx=Math.sin(P.yaw),fz=Math.cos(P.yaw);
@@ -1197,25 +1208,28 @@ const MOON_SVG='<svg viewBox="0 0 120 120" width="120" height="120" aria-hidden=
   +'<circle cx="60" cy="60" r="58" fill="url(#gbg)"/><circle cx="60" cy="60" r="40" fill="url(#gbm)"/>'
   +'<g fill="#fff1d8" opacity=".45"><ellipse cx="47" cy="44" rx="9" ry="6"/><ellipse cx="70" cy="58" rx="6" ry="9"/><ellipse cx="52" cy="72" rx="11" ry="5"/><ellipse cx="76" cy="40" rx="4" ry="3"/><ellipse cx="38" cy="60" rx="4" ry="6"/></g>'
   +'<g fill="#8c2d14" opacity=".35"><circle cx="64" cy="76" r="4"/><circle cx="80" cy="66" r="3"/><circle cx="44" cy="52" r="2.5"/></g></svg>';
-// One page per thing to know, each with a little photo taped on (img/help-*.jpg, taken in the game). The arrow keys turn the pages.
+// One page per thing to know, each with a little photo taped on. Words and photos: source/book/01_chessboard/ (text.js + jpg). The arrow keys turn the pages.
 const GB_PAGES=[
-  {img:'img/help-moons.jpg',cap:'a moon',t:'Moons',b:'See a moon? Walk up to it and press <kbd>E</kbd> to collect it.'},
-  {img:'img/help-window.jpg',cap:'a window',t:'The rooms behind the windows',b:'Explore the rooms behind the windows&hellip; if you can figure out how to get in.'},
-  {img:'img/help-stairs.jpg',cap:'mini stairs',t:'Mini stairs',b:'Walk into one of these mini stairs crouched down (hold <kbd>C</kbd>) and you shrink. Do it again to grow back. Small, you fit where you could not before.'},
-  {img:'img/help-wallstairs.jpg',cap:'stairs on the wall',t:'Stairs up the wall',b:'Walk up the big stairs on the wall and keep going: they turn you over, and the ceiling becomes your floor.'},
-  // the last page is not for reading yet: every word of it has gone to question marks
-  {img:'img/help-bigmoon.jpg',cap:'??? ???? ???????',t:'??? ???? ???????',b:'???? ??? ???? ??? ?????, ?????? ??? ????? ?? ??? ??? ?????, ?????? ??? ?????? ????. ???? ?? (?? ????) ??????? ?? ???????, ??? ????? ??.'},
+  { book: 'level1/moons' },
+  { book: 'level1/window' },
+  { book: 'level1/stairs' },
+  { book: 'level1/wallstairs' },
+  { book: 'level1/bigmoon' },
 ];
-document.body.insertAdjacentHTML('beforeend','<p id="helpk" hidden>Press <kbd class="gk">G</kbd> for help</p>');
 // The book is the G book (js/gmenu.js), there in every scene; in the checkerboard rooms it opens on these pages (and a page of controls after them).
 if(window.SCF_G)SCF_G.setPages(()=>G.mode==='play'||G.mode==='leaving'?GB_PAGES:[]); // (the main menu page has no G book)
 if(window.SCF_PROG)SCF_PROG.where(()=>G.mode==='hub'?'hall':G.mode==='pool'?'inverted':null); // the Progress note beside the G book (js/progress.js); the checkered rooms have their moons, the stairs need none
-const helpOK=()=>G.mode==='play'&&!G.climb&&G.pk<0; // when the "Press G for help" line shows
+const helpOK=()=>G.mode==='play'&&!G.climb&&G.pk<0; // when the G Tips box may show
 // in the red room, a click on the moon takes it, the same as E
 document.getElementById('gl').addEventListener('mousedown',e=>{if(e.button===0&&G.mode==='play'&&!(window.SCF_G&&SCF_G.isOpen())&&moonAim())interact();});
+// user 2026-12-14: the old "Press G for help" line is now a Tips box (js/objective.js SCF_OBJ.tip), once per visit, after a moment of play
+let helpT=0,helpDone=false;
 function helpUI(two){
-  const on=!two&&helpOK(),el=$('helpk');if(el.hidden!==!on)el.hidden=!on;
-  const cap=$('cap');cap.classList.toggle('under',on);
+  if(helpDone)return;
+  const on=!two&&helpOK()&&!(window.SCF_LOADING&&SCF_LOADING.active)&&!(window.SCF_G&&SCF_G.isOpen());
+  helpT=on?helpT+1/60:0;
+  if(helpT<1.5||!window.SCF_OBJ||!SCF_OBJ.tip)return;
+  helpDone=true;SCF_OBJ.tip('Tips',[['G','Help']],6000);
 }
 // On the black stair, while you keep walking up it facing forward (the way that gets you nowhere), a line flickers:
 // STOP MOVING FORWARD. A warning, or the way out: walk it backwards. Gone the moment you stop.
@@ -1231,7 +1245,7 @@ function stopSign(dt,two){
   if(el.hidden)el.hidden=false;
 }
 // what the line at the top of the screen says once you have been through a window to the red side
-const CAP_MOON='When I was a kid, I always wanted to pluck the moon and put it in my beach ball collection.';
+const CAP_MOON=''; // line removed (user 2026-12-16)
 // How far the mist has taken the building: nothing while you stand in the room, a little from the first rungs, all of it by the time your eyes clear the roof.
 // It goes by height alone, so climbing back down brings the room back.
 function sinkAt(){if(!G.climb||P.g<0)return 0;if(G.deep)return 1;const y0=EYE+0.9,k=clamp((P.jy+eyeH()-y0)/(WH+CTH-0.15-y0),0,1);return k*k*(3-2*k);}

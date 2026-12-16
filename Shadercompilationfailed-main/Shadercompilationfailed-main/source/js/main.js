@@ -9,7 +9,7 @@ function boot(data){
   restoreMaze(data&&data.v===3?data:null); // scene one is always built: it is where scene two leads back to
   const saved=!!(data&&data.v===3),st=startLevel();
   if(st==='menu'&&typeof enterMenu==='function')enterMenu(); // the main menu (index.html, js/menu.js)
-  else if(saved?data.hb:st==='hub')enterHub();else if((data&&data.vd)||(!saved&&st==='2'))enterVoid();
+  else if(saved?data.hb:st==='hub')enterHub();else if((data&&data.vd)||(!saved&&st==='2')){if(typeof rocketGone==='function'&&rocketGone())enterHub();else enterVoid();} // after the rocket the grey stairs are gone (js/level1.js): the field instead
   try{canvas.focus({preventScroll:true});}catch(e){}
   requestAnimationFrame(frame);
   if(!saved&&!location.hash&&st!=='menu'&&typeof resumeBoot==='function')resumeBoot(); // Continue / Load Game / a reload: back where you were (js/hub.js, js/resume.js)

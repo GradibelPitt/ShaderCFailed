@@ -14,8 +14,10 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import './bloomguard.js';   // (a NaN pixel in the picture can no longer bloom into a black square over the view)
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { MeshBVH } from 'three-mesh-bvh';
+import { warmShaders } from './shaderwarm.js';   // shaders and textures up to the GPU a few at a time (no freeze on level 1's ladder)
 
 /* ------------------------------------------------------------------ */
 /* constants                                                           */
@@ -872,8 +874,8 @@ const markVisited = (id) => { const s = window.SCF_SAVE; if (!s) return; const v
 window.__bounceStart = (st) => {
   if (on || !ready) return false; on = true; markVisited('bounce'); inflate(); entry = st && st.port === 1 ? 1 : 0; if (SV().get('rocketTaken')) hideRocket();
   for (const k in keys) keys[k] = false; for (const c of (st && st.held) || []) keys[c] = true;
-  fromPort(st || { port: 0, d: 1.6 }); last = -1; since = 0; resize();
-  canvas.style.display = 'block'; grade.uniforms.uFade.value = 1;
+  fromPort(st || { port: 0, d: 1.6 }); last = -1; since = st && st.seen ? 1 : 0; resize();
+  canvas.style.display = 'block'; grade.uniforms.uFade.value = st && st.seen ? 0 : 1;
   initAudio();
   requestAnimationFrame(frame); return true;
 };
@@ -980,6 +982,24 @@ window.__bouncePut = (r) => {
   return true;
 };
 if (SOLO && window.SCF_RESUME) window.SCF_RESUME.provide(() => window.__bounceWhere());
+
+// The live portal (user 2026-12-16): js/poolflip.js looks through its tunnel into here before you go in. It gives the eye as seen from the
+// tunnel (L: the camera in the tunnel's own frame, origin on the floor at the hand-over point, x the way in, z to the side) and its projection
+// (already clipped at the hand-over point); this draws one picture of this world from there into this (hidden) canvas, small, for it to copy.
+// Nothing here moves or changes for it. Not while this world has the screen: start() sizes the canvas back.
+const _pkT = new THREE.Matrix4(), _pkL = new THREE.Matrix4(), _pkF = new THREE.Vector3(), _pkU = new THREE.Vector3(0, 1, 0), _pkS = new THREE.Vector3();
+function peekHere(P, L, proj, w, h, prep) {
+  if (on || !ready) return null;
+  if (canvas.width !== w || canvas.height !== h) { renderer.setPixelRatio(1); renderer.setSize(w, h, false); composer.setPixelRatio(1); composer.setSize(w, h); if (grade.uniforms.uPx) grade.uniforms.uPx.value.set(1 / w, 1 / h); if (grade.uniforms.uPaint) grade.uniforms.uPaint.value = Math.max(1, h / 900); }
+  _pkF.set(P.dx, 0, P.dz); _pkS.crossVectors(_pkF, _pkU); _pkT.makeBasis(_pkF, _pkU, _pkS).setPosition(P.hx, 0, P.hz);
+  _pkT.multiply(_pkL.fromArray(L)); _pkT.decompose(camera.position, camera.quaternion, camera.scale);
+  camera.projectionMatrix.fromArray(proj); camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  const f0 = grade.uniforms.uFade.value; grade.uniforms.uFade.value = 0; if (prep) prep();
+  composer.render();
+  grade.uniforms.uFade.value = f0; camera.aspect = w / h; camera.updateProjectionMatrix();
+  return canvas;
+}
+window.__bouncePeek = (port, L, proj, w, h) => peekHere(ports[port] || ports[0], L, proj, w, h);
 let ready = false;
 window.__bounce = { player, camera, keys, ports, solids, lamps, grade, U, rocket, powerCut, get fail() { return fail; }, set fail(v) { fail = v; }, get progress() { return bakeProgress; }, get on() { return on; }, get verts() { return nv; },
   // put the player somewhere and draw one frame (testing from the console)
@@ -988,6 +1008,7 @@ window.__bounce = { player, camera, keys, ports, solids, lamps, grade, U, rocket
   sim(sec) { for (let t = 0; t < sec && on; t += 1 / 60) tick(1 / 60); const p = player.pos; return [+p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2), +player.yaw.toFixed(2)]; } };
 (async () => {
   await light();
+  await warmShaders(renderer, stage, camera);   // first, a few at a time: the picture below then draws without stalling the page
   // the room's own picture as what the vinyl reflects
   {
     const cubeRT = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType }), cubeCam = new THREE.CubeCamera(0.05, 30, cubeRT);
@@ -995,7 +1016,7 @@ window.__bounce = { player, camera, keys, ports, solids, lamps, grade, U, rocket
     const pm = new THREE.PMREMGenerator(renderer); stage.environment = pm.fromCubemap(cubeRT.texture).texture; pm.dispose(); cubeRT.dispose();
     vinyl.envMapIntensity = 0.5;
   }
-  try { renderer.compile(stage, camera); } catch (e) {}
+  await warmShaders(renderer, stage, camera);   // again, now with the reflection in
   ready = true; window.__bounceReady = true;
   if (SOLO) { const go = () => window.__bounceStart({ port: 0, d: 1.2 }); go(); }
   if (SOLO && window.SCF_RESUME) { if (window.SCF_SAVE) window.SCF_SAVE.set('scene', 'bounce'); const got = window.SCF_RESUME.take(['bounce']); if (got) window.__bouncePut(got.rec); }   // bounce.html: Continue / a reload puts you back

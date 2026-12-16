@@ -42,7 +42,10 @@
   }
   function write() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* private mode: the save lasts as long as the page */ } }
   const latest = () => db.slots.slice().sort((a, b) => b.updated - a.updated)[0] || null;
-  function make() { const s = { id: db.next++, created: Date.now(), updated: Date.now(), data: FRESH() }; db.slots.push(s); db.current = s.id; write(); return s; }
+  // difficulty (user 2026-12-16): picked on the main menu's Settings page, written into a save when it is made and never changed after;
+  // saves from before have none and play as 'normal'
+  const newDiff = () => (window.SCF_SETTINGS && window.SCF_SETTINGS.get('diff') === 'story' ? 'story' : 'normal');
+  function make() { const s = { id: db.next++, created: Date.now(), updated: Date.now(), data: Object.assign(FRESH(), { diff: newDiff() }) }; db.slots.push(s); db.current = s.id; write(); return s; }
   function cur() {   // the slot being played (made on first use, never just by opening the menu)
     load(); let s = db.slots.find((x) => x.id === db.current) || latest();
     if (!s) s = make(); else if (db.current !== s.id) { db.current = s.id; write(); }
@@ -59,7 +62,7 @@
     set(k, v) { if (MENU) return; const s = cur(); if (s.data[k] === v) return; s.data[k] = v; s.updated = Date.now(); write(); },
     add(k, n = 1) { if (MENU) return; const s = cur(); s.data[k] = (s.data[k] || 0) + n; s.updated = Date.now(); write(); },
     all: () => (MENU ? FRESH() : copy(cur().data)),
-    reset() { if (MENU) return; const s = cur(); s.data = FRESH(); s.updated = Date.now(); write(); },
+    reset() { if (MENU) return; const s = cur(); const df = s.data.diff; s.data = FRESH(); if (df) s.data.diff = df; s.updated = Date.now(); write(); },
     // the slots, for the menu (none of these makes a slot except newGame)
     slots: () => (load(), db.slots.slice().sort((a, b) => b.updated - a.updated).map(copy)),
     latest: () => (load(), latest() ? copy(latest()) : null),
@@ -114,6 +117,10 @@
   })();
   // Admin settings > Unlimited health (无限血量): true while this save takes no damage. Every combat scene asks this in its damage().
   window.SCF_INFHP = () => !!(window.SCF_SAVE && window.SCF_SAVE.get('infHP'));
+  // Story difficulty (this save's 'diff'): outside boss fights you are hardly hurt (each scene's damage() asks SCF_STORY()) and health comes
+  // back by itself after a short pause (SCF_STORY_REGEN(hp, max, seconds since the last hit, dt)). THE KERNEL fight is the same in both.
+  window.SCF_STORY = () => !!(window.SCF_SAVE && window.SCF_SAVE.get('diff') === 'story');
+  window.SCF_STORY_REGEN = (hp, max, since, dt) => (since > 2.5 && hp > 0 && hp < max && window.SCF_STORY() ? Math.min(max, hp + 12 * dt) : hp);
   // Admin settings > Noclip / Free fly (穿模自由飞行): true while this save flies through everything. Every scene's walking code asks it first,
   // through SCF_FLY (three.js scenes: camera rotation order YXZ, yaw 0 looks down -Z) or SCF_FLYIN (the raymarched scenes, own axes).
   // Keys, read here so every page reads them the same way: WASD where you look, Space up, C down, Shift three times as fast.
@@ -129,13 +136,13 @@
   //   (user 2026-12-14: the pool's flood replaced the cinema booth as a breach. 'cinema' / breachCinema is still kept, and the booth and
   //    backstage still set it, but it no longer counts toward the three.)
   //   sat     break relay 0417 on the satellite past the moon station  save key breachSat
-  //   hub     reach the top of STAIRS.EXE on the hub computer          save key breachHub (old saves: stairsTop)
+  //   hub     type the right root password (su) on the hub computer   save key breachHub (old saves: uploaded; user 2026-12-16)
   // All NEED (3) of them must be open for the root login in the Spire (js/spire.js; user 2026-12-14). The hub computer's su upload no longer checks them.
   // Stamp integrity (hidden; shown once, when the upload is blocked) drops with each: 100 / 71 / 43 / 14.
   // Admin settings can set each one. Read through this, never the raw keys: a key that was never written falls back to the old one.
   // A 'scf-breach' event (detail {id, on}) goes out on window when one changes.
   (function () {
-    const KEYS = { pool: 'breachPool', cinema: 'breachCinema', sat: 'breachSat', hub: 'breachHub' }, OLD = { cinema: 'boothSync', hub: 'stairsTop' };
+    const KEYS = { pool: 'breachPool', cinema: 'breachCinema', sat: 'breachSat', hub: 'breachHub' }, OLD = { cinema: 'boothSync', hub: 'uploaded' };
     const IDS = ['pool', 'sat', 'hub'], STAMP = [100, 71, 43, 14];
     const S = () => window.SCF_SAVE;
     const B = {

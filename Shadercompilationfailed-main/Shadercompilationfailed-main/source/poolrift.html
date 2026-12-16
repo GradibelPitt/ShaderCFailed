@@ -2,7 +2,7 @@
 <html lang="zh-CN" data-level="poolrift">
 <head>
 <meta charset="utf-8">
-<script src="js/i18n.js"></script><script src="js/i18n_zh.js"></script>
+<script src="js/i18n.js"></script><script src="js/i18n_zh.js"></script><script src="book/book.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ShaderCompilationFailed · Pool Plane (preview)</title>
 <!-- Preview of the final boss's second-phase pool plane (js/bossplane_pool.js) on its own page (js/poolrift_preview.js). The fight itself
@@ -14,7 +14,7 @@
 </style>
 <script type="importmap">
 {"imports":{
-  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three":"./js/three_fov.js",
   "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
 }}
 </script>
@@ -28,6 +28,7 @@
   window.addEventListener('error', function (e) { window.__showErr(e.message || (e.target && e.target.src) || 'error'); }, true);
   window.addEventListener('unhandledrejection', function (e) { window.__showErr(e.reason && e.reason.message || e.reason); });
 </script>
+<script src="js/settings.js"></script>
 <script src="js/mouse.js"></script>
 <script src="js/save.js"></script>
 <script src="js/achieve.js"></script>

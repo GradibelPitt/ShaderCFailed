@@ -911,7 +911,7 @@ export function buildPlane(T = {}) {
     sun.color.copy(U.uDirC.value); sun.intensity = 1;
     for (const L of ruinLamps) { const f = roof * L.k * (0.8 + 0.2 * Math.sin(t * 2.3 + L.ph)) * (Math.sin(t * 13 + L.ph * 5) > -0.93 ? 1 : 0.3); L.l.intensity = 260 * f; L.b.material.color.copy(L.c).multiplyScalar(3.2 * f); }
     stepBursts(dt);
-    if (renderer) sparkMat.uniforms.uPx.value = renderer.domElement.height / (2 * Math.tan((camera ? camera.fov : 70) * Math.PI / 360));
+    if (renderer) sparkMat.uniforms.uPx.value = renderer.domElement.height / (2 * Math.tan((camera ? (camera.fovEff || camera.fov) : 70) * Math.PI / 360));
     if (!sent.tear && t >= T_TEAR) { sent.tear = true; onEvent('tear'); }
     if (!sent.frozen && t >= T_FREEZE1) { sent.frozen = true; onEvent('frozen'); }
     if (!sent.open && t >= T_OPEN) { sent.open = true; onEvent('open'); }

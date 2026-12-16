@@ -10,7 +10,12 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export function buildBoothRoom(C) {
-  const { stage, renderer, solid, L, YC } = C;
+  const { stage, renderer, L, YC } = C;
+  let turnXf = null;   // turned(): while a thing is built turned about the vertical, its solids are the boxes round the turned footprint
+  const solid = (x0, x1, z0, z1, y0, y1) => {
+    if (turnXf) { const xs = [], zs = []; for (const [x, z] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) { const q = turnXf(x, z); xs.push(q[0]); zs.push(q[1]); } x0 = Math.min(...xs); x1 = Math.max(...xs); z0 = Math.min(...zs); z1 = Math.max(...zs); }
+    C.solid(x0, x1, z0, z1, y0, y1);
+  };
   const { SX, ZF, BOOTH, WIN, PASS, PY, BF } = L;
   const F = BF, CEIL = BOOTH.c, V3 = THREE.Vector3;
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -185,6 +190,19 @@ export function buildBoothRoom(C) {
     for (const [m, gs] of bins) { const mg = mergeGeometries(gs); const mesh = new THREE.Mesh(mg, m); mesh.castShadow = true; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; mesh.updateMatrix(); stage.add(mesh); gs.forEach((g) => g.dispose()); }
     bins.clear();
   }
+  // build(): one thing built as usual, then turned by ang about the vertical through local (pu, pw): merged pieces, meshes, solids
+  function turned(pu, pw, ang, build) {
+    const px = X(pu), pz = Z(pw), c = Math.cos(ang), sn = Math.sin(ang), q = new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), ang);
+    const rot = (x, z) => { const dx = x - px, dz = z - pz; return [px + dx * c + dz * sn, pz - dx * sn + dz * c]; };
+    const n0 = new Map(); for (const [m, gs] of bins) n0.set(m, gs.length); const k0 = stage.children.length;
+    turnXf = rot; try { build(); } finally { turnXf = null; }
+    const M4 = new THREE.Matrix4().makeTranslation(px, 0, pz).multiply(new THREE.Matrix4().makeRotationY(ang)).multiply(new THREE.Matrix4().makeTranslation(-px, 0, -pz));
+    for (const [m, gs] of bins) for (let i = n0.get(m) || 0; i < gs.length; i++) gs[i].applyMatrix4(M4);
+    for (const o of stage.children.slice(k0)) { const r = rot(o.position.x, o.position.z); o.position.x = r[0]; o.position.z = r[1]; o.quaternion.premultiply(q); }
+    return (v) => { const r = rot(v.x, v.z); v.x = r[0]; v.z = r[1]; return v; };
+  }
+  // the angle that turns a thing at local (u, w) whose face looks along local (nu, nw) to look at local (tu, tw)
+  const faceTo = (u, w, nu, nw, tu, tw) => Math.atan2(-(tw - w), tu - u) - Math.atan2(-nw, nu);
   const single = (geo, m, u, v, w) => { const mesh = new THREE.Mesh(geo, m); mesh.position.set(X(u), Y(v), Z(w)); mesh.castShadow = true; mesh.receiveShadow = true; stage.add(mesh); return mesh; };
   // canvas-drawn decals (signs, labels, faceplates), on a plane facing +w (into the room is -w), +u, -u ...
   function canvasTex(w, h, draw) { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d'); draw(g, w, h); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; t.userData.g = g; return t; }
@@ -426,8 +444,10 @@ export function buildBoothRoom(C) {
   /* ---------------------------------------------------------------- */
   /* the two things you use                                            */
   /* ---------------------------------------------------------------- */
-  // CHANNEL: a sloped control desk on the left of where you stand, facing the middle (+u)
-  const CU = -1.35, CW = -0.8;
+  // CHANNEL: a sloped control desk on the left of where you stand; built facing the middle (+u), then turned to face where you stand (user 2026-12-16)
+  const CU = -1.35, CW = -0.8, FACE_U = -0.1, FACE_W = -2.4;   // FACE: the spot in the booth both things turn to
+  let KNOB_P, monTex, knob, knobSpin;
+  const deskTurn = turned(CU, CW, faceTo(CU, CW, 1, 0, FACE_U, FACE_W), () => {
   { const sh = new THREE.Shape(); sh.moveTo(-0.25, 0); sh.lineTo(0.2, 0); sh.lineTo(0.2, 0.62); sh.lineTo(-0.1, 0.95); sh.lineTo(-0.25, 0.95); sh.closePath();
     const g = new THREE.ExtrudeGeometry(sh, { depth: 0.52, bevelEnabled: false }); g.translate(0, 0, -0.26);
     const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 0.5, uv.getY(i) / 0.5);
@@ -453,33 +473,39 @@ export function buildBoothRoom(C) {
     // the monitor: a small CRT on the desk's back shelf, tilted down at you
     B(CU - 0.25, CU - 0.06, 0.95, 1.14, CW - 0.12, CW + 0.12, M.enamel); B(CU - 0.24, CU - 0.07, 0.93, 0.95, CW - 0.1, CW + 0.1, M.projDark);
   }
-  const monTex = canvasTex(256, 160, () => {}); monTex.minFilter = THREE.LinearFilter; monTex.anisotropy = 1;
+  monTex = canvasTex(256, 160, () => {}); monTex.minFilter = THREE.LinearFilter; monTex.anisotropy = 1;
   { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.115), new THREE.MeshBasicMaterial({ map: monTex, toneMapped: false })); m.position.set(X(CU - 0.055), Y(1.045), Z(CW)); m.rotation.order = 'YXZ'; m.rotation.y = Math.PI / 2; m.rotation.x = -0.28; stage.add(m);
     B(CU - 0.064, CU - 0.058, 0.97, 1.12, CW - 0.115, CW - 0.09, M.projDark); B(CU - 0.064, CU - 0.058, 0.97, 1.12, CW + 0.09, CW + 0.115, M.projDark); }
   // the knob (a bakelite pointer knob on the slope); turning it turns knobSpin about the face's normal
-  const knob = new THREE.Group(); knob.position.copy(knobAt); knob.quaternion.copy(faceQ); stage.add(knob);
-  const knobSpin = new THREE.Group(); knob.add(knobSpin);
+  knob = new THREE.Group(); knob.position.copy(knobAt); knob.quaternion.copy(faceQ); stage.add(knob);
+  knobSpin = new THREE.Group(); knob.add(knobSpin);
   { const k = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.058, 0.035, 32), M.bakelite); k.rotation.x = Math.PI / 2; k.position.z = 0.018; k.castShadow = true; knobSpin.add(k);
     const sk = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.064, 0.008, 32), M.alu); sk.rotation.x = Math.PI / 2; sk.position.z = 0.004; knobSpin.add(sk);
     const p = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.085, 0.022), M.bakelite); p.position.set(0, 0.012, 0.037); knobSpin.add(p);
     const ln = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.04, 0.002), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.25 })); ln.position.set(0, 0.03, 0.049); knobSpin.add(ln); }
-  const KNOB_P = knobAt.clone().addScaledVector(faceN, 0.03);
+  KNOB_P = knobAt.clone().addScaledVector(faceN, 0.03);
+  });
+  deskTurn(KNOB_P);
 
-  // the red button: a yellow steel post on the right of where you stand, its lamps on the face toward you (-u)
+  // the red button: a yellow steel post on the right of where you stand, its lamps on the face toward you (built facing -u, then turned like the desk)
   const BU = 1.15, BW = -0.8;
+  let syncLamp, rowLamps, BTN_P, CAP_Y, cap, capStem;
+  const postTurn = turned(BU, BW, faceTo(BU, BW, -1, 0, FACE_U, FACE_W), () => {
   B(BU - 0.09, BU + 0.09, 0, 0.6, BW - 0.09, BW + 0.09, M.yellow, true); B(BU - 0.13, BU + 0.13, 0, 0.03, BW - 0.13, BW + 0.13, M.projDark); blob(BU, BW, 0.45, 0.45, 0.8);
   B(BU - 0.105, BU + 0.105, 0.6, 0.64, BW - 0.105, BW + 0.105, M.yellow);
   for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) disc(BU + a * 0.08, 0.642, BW + b * 0.08, 0.008, 0.006, M.chrome, 'y', 8);
   disc(BU, 0.648, BW, 0.068, 0.016, M.chrome, 'y', 32);
-  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.062, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2), M.red); cap.scale.y = 0.55; cap.position.set(X(BU), Y(0.656), Z(BW)); cap.castShadow = true; stage.add(cap);
-  const capStem = single(new THREE.CylinderGeometry(0.052, 0.052, 0.012, 32), M.red, BU, 0.656, BW);
+  cap = new THREE.Mesh(new THREE.SphereGeometry(0.062, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2), M.red); cap.scale.y = 0.55; cap.position.set(X(BU), Y(0.656), Z(BW)); cap.castShadow = true; stage.add(cap);
+  capStem = single(new THREE.CylinderGeometry(0.052, 0.052, 0.012, 32), M.red, BU, 0.656, BW);
   const lampM = (c) => new THREE.MeshStandardMaterial({ color: 0x0a0a0a, emissive: c, emissiveIntensity: 0 });
-  const syncLamp = new THREE.Mesh(new THREE.SphereGeometry(0.022, 16, 10, 0, Math.PI), lampM(0xffffff)); syncLamp.rotation.y = -Math.PI / 2; syncLamp.position.set(X(BU - 0.09), Y(0.5), Z(BW)); stage.add(syncLamp);
+  syncLamp = new THREE.Mesh(new THREE.SphereGeometry(0.022, 16, 10, 0, Math.PI), lampM(0xffffff)); syncLamp.rotation.y = -Math.PI / 2; syncLamp.position.set(X(BU - 0.09), Y(0.5), Z(BW)); stage.add(syncLamp);
   disc(BU - 0.091, 0.5, BW, 0.028, 0.006, M.chrome, 'x', 20);
-  const rowLamps = []; for (let i = 0; i < 9; i++) { const m = new THREE.Mesh(new THREE.SphereGeometry(0.0075, 10, 6), lampM(0xffffff)); m.position.set(X(BU - 0.092), Y(0.4), Z(BW + 0.064 - i * 0.016)); stage.add(m); rowLamps.push(m); disc(BU - 0.0905, 0.4, BW + 0.064 - i * 0.016, 0.0095, 0.002, M.black, 'x', 10); }
+  rowLamps = []; for (let i = 0; i < 9; i++) { const m = new THREE.Mesh(new THREE.SphereGeometry(0.0075, 10, 6), lampM(0xffffff)); m.position.set(X(BU - 0.092), Y(0.4), Z(BW + 0.064 - i * 0.016)); stage.add(m); rowLamps.push(m); disc(BU - 0.0905, 0.4, BW + 0.064 - i * 0.016, 0.0095, 0.002, M.black, 'x', 10); }
   decal(signTex([['SYNC', 40]], { bg: '#1b1b1b', fg: '#e0ac16', border: '#e0ac16', w: 256, h: 96 }), 0.07, 0.026, BU - 0.0905, 0.44, BW, '-u');
-  const BTN_P = new V3(X(BU), Y(0.68), Z(BW));
-  const CAP_Y = Y(0.656);
+  BTN_P = new V3(X(BU), Y(0.68), Z(BW));
+  CAP_Y = Y(0.656);
+  });
+  postTurn(BTN_P);
 
   /* ---------------------------------------------------------------- */
   /* light                                                             */

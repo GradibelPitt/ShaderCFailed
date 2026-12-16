@@ -21,7 +21,7 @@
 //   scene reads SCF_WATCH.frozen() (dt 0 for them) and SCF_WATCH.ft(t) (a clock that stood still), and its damage() returns on
 //   SCF_WATCH.inv() (rewinding). Teleports clear the path by themselves (a jump of more than 4 m between two samples).
 //   Switched off: (SCF_WATCH_BLOCK = [...]).push(() => true while it must not work), e.g. the cinema booth's rhythm round; pages
-//   listed in OFF below (the final fight has its own copy; the hospital and the ending have no watch).
+//   listed in OFF below (the final fight has its own copy; the hospital, the ending, the tower roof and the Spire have no watch).
 // A scene with more to put back than a position joins by hand instead, and then the hooks leave it alone:
 //   SCF_WATCH.join({ stop, snap, load, canUse, anchor, onRewind })   then SCF_WATCH.frame(dt) once a frame while the game runs
 //     snap()   numbers that say where you are (x, y, z, and anything else the scene needs back); load(arr, end) puts you there again
@@ -34,7 +34,7 @@
 (function () {
   if (window.SCF_WATCH) return;
   const TS = { dur: 5, cd: 15 }, RW = { back: 3, cd: 7, dur: 1.2, every: 0.05 };
-  const OFF = /(finalboss|hospital|ending|index|trailer|_test|preview|poolrift)[^/]*\.html/i.test(location.pathname);
+  const OFF = /(finalboss|hospital|ending|index|trailer|_test|preview|poolrift|spire|towertop)[^/]*\.html/i.test(location.pathname);   // (spire, towertop: no items at all there, user 2026-12-16)
   const st = { own: false, o: null, ex: null, exSeen: -1e9, au: null, fid: 0, seen: -1e9, ts: 0, tsCD: 0, rw: null, rwCD: 0, hist: [], histT: 0, lost: 0, tickN: 0, wave: 9, simple: null };
   const now = () => performance.now() / 1000;
   function has() {
@@ -136,6 +136,8 @@
     const act = st.ts > 0, cool = !act && st.tsCD > 0, k = act ? st.ts / TS.dur : cool ? 1 - st.tsCD / TS.cd : 1;
     H.ts.classList.toggle('act', act); H.ts.classList.toggle('cool', cool);
     H.ts.querySelector('.prog').setAttribute('stroke-dasharray', (k * 100).toFixed(1) + ' 100');
+    // its hand ticks round like a second hand, the same clock as the 3D watch's hands (js/inspect.js), and stands still while time is stopped
+    { const C = window.SCF_WCLK || (window.SCF_WCLK = { t: (4 * 60 + 17) * 60, at: 0, step() { const now = performance.now() / 1000; if (this.at && now > this.at && !(window.SCF_WATCH && window.SCF_WATCH.frozen && window.SCF_WATCH.frozen())) this.t += Math.min(0.1, now - this.at); this.at = now; return this.t; } }); H.ts.querySelector('.hand').setAttribute('transform', 'rotate(' + (Math.floor(C.step()) % 60 * 6) + ' 19 24)'); }   // (the watch's own clock: stands still while time is stopped, user 2026-12-16)
     cdn(H.ts, act ? st.ts : cool ? st.tsCD : 0); cdn(H.rw, st.rwCD);
     const kr = 1 - st.rwCD / RW.cd; H.rw.classList.toggle('cool', kr < 1); H.rw.querySelector('.bar').style.transform = 'scaleX(' + kr.toFixed(3) + ')';
     H.stop.classList.toggle('on', act);

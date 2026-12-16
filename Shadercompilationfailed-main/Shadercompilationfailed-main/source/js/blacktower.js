@@ -13,6 +13,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import './bloomguard.js';   // (a NaN pixel in the picture can no longer bloom into a black square over the view)
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { initCombat } from './towercombat.js';
@@ -1153,7 +1154,7 @@ const NAME = { el: null, on: false, off: false };
   const sm = el.querySelector('small'); sm.style.cssText = 'display:block;margin-top:10px;font-size:15px;letter-spacing:.6em;text-indent:.6em;color:#b39a98';
 }
 // the G book: photos of what to look for, no instructions (user 2026-12-10)
-if (window.SCF_G) window.SCF_G.setPages(() => [{ img: 'img/help-bt-tower.jpg', cap: 'the black tower', t: 'The Black Tower', b: '' }]);
+if (window.SCF_G) window.SCF_G.setPages(() => [{ book: 'blacktower/tower' }]);
 
 /* ---------------- the fight (js/towercombat.js) ---------------- */
 const START = { th: P.th, pos: P.pos.clone(), yaw: P.yaw, pitch: P.pitch };
@@ -1161,7 +1162,7 @@ const COMBAT = initCombat({
   scene, camera, composer, renderer, U, metalMat, kindGeom, P, keys, canvas, INTRO, EMPTY, grade, modelPath: 'models/',
   C: { PITCH, R_IN, R_OUT, R_PLAT0, R_PLAT1, BR_W },
   ac: () => AC, out: () => out, verb: () => verb, time: () => U.uTime.value,
-  basePage: { img: 'img/help-bt-tower.jpg', cap: 'the black tower', t: 'The Black Tower', b: '' },
+  basePage: { book: 'blacktower/tower' },
   respawn() { P.th = START.th; P.k = 0; P.pos.copy(START.pos); P.yaw = START.yaw; P.pitch = START.pitch; P.vel.set(0, 0, 0); P.ground = true; },
 });
 /* ---------------- the lift, and what is under the tower (js/towerdeep.js) ---------------- */

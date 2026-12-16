@@ -14,10 +14,12 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import './bloomguard.js';   // (a NaN pixel in the picture can no longer bloom into a black square over the view)
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { boothLayout, buildBooth } from './booth.js';   // the projection booth behind the hall's back wall
 import { makeGoods } from './storegoods.js';   // what is on the shelves: modelled, printed, instanced
+import { warmShaders, idle } from './shaderwarm.js';   // shaders and textures up to the GPU a few at a time (no freeze on level 1's ladder)
 
 /* ------------------------------------------------------------------ */
 /* constants                                                           */
@@ -641,7 +643,7 @@ const AISLES = [[HX0, HX0 + 1.2], [-23.525, -22.325], [-12.675, -11.475], [HX1 -
 const BLOCKS = [[HX0 + 1.2, -23.525], [-22.325, -12.675], [-11.475, HX1 - 1.2]];
 // the exit door at the top of the hall (E opens it), and the bare corridor behind it, which some way in, in the dark, is the corridor behind
 // the white door in the river hall (js/riverhall.js); w: how far in from the door, DCW0: where the one becomes the other
-const XD0 = HX0 + 0.5, XD1 = HX0 + 1.9, XDM = (XD0 + XD1) / 2, YD = rh(ROWS - 1), DCL = 9.2, DCW0 = 8;
+const XD0 = HX0 + 0.5, XD1 = HX0 + 1.9, XDM = (XD0 + XD1) / 2, YD = rh(ROWS - 1), DCL = 40, DCW0 = 16;   // long, so its far end is lost in the dark; handed over halfway
 const DCOR = { x0: XDM - 0.8, x1: XDM + 0.8, z0: HALL.z0 - 0.075 - DCL, z1: HALL.z0 - 0.075, c: YD + 2.7 };
 const DWAY = { x0: XD0 - 0.1, x1: XD1 + 0.1, z0: HALL.z0 - 0.12, z1: HALL.z0 + 0.12, c: YD + 2.5 };   // the doorway itself, through the thickness of the wall
 BL = boothLayout(HALL, YD, DCOR);   // the booth: behind the back wall, its window over the top rows, its door off the corridor behind the exit door
@@ -744,7 +746,8 @@ const cdoor = { open: !!(window.SCF_SAVE && window.SCF_SAVE.get('cinemaDoor')), 
     for (let i = 0; i < 3000; i++) { const v = Math.random() < 0.5 ? 40 : 140; g.fillStyle = `rgba(${v},${v},${v - 6},0.08)`; g.fillRect(Math.random() * w, Math.random() * w, 1.5, 1.5); }
   }, true), roughness: 0.92 }, 1.2), lino = wmat({ color: 0x33342f, roughness: 0.55 }, 1), { x0, x1, z0, z1, c } = DCOR;
   mbox(x0 - 0.15, x1 + 0.15, YD - 0.2, YD, z0 - 0.15, z1, lino, true);
-  mbox(x0 - 0.15, x0, YD, c, z0, z1, svc, true); mbox(x1, x1 + 0.15, YD, c, z0, BL.DOOR.z0, svc, true); mbox(x1, x1 + 0.15, YD, c, BL.DOOR.z1, z1, svc, true); mbox(x1, x1 + 0.15, BL.DOOR.y1, c, BL.DOOR.z0, BL.DOOR.z1, svc);   // (the booth's door in it) mbox(x0, x1, YD, c, z0 - 0.15, z0, svc, true);
+  mbox(x0 - 0.15, x0, YD, c, z0, z1, svc, true); mbox(x1, x1 + 0.15, YD, c, z0, BL.DOOR.z0, svc, true); mbox(x1, x1 + 0.15, YD, c, BL.DOOR.z1, z1, svc, true); mbox(x1, x1 + 0.15, BL.DOOR.y1, c, BL.DOOR.z0, BL.DOOR.z1, svc);   // (the booth's door in it)
+  mbox(x0, x1, YD, c, z0 - 0.15, z0, svc, true);
   mbox(x0 - 0.15, x1 + 0.15, c, c + 0.15, z0 - 0.15, z1, svc);
   mbox(x0, x1, YD, YD + 0.1, z0, z1 - 0.02, MX.beam);   // skirting, both sides (the floor shows between)
   mgeo(MX.steel, new THREE.CylinderGeometry(0.03, 0.03, DCL, 8), x1 - 0.12, c - 0.12, (z0 + z1) / 2, Math.PI / 2);
@@ -814,68 +817,22 @@ function pulsePickups(t) {
   }
 }
 const plastic = (c, r) => std({ color: c, roughness: r === undefined ? 0.42 : r });
-{ // a white power strip on the second shelf of aisle 2: four sockets, a lit red switch, and its cord coiled beside it with the plug on the end
-  const g = new THREE.Group(), white = plastic(0xeeeadf, 0.38), face = plastic(0xe2ddd0, 0.5), dark = plastic(0x1e1d1b, 0.7), metal = std({ color: 0xc9c4b4, roughness: 0.3, metalness: 0.9 });
-  const L = 0.26, Wd = 0.06, Hh = 0.034;
-  const body = new THREE.Mesh(new RoundedBoxGeometry(Wd, Hh, L, 3, 0.01), white); body.position.y = Hh / 2; g.add(body);
-  const top = new THREE.Mesh(new RoundedBoxGeometry(Wd - 0.008, 0.004, L - 0.06, 2, 0.0018), face); top.position.set(0, Hh + 0.0005, -0.012); g.add(top);
-  for (let i = 0; i < 4; i++) {   // each socket: a recessed face, two flat slots and a round earth hole
-    const z = -0.088 + i * 0.05, s = new THREE.Group(); s.position.set(0, Hh + 0.002, z);
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.003, 24), plastic(0xd6d0c1, 0.55)); s.add(rim);
-    for (const dx of [-0.0065, 0.0065]) { const sl = new THREE.Mesh(new THREE.BoxGeometry(0.0022, 0.004, 0.009), dark); sl.position.set(dx, 0.0008, -0.002); s.add(sl); }
-    const eh = new THREE.Mesh(new THREE.CylinderGeometry(0.0023, 0.0023, 0.004, 10), dark); eh.position.set(0, 0.0008, 0.008); s.add(eh);
-    g.add(s);
-  }
-  // the switch, at the cord end: a dark bezel and a red rocker lit from inside
-  const bez = new THREE.Mesh(new RoundedBoxGeometry(0.03, 0.006, 0.022, 2, 0.002), dark); bez.position.set(0, Hh + 0.002, L / 2 - 0.022); g.add(bez);
-  const rockM = std({ color: 0xd83a22, roughness: 0.25, emissive: 0xff4a1e, emissiveIntensity: 1.4, transparent: true, opacity: 0.92 }); rockM.userData.glow = true;
-  const rock = new THREE.Mesh(new RoundedBoxGeometry(0.022, 0.007, 0.015, 2, 0.002), rockM); rock.position.set(0, Hh + 0.006, L / 2 - 0.022); rock.rotation.x = 0.18; g.add(rock);
-  // the cord: out of the end, round in two loose loops on the shelf, and the plug lying at the end of it
-  const pts = [new V3(0, 0.012, L / 2), new V3(0, 0.008, L / 2 + 0.03), new V3(-0.03, 0.006, L / 2 + 0.06)];
-  for (let i = 0; i <= 40; i++) { const a = Math.PI * 0.5 + i / 40 * Math.PI * 3.6, r = 0.055 - i * 0.0004; pts.push(new V3(-0.085 + Math.cos(a) * r, 0.005 + (i % 9 === 0 ? 0.004 : 0), L / 2 - 0.02 + Math.sin(a) * r * 1.2)); }
-  pts.push(new V3(-0.13, 0.006, 0.04), new V3(-0.12, 0.006, -0.02));
-  const cord = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 220, 0.0042, 8), plastic(0xe58a2e, 0.5)); g.add(cord);
-  const plug = new THREE.Group(); plug.position.set(-0.12, 0.012, -0.045); plug.rotation.y = 0.25;
-  plug.add(new THREE.Mesh(new RoundedBoxGeometry(0.03, 0.022, 0.036, 2, 0.005), white));
-  for (const dx of [-0.0065, 0.0065]) { const pr = new THREE.Mesh(new THREE.BoxGeometry(0.0022, 0.009, 0.016), metal); pr.position.set(dx, 0, -0.026); plug.add(pr); }
-  const pe = new THREE.Mesh(new THREE.CylinderGeometry(0.0024, 0.0024, 0.016, 8), metal); pe.rotation.x = Math.PI / 2; pe.position.set(0, -0.006, -0.026); plug.add(pe);
-  g.add(plug);
-  // a little price sticker on the side
-  const st = signTex(['$4.99'], '#ffd23a', '#2a2208', 128, 48), sm = new THREE.Mesh(new THREE.PlaneGeometry(0.04, 0.015), std({ map: st, roughness: 0.6 })); sm.rotation.y = Math.PI / 2; sm.position.set(Wd / 2 + 0.0008, Hh * 0.55, -0.04); g.add(sm);
-  g.scale.setScalar(1.25); g.position.set(SOCKET_AT.x - 0.12, SOCKET_AT.y, SOCKET_AT.z); g.rotation.y = 0.18; stage.add(g);
+// a thing you can take, built from the model it has in your hand (js/inspect.js, which js/equip.js loads, maybe a moment after this
+// module runs: the group fills in then); its glow (glowFor) takes up the model's materials once they are there
+function handModel(id, fit) {
+  const ready = (g) => { const P = pickups.find((p) => p.g === g); if (!P || !P.mats) return; P.mats.length = 0; g.traverse((o) => { if (o.isMesh && o.material.emissive && !P.mats.includes(o.material)) P.mats.push(o.material); }); for (const m of P.mats) { m.userData.e0 = m.emissive.clone(); m.userData.i0 = m.emissiveIntensity; } };
+  const I = () => window.SCF_INSPECT && window.SCF_INSPECT.world;
+  if (I()) return window.SCF_INSPECT.world(id, THREE, { fit, base: true, ready });
+  const g = new THREE.Group(), iv = setInterval(() => { if (!I()) return; clearInterval(iv); const w = window.SCF_INSPECT.world(id, THREE, { fit, base: true }); while (w.children.length) g.add(w.children[0]); ready(g); }, 50);
+  return g;
+}
+{ // the power strip on the second shelf of aisle 2: the same model as in your hand (js/inspect.js SCF_INSPECT.world, user 2026-12-15)
+  const g = handModel('socket', 0.33); g.position.set(SOCKET_AT.x - 0.12, SOCKET_AT.y, SOCKET_AT.z); g.rotation.y = Math.PI / 2 + 0.18; stage.add(g);
   const P = { id: 'socket', g, at: new V3(SOCKET_AT.x - 0.12, SOCKET_AT.y + 0.035, SOCKET_AT.z), got: 'A power strip. The cord is still warm.' };
   pickups.push(P); glowFor(P, 0.8, new V3(SOCKET_AT.x + 0.15, SOCKET_AT.y + 0.2, SOCKET_AT.z));
 }
-{ // a red floor pump standing on the bottom shelf of the west wall, among boxed pool floats
-  const g = new THREE.Group(), red = std({ color: 0xc8322a, roughness: 0.28, metalness: 0.15 }), blk = plastic(0x1f1e23, 0.6), chrome = std({ color: 0xd8d8d2, roughness: 0.18, metalness: 1 });
-  // feet: a black T you stand on, with grip ridges
-  for (const sx of [-1, 1]) { const f = new THREE.Mesh(new RoundedBoxGeometry(0.08, 0.014, 0.045, 2, 0.005), blk); f.position.set(sx * 0.05, 0.007, 0); g.add(f);
-    for (let k = 0; k < 4; k++) { const r = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.003, 0.038), plastic(0x2c2b31, 0.8)); r.position.set(sx * (0.025 + k * 0.016), 0.015, 0); g.add(r); } }
-  const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.034, 0.03, 20), blk); foot.position.y = 0.022; g.add(foot);
-  // the barrel, with a black collar at each end and a white band with the maker's name
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.29, 24), red); barrel.position.y = 0.18; g.add(barrel);
-  for (const y of [0.04, 0.322]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.018, 24), blk); c.position.y = y; g.add(c); }
-  const band = signTex(['AIR·MAX'], '#f4f1e8', '#c8322a', 256, 64); band.wrapS = THREE.RepeatWrapping;
-  const bm = new THREE.Mesh(new THREE.CylinderGeometry(0.0222, 0.0222, 0.05, 24, 1, true), std({ map: band, roughness: 0.4 })); bm.position.y = 0.22; g.add(bm);
-  // the rod and the handle, its grips in black rubber
-  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.07, 10), chrome); rod.position.y = 0.365; g.add(rod);
-  const hbar = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.06, 12), blk); hbar.rotation.z = Math.PI / 2; hbar.position.y = 0.402; g.add(hbar);
-  for (const sx of [-1, 1]) { const gr = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.05, 4, 12), plastic(0x2a2930, 0.85)); gr.rotation.z = Math.PI / 2; gr.position.set(sx * 0.055, 0.402, 0); g.add(gr); }
-  // the gauge low on the front: chrome bezel, white face, a red needle
-  const gauge = new THREE.Group(); gauge.position.set(0, 0.075, 0.028); gauge.rotation.x = Math.PI / 2;
-  gauge.add(new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.021, 0.01, 24), chrome));
-  const dial = signTex(['· · ·'], '#f7f4ea', '#333', 64, 64);
-  const fm = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.011, 24), std({ color: 0xf7f4ea, roughness: 0.3, map: dial })); gauge.add(fm);
-  const nd = new THREE.Mesh(new THREE.BoxGeometry(0.0018, 0.012, 0.014), std({ color: 0xd8261a, emissive: 0x8a1408, emissiveIntensity: 0.5 })); nd.position.set(0, 0.006, -0.004); nd.rotation.y = 0.7; gauge.add(nd);
-  g.add(gauge);
-  // the hose: out of the foot, up in a loop, clipped to the barrel, and the brass head hanging in its holder
-  const hp = [new V3(0.03, 0.03, 0.0), new V3(0.075, 0.03, 0.02), new V3(0.09, 0.12, 0.03), new V3(0.06, 0.24, 0.03), new V3(0.03, 0.27, 0.02), new V3(0.026, 0.25, 0.0)];
-  g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(hp), 60, 0.0055, 8), blk));
-  const clip = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.003, 6, 20), blk); clip.rotation.x = Math.PI / 2; clip.position.y = 0.25; g.add(clip);
-  const brass = std({ color: 0xc9a24a, roughness: 0.25, metalness: 0.9 });
-  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.007, 0.03, 12), brass); head.position.set(0.026, 0.232, 0.0); g.add(head);
-  const lever = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.02, 0.008), blk); lever.position.set(0.034, 0.24, 0.0); lever.rotation.z = -0.3; g.add(lever);
-  g.position.set(PUMP_AT.x + 0.05, PUMP_AT.y, PUMP_AT.z); g.rotation.y = Math.PI / 2 + 0.3; stage.add(g);
+{ // the air pump standing on the bottom shelf of the west wall, among boxed pool floats: the same model as in your hand (js/inspect.js)
+  const g = handModel('pump', 0.41); g.position.set(PUMP_AT.x + 0.05, PUMP_AT.y, PUMP_AT.z); g.rotation.y = Math.PI / 2 + 0.3; stage.add(g);
   const P = { id: 'pump', g, at: new V3(PUMP_AT.x + 0.05, PUMP_AT.y + 0.2, PUMP_AT.z), got: 'An air pump. Something here was meant to be blown up.' };
   pickups.push(P); glowFor(P, 0.95, new V3(PUMP_AT.x + 0.35, PUMP_AT.y + 0.32, PUMP_AT.z));
   // the boxes of pool floats around it
@@ -1274,15 +1231,15 @@ window.__storeStartCinema = (st) => {
   player.yaw = Math.PI + (st.yawRel || 0); player.pitch = st.pitch || 0; player.h = Math.min(st.h || H_STAND, H_STAND); player.crouch = !!st.crouch; player.bob = 0;
   player.onGround = false; player.ground = 0; player.camY = p.y + player.h - EYE; player.mode = 'walk'; player.lad = null;
   for (const k in keys) keys[k] = false; for (const c of st.held || []) keys[c] = true;
-  syncPickups(); last = -1; since = 0; resize(); stage.fog.density = 0.06;
+  syncPickups(); last = -1; since = 1; resize(); stage.fog.density = 0.06;
   canvas.style.display = 'block'; grade.uniforms.uFade.value = 1; initAudio();
   requestAnimationFrame(frame); return true;
 };
 window.__storeStart = (st) => {
   if (on || !ready) return false; on = true; markVisited('store');
   for (const k in keys) keys[k] = false; for (const c of (st && st.held) || []) keys[c] = true;
-  fromPort(st || { d: 1.4 }); syncPickups(); stage.fog.density = 0.13; last = -1; since = 0; resize();
-  canvas.style.display = 'block'; grade.uniforms.uFade.value = 1; initAudio();
+  fromPort(st || { d: 1.4 }); syncPickups(); stage.fog.density = 0.13; last = -1; since = st && st.seen ? 1 : 0; resize();
+  canvas.style.display = 'block'; grade.uniforms.uFade.value = st && st.seen ? 0 : 1; initAudio();
   requestAnimationFrame(frame); return true;
 };
 
@@ -1416,7 +1373,7 @@ function frame(now) {
     else if (cdoorAimed()) { _p.set(XDM, YD + 1.1, HALL.z0).project(camera); window.Equip.prompt((_p.x * 0.5 + 0.5) * innerWidth, (-_p.y * 0.5 + 0.5) * innerHeight); }
     else window.Equip.prompt(null);
   }
-  grade.uniforms.uTime.value = time; since += dt; grade.uniforms.uFade.value = Math.max(1 - sstep(-0.6, -0.05, d), 1 - sstep(0, 0.5, since), sstep(DCW0 - 3.5, DCW0 - 0.15, cinemaW()));   // half a second of black on arrival; dark again walking back out
+  grade.uniforms.uTime.value = time; since += dt; grade.uniforms.uFade.value = Math.max(1 - sstep(-0.6, -0.05, d), 1 - sstep(0, 0.5, since));   // half a second of black on arrival (not through the river corridor: no dimming there)
   if (AC && acOut) acOut.gain.value += (sstep(-0.6, 1.2, d) * 0.9 - acOut.gain.value) * Math.min(1, dt * 6);
   composer.render();
 }
@@ -1424,19 +1381,40 @@ function frame(now) {
 /* ------------------------------------------------------------------ */
 /* get ready                                                           */
 /* ------------------------------------------------------------------ */
+
+// The live portal (user 2026-12-16): js/poolflip.js looks through its tunnel into here before you go in. It gives the eye as seen from the
+// tunnel (L: the camera in the tunnel's own frame, origin on the floor at the hand-over point, x the way in, z to the side) and its projection
+// (already clipped at the hand-over point); this draws one picture of this world from there into this (hidden) canvas, small, for it to copy.
+// Nothing here moves or changes for it. Not while this world has the screen: start() sizes the canvas back.
+const _pkT = new THREE.Matrix4(), _pkL = new THREE.Matrix4(), _pkF = new THREE.Vector3(), _pkU = new THREE.Vector3(0, 1, 0), _pkS = new THREE.Vector3();
+function peekHere(P, L, proj, w, h, prep) {
+  if (on || !ready) return null;
+  if (canvas.width !== w || canvas.height !== h) { renderer.setPixelRatio(1); renderer.setSize(w, h, false); composer.setPixelRatio(1); composer.setSize(w, h); if (grade.uniforms.uPx) grade.uniforms.uPx.value.set(1 / w, 1 / h); if (grade.uniforms.uPaint) grade.uniforms.uPaint.value = Math.max(1, h / 900); }
+  _pkF.set(P.dx, 0, P.dz); _pkS.crossVectors(_pkF, _pkU); _pkT.makeBasis(_pkF, _pkU, _pkS).setPosition(P.hx, 0, P.hz);
+  _pkT.multiply(_pkL.fromArray(L)); _pkT.decompose(camera.position, camera.quaternion, camera.scale);
+  camera.projectionMatrix.fromArray(proj); camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  const f0 = grade.uniforms.uFade.value; grade.uniforms.uFade.value = 0; if (prep) prep();
+  composer.render();
+  grade.uniforms.uFade.value = f0; camera.aspect = w / h; camera.updateProjectionMatrix();
+  return canvas;
+}
+window.__storePeek = (port, L, proj, w, h) => peekHere(PORT, L, proj, w, h, () => { stage.fog.density = 0.13; });
 let ready = false;
 window.__store = { player, camera, keys, pickups, solids, grade, interact, hatches, openHatch, H1, H2, FALL, startFall, updateFall, fallNow, get on() { return on; },
   look(x, y, z, yaw, pitch) { player.pos.set(x, y, z); player.vel.set(0, 0, 0); player.yaw = yaw; player.pitch = pitch || 0; player.camY = y + player.h - EYE; },
   sim(sec) { for (let t = 0; t < sec && on; t += 1 / 60) tick(1 / 60); const p = player.pos; return [+p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2), +player.yaw.toFixed(2)]; } };
-{
+(async () => {
+  await warmShaders(renderer, stage, camera);   // first, a few at a time: the picture below then draws without stalling the page
   // the room's own picture as what the floor and the glass reflect
   const cubeRT = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType }), cubeCam = new THREE.CubeCamera(0.05, 30, cubeRT);
   cubeCam.position.set(7.4, 0.4, 6.0); stage.add(cubeCam); cubeCam.update(renderer, stage); stage.remove(cubeCam);
   const pm = new THREE.PMREMGenerator(renderer); stage.environment = pm.fromCubemap(cubeRT.texture).texture; pm.dispose(); cubeRT.dispose();
+  await idle();
   GOODS.prewarm();   // the shelves' printed atlases, up to the GPU now
-  booth.prewarm();   // the booth's pool view, its shaders, shadows and grey boxes, built now rather than when the glass first turns
-  try { renderer.compile(stage, camera); } catch (e) {}
+  await idle();
+  await booth.prewarm();   // the booth's pool view, its shaders, shadows and grey boxes, built now rather than when the glass first turns
+  await warmShaders(renderer, stage, camera);   // again, now with the reflections in
   ready = true; window.__storeReady = true;
   if (SOLO) window.__storeStart({ d: 1.2 });
   if (SOLO && booth.debugStart) booth.go();   // store.html?booth
-}
+})().catch((e) => { window.__storeFailed = true; console.error('store failed to build', e); });

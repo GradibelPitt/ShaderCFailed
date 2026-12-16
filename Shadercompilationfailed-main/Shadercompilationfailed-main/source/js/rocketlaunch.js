@@ -158,6 +158,29 @@
     RK.busy = true; if (EQ()) EQ().prompt(null);
     try { if (document.exitPointerLock && document.pointerLockElement) document.exitPointerLock(); } catch (e) {}
     const sv = S(); if (sv) { sv.set('rocketFlat', RK.at ? RK.at.slice() : null); sv.set('rocketAt', null); sv.set('rocketLaunched', true); }
+    filmVideo();
+  }
+  // The film comes from a recording of itself (video/rocketlaunch.mp4, 1920x1080, 60 fps, made from the two pictures below and the sound
+  // of outsideSound + rumble, 2026-12-14) so the computer does not have to work it out every time. If the video cannot play, the film
+  // is worked out live as it always was (liveFilm).
+  const FILM_SRC = 'video/rocketlaunch.mp4';
+  function filmVideo() {
+    const vd = document.createElement('video'); vd.id = 'rkfly';
+    vd.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:60;background:#000;object-fit:contain;opacity:0;transition:opacity .7s';
+    vd.preload = 'auto'; vd.playsInline = true; vd.controls = false; vd.disablePictureInPicture = true;
+    { const v = window.SCF_SETTINGS && SCF_SETTINGS.get('vol'); vd.volume = Math.max(0, Math.min(1, typeof v === 'number' ? v : 1)); }
+    let gone = false, out = false;
+    const toLive = (e) => { if (gone || out) return; gone = true; console.warn('rocket: the film video did not play, working it out live', e); document.removeEventListener('visibilitychange', vis); try { vd.pause(); } catch (er) {} vd.remove(); liveFilm(); };
+    const vis = () => { if (gone || out) return; if (document.hidden) vd.pause(); else vd.play().catch(() => {}); };
+    document.addEventListener('visibilitychange', vis);
+    vd.addEventListener('error', toLive);
+    vd.addEventListener('ended', () => { if (gone || out) return; out = true; document.removeEventListener('visibilitychange', vis);
+      (window.scfGo ? scfGo('moonstation.html', { bg: '#fff' }) : (location.href = 'moonstation.html')); });   // it ends in white: so does the wait for the Moon
+    vd.src = FILM_SRC; document.body.appendChild(vd); requestAnimationFrame(() => { vd.style.opacity = '1'; });
+    setTimeout(() => { if (!gone) RK.covered = true; }, 750);   // faded in over the void: from now on only the film is shown
+    const pl = vd.play(); if (pl && pl.catch) pl.catch((e) => { if (e && e.name !== 'AbortError') toLive(e); });
+  }
+  function liveFilm() {
     const cv = document.createElement('canvas'); cv.id = 'rkfly';
     cv.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:60;background:#000;opacity:0;transition:opacity .7s';
     document.body.appendChild(cv); requestAnimationFrame(() => { cv.style.opacity = '1'; });
@@ -530,5 +553,5 @@
     o = vec4(pow(max(col, 0.0), vec3(1.0 / 2.2)), 1.0);
   }`;
 
-  window.__rk = { RK, launch, FLY, EXT, T_PRE };   // a handle for testing from the console
+  window.__rk = { RK, launch, liveFilm, FLY, EXT, T_PRE };   // a handle for testing from the console
 })();

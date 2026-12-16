@@ -17,6 +17,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import './bloomguard.js';   // (a NaN pixel in the picture can no longer bloom into a black square over the view)
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const V3 = THREE.Vector3;
@@ -142,7 +143,7 @@ for (let j = -1; j < N; j++) for (let i = 0; i < N; i++) {   // walls along x, s
   seg(x, z, 'x', f);
 }
 // a few towers standing free in the big room
-for (const [i, j] of ROOMS.filter((r) => r[2] >= 3 && r[3] >= 3).map((r) => [r[0] + 1, r[1] + 1])) { const x = cx(i), z = cz(j); segs.push({ x0: x - 0.7, x1: x + 0.7, z0: z - 0.7, z1: z + 0.7, faces: DIRS.map(([a, b]) => ({ px: x + a * 0.7, pz: z + b * 0.7, nx: a, nz: b, len: 1.4, along: a ? 'z' : 'x', cell: [i, j], tower: true })) }); }
+for (const [i, j] of ROOMS.filter((r) => r[2] >= 3 && r[3] >= 3).map((r) => [r[0] + 1, r[1] + 1])) { const x = cx(i), z = cz(j); segs.push({ x0: x - 1.0, x1: x + 1.0, z0: z - 1.0, z1: z + 1.0, faces: DIRS.map(([a, b]) => ({ px: x + a * 1.0, pz: z + b * 1.0, nx: a, nz: b, len: 2.0, along: a ? 'z' : 'x', cell: [i, j], tower: true })) }); }
 
 /* ---------------------------------------------------------------- */
 /* the sets: one old CRT model (a deep tapered back, a bezel, a bulging screen), instanced by the thousand                            */
@@ -171,7 +172,7 @@ const BEZ = new THREE.BoxGeometry(SW + 0.08, SH + 0.08, 0.04); BEZ.translate(0, 
 // 3 off (dark glass), 4 you, live, 5 the hall's grass (the way), 6 an eye that follows you, 7 one picture that stays (creepy),
 // 8 blue, no signal, 9 a way out (clean and steady)
 const M_PLACE = 0, M_FLASH = 1, M_STATIC = 2, M_OFF = 3, M_LIVE = 4, M_WAY = 5, M_EYE = 6, M_STAY = 7, M_BLUE = 8, M_PORTAL = 9;
-const NLEV = 48, UNS0 = 48, NUNS = 15, T_HUB = 47, T_BSDOOR = 8;
+const NLEV = 48, UNS0 = 48, NUNS = 15, T_HUB = 47, T_BSDOOR = 8, T_NOD = 64;
 const CABS = [];
 const _o = new THREE.Object3D();
 const PAL = [0x101214, 0x0a0b0c, 0x1a1916, 0x1c140e, 0x26241f, 0x121619, 0x2e2a24];
@@ -214,7 +215,7 @@ function placeFace(f) {
   const tall = f.tower ? 5.6 : 4.2 + rnd() * 1.8 + (rnd() < 0.3 ? 0.8 : 0);   // (the real sets; above them the flat face goes on to the ceiling)
   let t = -L / 2 + rnd() * 0.1, minTop = 99;
   const cols = [];
-  while (t < L / 2 - 0.3) { const w = 0.6 + rnd() * 0.45; cols.push({ t, w }); t += w + 0.02 + rnd() * 0.05; }
+  while (t < L / 2 - 0.3) { let w = 1.0 + rnd() * 0.5; if (t + w > L / 2 + 0.15) { w = L / 2 + 0.1 - t; if (w < 0.75) break; } cols.push({ t, w }); t += w + 0.02 + rnd() * 0.05; }   // (big sets, user 2026-12-15: fewer, bigger, so the high ones can still be read)
   cols.forEach((c, ci) => {
     let y = 0;
     const base = (rnd() < 0.45 && !f.tower) ? 0.35 + rnd() * 0.3 : 0;
@@ -240,6 +241,7 @@ function placeFace(f) {
       else if (live && r < 0.55 && cy < 3) mode = M_LIVE;
       else if (r < 0.1) { mode = M_FLASH; tile = UNS0 + Math.floor(rnd() * NUNS); }
       else if (r < 0.14) { mode = M_STAY; tile = UNS0 + Math.floor(rnd() * NUNS); }
+      else if (r < 0.15 && eyeY) { mode = M_STAY; tile = T_NOD + Math.floor(rnd() * 8); }   // (other games' rooms, now and then: tiles 64-71)
       else if (r < 0.17) mode = M_STATIC;
       else if (r < 0.24) mode = M_OFF;
       else if (r < 0.25) mode = M_BLUE;
@@ -307,7 +309,7 @@ const glassM = new THREE.ShaderMaterial({
     varying vec2 vUv; varying vec4 vInfo; varying vec3 vW, vT, vB, vN; varying float vD;
     float h1(float n) { return fract(sin(n * 91.345) * 43758.5453); }
     float h2(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }   // (no sin: big arguments lose precision on some GPUs and the grain blew out)
-    vec3 tile(float t, vec2 uv) { float c = mod(t, 8.0), r = floor(t / 8.0); uv = 0.012 + uv * 0.976; return texture2D(uAtlas, vec2((c + uv.x) / 8.0, (7.0 - r + uv.y) / 8.0)).rgb; }
+    vec3 tile(float t, vec2 uv) { float c = mod(t, 8.0), r = floor(t / 8.0); uv = 0.012 + uv * 0.976; return texture2D(uAtlas, vec2((c + uv.x) / 8.0, (8.0 - r + uv.y) / 9.0)).rgb; }
     float snow(vec2 uv, float s) { float n = h2(floor(uv * vec2(260.0, 190.0)) + mod(floor(uTime * 24.0), 997.0) * 7.31 + s * 113.0); return n * n * 0.85 + 0.05 * sin(uv.y * 40.0 + uTime * 30.0); }
     vec3 eye(vec2 uv, float s) {
       vec3 toC = normalize(uCam - vW); vec2 look = clamp(vec2(dot(toC, vT), dot(toC, vB)) * 1.4, -1.0, 1.0);
@@ -343,6 +345,7 @@ const glassM = new THREE.ShaderMaterial({
         if (tl > 46.5) tl = 12.0;
         col = tile(tl, uv);
         float lum = dot(col, vec3(0.3, 0.55, 0.15)); col = mix(col, vec3(pow(lum, 1.25)) * vec3(0.5, 0.92, 1.05), 0.74) * 1.15;
+        if (h1(s * 17.0 + k * 3.1) < 0.045) col = tile(64.0 + mod(floor(s * 31.0) + k, 8.0), uv) * 0.9;   // (now and then another game's picture: a nod)
         if (ph < 0.3) col = vec3(snow(uv, s)) * 0.35;
         if (h1(floor(uTime * 7.0) + s * 311.0) < 0.004) col = tile(48.0 + floor(h1(s + k) * 15.0), uv);
       } else if (mode < 1.5) {
@@ -403,10 +406,10 @@ const facadeM = new THREE.ShaderMaterial({
     varying vec2 vP; varying vec3 vF, vW; varying float vD;
     float h2(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
     void main() {
-      float cw = 0.84;
+      float cw = 1.6;
       float ci = floor(vP.x / cw), cu = fract(vP.x / cw);
       float hs = h2(vec2(ci, vF.x * 97.0));
-      float rh = 0.6 + 0.12 * hs;
+      float rh = 1.15 + 0.25 * hs;
       float yy = vP.y - vF.y + hs * rh;
       float ri = floor(yy / rh), rv = fract(yy / rh);
       float cs = h2(vec2(ci * 3.1 + vF.x * 71.0, ri * 1.7 + 5.0)), cs2 = h2(vec2(ri * 2.3 + 1.0, ci * 1.3 + vF.x * 13.0));
@@ -421,10 +424,11 @@ const facadeM = new THREE.ShaderMaterial({
       else if (cs < 0.212) sc = vec3(0.05, 0.12, 0.6);
       else {
         float tl = mod(floor(cs * 997.0) + k * 7.0, 47.0); if (cs > 0.975) tl = 48.0 + mod(floor(cs * 1000.0), 15.0);
-        vec2 sg = vec2(0.976 / (8.0 * cw * 0.86), 0.976 / (8.0 * rh * 0.8));
+        vec2 sg = vec2(0.976 / (8.0 * cw * 0.86), 0.976 / (9.0 * rh * 0.8));
         vec2 tu = 0.012 + clamp(su, 0.0, 1.0) * 0.976; float c = mod(tl, 8.0), r = floor(tl / 8.0);
-        sc = textureGrad(uAtlas, vec2((c + tu.x) / 8.0, (7.0 - r + tu.y) / 8.0), dFdx(vP) * sg, dFdy(vP) * sg).rgb;
+        sc = textureGrad(uAtlas, vec2((c + tu.x) / 8.0, (8.0 - r + tu.y) / 9.0), dFdx(vP) * sg, dFdy(vP) * sg).rgb;
         float lum = dot(sc, vec3(0.3, 0.55, 0.15)); sc = mix(sc, vec3(pow(lum, 1.25)) * vec3(0.5, 0.92, 1.05), 0.74) * 1.15;
+        if (cs > 0.945 && cs < 0.975) { tl = 64.0 + mod(floor(cs * 4001.0) + k, 8.0); tu = 0.012 + clamp(su, 0.0, 1.0) * 0.976; c = mod(tl, 8.0); r = floor(tl / 8.0); sc = textureGrad(uAtlas, vec2((c + tu.x) / 8.0, (8.0 - r + tu.y) / 9.0), dFdx(vP) * sg, dFdy(vP) * sg).rgb * 0.9; }
       }
       float gk = max(uAll, uGlitch.w * (1.0 - smoothstep(4.0, 9.0, length(vW - uGlitch.xyz))));
       sc = mix(sc, vec3(h2(floor(su * vec2(90.0, 70.0)) + floor(uTime * 24.0) * 5.1 + cs * 9.0)), gk);
@@ -521,7 +525,7 @@ const pGlassF = /* glsl */`
     vec2 uv = q * (1.0 + dot(q, q) * 0.06) + 0.5;
     uv += (q / max(r, 1e-3)) * sin(r * 38.0 - uTime * 5.0) * 0.005;
     vec2 tu = 0.012 + clamp(uv, 0.0, 1.0) * 0.976; float c = mod(uTile, 8.0), rr = floor(uTile / 8.0);
-    vec3 col = texture2D(uAtlas, vec2((c + tu.x) / 8.0, (7.0 - rr + tu.y) / 8.0)).rgb * 0.62 * uBr;
+    vec3 col = texture2D(uAtlas, vec2((c + tu.x) / 8.0, (8.0 - rr + tu.y) / 9.0)).rgb * 0.62 * uBr;
     col += uCol * pow(0.5 + 0.5 * sin(r * 16.0 - uTime * 3.0), 12.0) * (1.0 - smoothstep(0.15, 0.5, r)) * 0.22;
     float edge = smoothstep(0.3, 0.47, max(abs(q.x), abs(q.y)));
     col = mix(col, uCol * 0.9, edge * (0.32 + 0.14 * sin(uTime * 3.0)));
@@ -542,7 +546,7 @@ const sparkV = /* glsl */`
     vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = clamp(260.0 * (1.0 - ph * 0.6) * 0.06 / max(-mv.z, 0.1) * 10.0, 1.0, 24.0);
   }`;
 const sparkF = /* glsl */`uniform vec3 uCol; varying float vA; void main() { float d = length(gl_PointCoord - 0.5); gl_FragColor = vec4(uCol * vA * smoothstep(0.5, 0.0, d) * 0.8, 1.0); }`;
-const PW = 1.6, PH = 1.22, PD = 1.05;
+const PW = 1.75, PH = 1.32, PD = 1.1;
 for (const P of PORTALS) {
   const colr = new THREE.Color(PCOL[P.id]);
   const pivot = new THREE.Group(); pivot.position.set(P.at.x, CEIL, P.at.z); pivot.rotation.order = 'YXZ'; pivot.rotation.y = Math.atan2(P.n.x, P.n.z); scene.add(pivot);
@@ -571,6 +575,42 @@ for (const P of PORTALS) {
   sp.position.set(0, 0, PD / 2 + 0.1); sp.scale.set(PW * 2.6, PH * 2.6, 1); sp.layers.set(2); set.add(sp); P.halo = sp;
   const l = new THREE.PointLight(colr, 5, 8, 1.5); l.position.set(0, -0.2, PD / 2 + 1.0); set.add(l); P.light = l;
   P.pivot = pivot; P.set = set; P.w = PW; P.h = PH; P.pos = new V3(); P.n = new V3(); P.sway = Math.random() * 6;
+}
+// the way to each: a cable on the floor from where you come in, along the right corridors, up into its set; pulses of its colour run along
+// it toward the set (user 2026-12-15: every set looked the same and the way out could not be found; show it, do not say it)
+const towerCells = new Set(ROOMS.filter((r) => r[2] >= 3 && r[3] >= 3).map((r) => (r[0] + 1) + ',' + (r[1] + 1)));
+const cableV = /* glsl */`varying vec2 vUv; varying float vD; void main() { vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vD = -mv.z; gl_Position = projectionMatrix * mv; }`;
+const cableF = /* glsl */`
+  uniform float uTime, uLen, uFogN, uFogF; uniform vec3 uCol, uFogC; varying vec2 vUv; varying float vD;
+  void main() {
+    float sL = vUv.x * uLen, p = pow(fract(sL / 2.4 - uTime * 0.85), 5.0), rim = 0.5 + 0.5 * sin(vUv.y * 6.2832);
+    vec3 col = uCol * (0.16 + 1.7 * p) * (0.55 + 0.45 * rim);
+    col = mix(col, uFogC, smoothstep(uFogN + 6.0, uFogF, vD) * 0.85);
+    gl_FragColor = vec4(col, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }`;
+const CABLES = [];
+PORTALS.forEach((P, k) => {
+  const cells = []; let c = P.cell; while (c) { cells.unshift(c); c = par[c[0] + ',' + c[1]]; }
+  const off = (k - 1.5) * 0.2, y = P.id === 'hub' ? 0.06 : 0.045;
+  const pts = [new V3(cx(START[0]) - 0.95, y, cz(START[1]) + off)];
+  for (let m = 0; m < cells.length; m++) {
+    const [i, j] = cells[m], nx = cells[m + 1], pv = cells[m - 1];
+    const d = nx ? [nx[0] - i, nx[1] - j] : [i - pv[0], j - pv[1]];
+    const sh = off + (towerCells.has(i + ',' + j) ? 1.6 : 0);
+    pts.push(new V3(cx(i) - d[1] * sh, y, cz(j) + d[0] * sh));
+  }
+  const [ei, ej] = P.cell;
+  pts.push(new V3(cx(ei), y, cz(ej)), new V3(cx(ei), 0.6, cz(ej)), new V3(cx(ei), P.at.y - 0.5, cz(ej)));
+  const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.15), len = curve.getLength();
+  const m = new THREE.Mesh(new THREE.TubeGeometry(curve, Math.ceil(len * 3), y, 6, false), new THREE.ShaderMaterial({
+    uniforms: { uTime: U.uTime, uFogC: U.uFogC, uFogN: U.uFogN, uFogF: U.uFogF, uLen: { value: len }, uCol: { value: new THREE.Color(PCOL[P.id]) } }, vertexShader: cableV, fragmentShader: cableF }));
+  m.layers.set(2); scene.add(m); CABLES.push(m);
+});
+{ // where they all come from: a little box by the door you came in through, a lamp for each
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.3, 1.1), portalBodyM); box.position.set(cx(START[0]) - 0.95, 0.15, cz(START[1])); scene.add(box);
+  PORTALS.forEach((P, k) => { const l = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 0.08), new THREE.MeshBasicMaterial({ color: new THREE.Color(PCOL[P.id]).multiplyScalar(1.6) })); l.position.set(cx(START[0]) - 0.74, 0.22, cz(START[1]) + (k - 1.5) * 0.2); scene.add(l); });
 }
 const _pz = new V3();
 function placePortals() {
@@ -760,8 +800,8 @@ function stepBehind(dt, liveNear) {
 /* ---------------------------------------------------------------- */
 // photos only (user 2026-12-10)
 if (window.SCF_G && window.SCF_G.setPages) window.SCF_G.setPages(() => [
-  { img: 'img/help-tv-grass.jpg', cap: 'the grass', t: 'The grass', b: '' },
-  { img: 'img/help-tv-hall.jpg', cap: 'the hall', t: 'The hall', b: '' },
+  { book: 'tvmaze/grass' },
+  { book: 'tvmaze/hall' },
 ]);
 
 /* ---------------------------------------------------------------- */
@@ -778,7 +818,7 @@ function cull(dt) {
   for (const G of CHLIST) { const d = Math.hypot(G.userData.x - e.x, G.userData.z - e.z); G.visible = d < lim; }
   scene.fog.far = CULL.r; U.uFogF.value = CULL.r;
 }
-const feedCam = new THREE.PerspectiveCamera(62, 4 / 3, 0.05, 40); feedCam.rotation.order = 'YXZ'; feedCam.layers.enable(1); feedCam.layers.enable(2);
+const feedCam = new THREE.PerspectiveCamera(62, 4 / 3, 0.05, 40); feedCam.userData.fovUser = false; feedCam.updateProjectionMatrix(); feedCam.rotation.order = 'YXZ'; feedCam.layers.enable(1); feedCam.layers.enable(2);
 const _d = new V3(), _v = new V3();
 let last = performance.now(), time = 0, arrive = 0, frameN = 0, objT = 0;
 const bob = { t: 0 };

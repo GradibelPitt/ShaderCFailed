@@ -20,6 +20,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import './bloomguard.js';   // (a NaN pixel in the picture can no longer bloom into a black square over the view)
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
@@ -701,7 +702,7 @@ BEAM.position.set(37.5, 1.2, -5.4); BEAM.rotation.x = -0.55; world.add(BEAM); BE
   box(0.2, 0.06, 0.18, M.plastic, 34.0, 0.81, 2.4, { round: 0.02 });                              // a phone
   for (let k = 0; k < 4; k++) box(0.05, 0.3, 0.24, M.book[k + 1], 30.8 + k * 0.06, 0.93, 2.68);   // binders
   mesh(cylG(0.04, 0.035, 0.1), M.white, 32.4, 0.83, 2.45);                                       // the coffee, still warm
-  box(0.5, 0.45, 0.5, M.chair, 32.8, 0.48, 3.35, { round: 0.06 }); mesh(cylG(0.03, 0.03, 0.4), M.alu, 32.8, 0.25, 3.35); box(0.5, 0.05, 0.05, M.alu, 32.8, 0.03, 3.35); box(0.05, 0.05, 0.5, M.alu, 32.8, 0.03, 3.35);
+  box(0.5, 0.45, 0.5, M.chair, 32.8, 0.48, 3.35, { round: 0.06 }); mesh(cylG(0.03, 0.03, 0.4), M.alu, 32.8, 0.25, 3.35); box(0.5, 0.05, 0.05, M.alu, 32.8, 0.03, 3.35); box(0.05, 0.05, 0.5, M.alu, 32.8, 0.03, 3.35); addCol(32.55, 3.1, 33.05, 3.6);   // the chair is solid (2026-12-15 clipping pass: you walked through it)
   box(1.3, 0.9, 0.5, M.plasticW, 30.9, 0.45, 6.25, { col: true, round: 0.01 }); box(1.34, 0.035, 0.54, M.counter, 30.9, 0.915, 6.25, { round: 0.01 });
   box(0.6, 0.9, 0.45, M.cabinet, 34.4, 0.45, 6.2, { col: true, round: 0.02 });   // a medication cart
 }
@@ -1200,7 +1201,7 @@ css.textContent = `
 #hsub b{color:#bfe3ff;font-weight:600}
 #hprompt{position:fixed;left:50%;top:56%;transform:translateX(-50%);font:600 14px/1 'Segoe UI',Helvetica,Arial,sans-serif;color:#fff;background:rgba(0,0,0,.45);padding:7px 12px;border-radius:4px;letter-spacing:.04em;opacity:0;transition:opacity .15s;z-index:19;pointer-events:none}
 #hprompt kbd{display:inline-block;border:1px solid #fff;border-radius:3px;padding:1px 6px;margin-right:8px;font:700 12px/1.3 inherit}
-#hdot{position:fixed;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:rgba(255,255,255,.75);z-index:18;pointer-events:none}
+#hdot{display:none!important;position:fixed;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:rgba(255,255,255,.75);z-index:18;pointer-events:none}
 #hfade{position:fixed;inset:0;background:#000;opacity:0;z-index:30;pointer-events:none}
 #hlids{position:fixed;inset:0;z-index:29;pointer-events:none}
 #hlids i{position:absolute;left:0;right:0;height:50%;background:#000;box-shadow:0 0 60px 40px #000}
@@ -1565,7 +1566,7 @@ function errHang(pos, quat, w, fadeIn) {
 }
 function errFromView() {   // the overlay's own size and place on the screen, turned into a window in the room, 1.8 m in front of the eyes
   const d = 1.8, kids = [...ERR.children].map((e) => e.getBoundingClientRect()), wpx = Math.max(320, ...kids.map((r) => r.width));
-  const w = clamp(wpx / innerHeight * 2 * d * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2), 0.9, 2.2);
+  const w = clamp(wpx / innerHeight * 2 * d * Math.tan(THREE.MathUtils.degToRad(camera.fovEff || camera.fov) / 2), 0.9, 2.2);
   const dir = camera.getWorldDirection(new THREE.Vector3()), pos = camera.position.clone().addScaledVector(dir, d);
   const quat = new THREE.Quaternion().setFromEuler(new THREE.Euler(camera.rotation.x, camera.rotation.y, 0, 'YXZ'));
   errHang(pos, quat, w, true); SAVE.set('hospErr', { p: pos.toArray(), q: quat.toArray(), w });
@@ -1607,11 +1608,11 @@ function pages() {
   window.SCF_G.setPages(() => {
     const ps = [];
     if (!GREYED) {
-      if (ST.hasFile || !ST.talkedLin) ps.push({ img: 'img/help-hosp-lin.jpg', cap: 'dr. lin', t: 'Dr. Lin', b: '' });
-      else { if (!ST.hasKey) ps.push({ img: 'img/help-hosp-key.jpg', cap: 'the key', t: 'The key', b: '' }); ps.push({ img: 'img/help-hosp-records.jpg', cap: 'cabinet 405 - 408', t: 'Cabinet 405 - 408', b: '' }); }
+      if (ST.hasFile || !ST.talkedLin) ps.push({ book: ST.hasFile ? 'hospital/lin-file' : 'hospital/lin' });
+      else { if (!ST.hasKey) ps.push({ book: 'hospital/key' }); ps.push({ book: 'hospital/records' }); }
     } else {
-      if (!ST.hasCard) ps.push({ img: 'img/help-hosp-card.jpg', cap: 'the id card', t: 'The ID card', b: '' });
-      if (!D413.open) ps.push({ img: 'img/help-hosp-413.jpg', cap: 'door 413', t: 'Door 413', b: '' });
+      if (!ST.hasCard) ps.push({ book: 'hospital/card' });
+      if (!D413.open) ps.push({ book: 'hospital/413' });
     }
     return ps;
   });
@@ -1712,7 +1713,7 @@ function fileModel() {
   g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.userData.dyn = true; } });
   return g;
 }
-const VM = { scene: new THREE.Scene(), cam: new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.01, 20) };
+const VM = { scene: new THREE.Scene(), cam: new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.01, 20) }; VM.cam.userData.fovUser = false; VM.cam.updateProjectionMatrix();   // held items keep their own view
 const VM_HEMI = new THREE.HemisphereLight(0xfff4e6, 0x505660, 1.8); VM.scene.add(VM_HEMI);
 const VM_SUN = new THREE.DirectionalLight(0xffffff, 3.0); VM_SUN.position.set(-0.7, 1.1, 0.9); VM.scene.add(VM_SUN);
 const VM_BACK = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
@@ -1725,7 +1726,7 @@ const SVG = {   // line icons in the carried-things bar's look (js/equip.js, the
 };
 const IT = {
   key: { name: 'Records key', desc: 'A small brass key on a paper tag: RECORDS.', d: 0.27, look: [1.25, 0, 0], hand: { p: [0.17, -0.15, -0.42], e: [1.0, 0.55, -0.35] } },
-  file: { name: 'Your file', desc: 'WELLER, Arthur. Ward 407. Heavier than a file should be.', d: 0.56, look: [1.45, 0, 0], hand: { p: [0.24, -0.29, -0.76], e: [1.1, -0.3, 0.12] }, read: () => read(...TXT.file) },
+  file: { name: 'Your file', desc: 'WELLER, Arthur. Ward 407.', d: 0.56, look: [1.45, 0, 0], hand: { p: [0.24, -0.29, -0.76], e: [1.1, -0.3, 0.12] }, read: () => read(...TXT.file) },
   card: { name: "Dr. Lin's ID card", desc: 'Dr. M. Lin. Attending. Access: all wards. Under the print, in grey: ACCESS 413.', d: 0.25, look: [1.3, 0, 0], hand: { p: [0.16, -0.14, -0.4], e: [1.05, 0.4, -0.25] } },
 };
 for (const id in IT) {
@@ -1752,7 +1753,7 @@ const lookish = () => HD.mode === 'fly' || HD.mode === 'look' || HD.mode === 'vi
 function pickup(id, obj3d, onTaken) {
   P.vel.set(0, 0, 0); camera.updateMatrixWorld();
   const box3 = new THREE.Box3().setFromObject(obj3d), c = box3.getCenter(new THREE.Vector3()).applyMatrix4(camera.matrixWorldInverse);
-  const k = Math.tan(THREE.MathUtils.degToRad(VM.cam.fov / 2)) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const k = Math.tan(THREE.MathUtils.degToRad(VM.cam.fov / 2)) / Math.tan(THREE.MathUtils.degToRad((camera.fovEff || camera.fov) / 2));
   const q0 = camera.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(obj3d.getWorldQuaternion(new THREE.Quaternion()));
   HD.from = { p: new THREE.Vector3(c.x * k, c.y * k, c.z), q: q0, s: k };
   obj3d.visible = false; HD.id = id; HD.take = onTaken || null; HD.mode = 'fly'; HD.rx = HD.ry = 0; HD.lt = 0;

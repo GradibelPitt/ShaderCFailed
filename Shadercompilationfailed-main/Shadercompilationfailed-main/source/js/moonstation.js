@@ -13,9 +13,11 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import './bloomguard.js';   // (a NaN pixel in the picture can no longer bloom into a black square over the view)
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { initExplore } from './moonexplore.js';   // the hut, the light wall, the grapple, the gantry and the pod
-import { initPod } from './podflight.js';   // the ejection pod out to RELAY 0417, flown by hand (js/podflight.js)
+import { initPod } from './podflight.js';
+import './ctlpanel.js';   // the shared retro Controls window (window.SCF_CTL), used by the tug below   // the ejection pod out to RELAY 0417, flown by hand (js/podflight.js)
 
 const V3 = THREE.Vector3;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -878,11 +880,11 @@ const MNAME = { el: null, on: false, off: false };
 }
 // the G book: photos of what to look for, no instructions (user 2026-12-10)
 if (window.SCF_G) window.SCF_G.setPages(() => [
-  { img: 'img/help-moon-hall.jpg', cap: 'the light at the end', t: 'The light at the end', b: '' },
-  { img: 'img/help-moon-tug.jpg', cap: 'the tug', t: 'The tug', b: '' },
-  { img: 'img/help-moon-hut.jpg', cap: 'the crack in the cliff', t: 'The crack in the cliff', b: '' },
-  { img: 'img/help-moon-wall.jpg', cap: 'the light wall', t: 'The light wall', b: '' },
-  { img: 'img/help-moon-gantry.jpg', cap: 'the gantry', t: 'The gantry', b: '' },
+  { book: 'moon/hall' },
+  { book: 'moon/tug' },
+  { book: 'moon/hut' },
+  { book: 'moon/wall' },
+  { book: 'moon/gantry' },
 ]);
 
 /* ---------------- the platform, and the Moon below ---------------- */
@@ -979,6 +981,22 @@ const craters = [];
   craters.push([OUT.sx, OUT.sz, OUT.cr, 0.09, 1]);
   for (let k = 0; k < 700; k++) { const R = 25 * Math.pow(400, r()), a = r() * Math.PI * 2, dist = 300 + r() * 90000; if (dist < 3800 + R) continue; craters.push([OUT.sx + Math.cos(a) * dist, OUT.sz + Math.sin(a) * dist * 0.9 - 6000, R, 0.12 + 0.12 * r()]); }
 }
+// the height of the ground exactly as drawn (the grid's triangles, then the sphere past it): what the pod collides with
+// (user 2026-12-15: the regolith has a collision volume, you can no longer fly under it)
+const GRID = { P: null, N: 0, L: 1 };
+function groundAt(x, z) {
+  const u = x - OUT.sx, v = z - OUT.sz, G = GRID;
+  if (G.P && Math.abs(u) < G.L && Math.abs(v) < G.L) {
+    const N = G.N, P = G.P, inv = (t) => Math.sign(t) * Math.sqrt(Math.abs(t) / G.L);
+    const i = clamp(Math.floor((inv(u) + 1) / 2 * N), 0, N - 1), j = clamp(Math.floor((inv(v) + 1) / 2 * N), 0, N - 1);
+    const a = j * (N + 1) + i, b = a + 1, c = a + N + 1, d = a + N + 2;
+    const fx = clamp((x - P[a * 3]) / (P[b * 3] - P[a * 3]), 0, 1), fy = clamp((z - P[a * 3 + 2]) / (P[c * 3 + 2] - P[a * 3 + 2]), 0, 1);
+    const ya = P[a * 3 + 1], yb = P[b * 3 + 1], yc = P[c * 3 + 1], yd = P[d * 3 + 1];
+    return fx + fy <= 1 ? ya + (yb - ya) * fx + (yc - ya) * fy : yd + (yc - yd) * (1 - fx) + (yb - yd) * (1 - fy);
+  }
+  const R = MOON_R - 40, dd2 = u * u + v * v;
+  return dd2 < R * R ? OUT.y - MOON_R + Math.sqrt(R * R - dd2) : -1e9;
+}
 function groundH(x, z) {
   const ds = Math.hypot(x - OUT.sx, z - OUT.sz), calm = 0.25 + 0.75 * clamp((ds - 2600) / 4000, 0, 1);   // the ground round the settlement is gentler
   let h = (260 * rfbm(x / 9000, z / 9000) + 60 * rfbm(x / 1500 + 5, z / 1500)) * calm;
@@ -999,6 +1017,7 @@ function groundH(x, z) {
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i; I.push(a, a + 1, a + N + 1, a + 1, a + N + 2, a + N + 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals();
   const m = new THREE.Mesh(g, outMat(0)); m.frustumCulled = false; scene.add(m);
+  GRID.P = g.attributes.position.array; GRID.N = N; GRID.L = L;
   // and past the grid, the rest of the Moon: the true sphere (radius 1737 km), from 100 km out to well past the horizon seen from the relay,
   // a little under the grid so the two never fight where they overlap. From high up the Moon now curves away to a clean round edge.
   const sg = new THREE.SphereGeometry(MOON_R - 40, 512, 96, 0, Math.PI * 2, 100000 / MOON_R, 0.75);
@@ -1329,6 +1348,43 @@ function walkClamp(pos, m) {
   if (window.__mxWall) window.__mxWall(pos, m);   // the light wall at the open end, without the grapple launcher (js/moonexplore.js)
 }
 
+/* ---------------- the route arrows ---------------- */
+// (user 2026-12-16) In the car, a line of glowing blue chevrons on the floor shows the way to the gantry under the far end of the
+// platform: out of the hall through its open end, then left along the platform to the end where the gantry hangs. Gone while the car
+// is hidden (F) and when you get out. A pulse runs along them, away from you; they spread out the faster you go.
+const ROUTE = { n: 40, mesh: null, t: 0 };
+{
+  const sh = new THREE.Shape([[-1.6, -0.4], [0, 1.2], [1.6, -0.4], [1.0, -0.4], [0, 0.6], [-1.0, -0.4]].map(([x, y]) => new THREE.Vector2(x, y)));
+  const g = new THREE.ShapeGeometry(sh); g.scale(2.2, 2.2, 1); g.rotateX(-Math.PI / 2 + 0.3);   // leaning forward, tilted up toward the driver
+  const m = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
+  ROUTE.mesh = new THREE.InstancedMesh(g, m, ROUTE.n); ROUTE.mesh.frustumCulled = false; ROUTE.mesh.visible = false; ROUTE.mesh.renderOrder = 2;
+  ROUTE.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  for (let i = 0; i < ROUTE.n; i++) ROUTE.mesh.setColorAt(i, new THREE.Color(0, 0, 0));
+  scene.add(ROUTE.mesh);
+}
+const _rm = new THREE.Matrix4(), _rq = new THREE.Quaternion(), _rp = new THREE.Vector3(), _rs = new THREE.Vector3(1, 1, 1), _rc = new THREE.Color(), _ry = new THREE.Vector3(0, 1, 0);
+function routeArrows(on) {
+  const M = ROUTE.mesh; M.visible = on; if (!on) return;
+  ROUTE.t = performance.now() / 1000;
+  // the way: [the car, (the hall's open end), (onto the platform's middle line), the end of the platform over the gantry]
+  const ZG = (ZE + PZ1) / 2, T = [XLP + 8, ZG], pts = [[CAR.x, CAR.z]];
+  if (CAR.z > ZE - 3) { const x = clamp(CAR.x, XL + cliffOut(0, ZE) + 60, XR - 760); pts.push([x, ZE + 25], [x, ZG]); }
+  pts.push(T);
+  const gap = 9 + Math.abs(CAR.v) * 0.25; let s = 8 + gap * 0.5, seg = 0, s0 = 0, total = 0;
+  const L = []; for (let i = 0; i + 1 < pts.length; i++) { const l = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]); L.push(l); total += l; }
+  for (let k = 0; k < ROUTE.n; k++, s += gap) {
+    while (seg < L.length - 1 && s > s0 + L[seg]) { s0 += L[seg]; seg++; }
+    if (s > total) { _rc.setRGB(0, 0, 0); M.setColorAt(k, _rc); _rm.makeScale(0, 0, 0); M.setMatrixAt(k, _rm); continue; }
+    const a = pts[seg], b = pts[seg + 1], f = (s - s0) / (L[seg] || 1), dx = b[0] - a[0], dz = b[1] - a[1];
+    _rp.set(a[0] + dx * f, 0.12, a[1] + dz * f); _rq.setFromAxisAngle(_ry, Math.atan2(-dx, -dz));
+    _rm.compose(_rp, _rq, _rs); M.setMatrixAt(k, _rm);
+    const fade = clamp((k + 1) / 2, 0.5, 1) * (1 - clamp((k - ROUTE.n * 0.55) / (ROUTE.n * 0.45), 0, 1)) * clamp((total - s) / 30, 0, 1);
+    const pulse = 0.55 + 0.45 * Math.pow(0.5 + 0.5 * Math.sin(ROUTE.t * 7 - k * 0.55), 3);
+    const w = fade * pulse; _rc.setRGB(0.25 * w, 1.1 * w, 3.2 * w); M.setColorAt(k, _rc);
+  }
+  M.instanceMatrix.needsUpdate = true; M.instanceColor.needsUpdate = true;
+}
+
 /* ---------------- the car ---------------- */
 // The hall is far too big to walk, so by the door there is something to drive, absurdly fast. E to get in (and out,
 // once it has stopped; F hides the car's body, and brings it back). W to go, S to brake (and back up), A/D to steer, Space for the hand brake. Flat out it does about 160 m/s,
@@ -1417,6 +1473,11 @@ const carTip = document.createElement('div');
 carTip.style.cssText = "position:fixed;left:0;right:0;bottom:12%;text-align:center;color:#dfe8f2;font:300 14px/1.4 'Segoe UI','Helvetica Neue',Arial,sans-serif;letter-spacing:.25em;opacity:0;transition:opacity .4s;pointer-events:none;z-index:4;text-shadow:0 0 10px rgba(0,0,0,.6)";
 carTip.textContent = 'TIP  ·  PRESS  F  TO HIDE THE CAR';
 document.body.appendChild(carUI); document.body.appendChild(carSpd); document.body.appendChild(carTip);
+// (user 2026-12-14: the tug's controls in the shared retro Controls window, like the pod's; carUI/carSpd/carTip stay unused)
+const carCtl = window.SCF_CTL.panel('tug', { title: 'Tug Controls', pos: 'tr', rows: [
+  { k: 'W', t: 'Forward' }, { k: 'S', t: 'Brake' }, { k: 'A D', t: 'Steer' }, { sep: true }, { k: 'F', t: 'Hide car', led: true }, { k: 'E', t: 'Get out' }],
+  reads: [{ id: 'spd', t: 'Speed', v: '0 km/h' }] });
+const carPr = window.SCF_CTL.prompt('tug');
 const carNear = () => { if (CAR.on) return false; const dx = P.pos.x - CAR.x, dz = P.pos.z - CAR.z, c = Math.cos(CAR.yaw), s = Math.sin(CAR.yaw), lx = c * dx - s * dz, lz = s * dx + c * dz; return Math.abs(lx) < BUS.hw + 2.0 && Math.abs(lz) < BUS.hl + 1.6; };
 function carE() {
   if (CAR.on) {
@@ -1466,9 +1527,9 @@ function carFrame(dt) {
   // the view pulls wider the faster you go
   const f = 72 + 16 * clamp(CAR.v / CAR_MAX, 0, 1); if (Math.abs(f - CAR.fov) > 0.05) { CAR.fov = f; camera.fov = f; camera.updateProjectionMatrix(); }
   CAR.hintT = Math.max(0, CAR.hintT - dt); CAR.tipT = Math.max(0, CAR.tipT - dt);
-  carTip.style.opacity = CAR.on && CAR.tipT > 0 ? '1' : '0';   // the tip: once each time you get in, gone after a few seconds or the first F
-  if (CAR.on) { carUI.textContent = CAR.hintT > 0 ? 'W  GO  ·  S  BRAKE  ·  A D  STEER  ·  F  HIDE CAR  ·  E  GET OUT' : (Math.abs(CAR.v) < 4 && CAR.hintT === 0 ? '' : ''); carUI.style.opacity = CAR.hintT > 0 ? '1' : '0'; carSpd.style.opacity = '1'; carSpd.textContent = Math.round(Math.abs(CAR.v) * 3.6) + ' km/h'; }
-  else { const n = carNear(); carUI.textContent = 'E  DRIVE'; carUI.style.opacity = n ? '1' : '0'; carSpd.style.opacity = '0'; }
+  routeArrows(CAR.on && !CAR.bare && !POD.active);
+  if (CAR.on && !POD.active) { carPr.hide(); carCtl.show(); carCtl.led('F', CAR.bare); carCtl.read('spd', Math.round(Math.abs(CAR.v) * 3.6) + ' km/h'); }
+  else { carCtl.hide(); if (!POD.active && carNear()) carPr.show('E', 'Drive'); else carPr.hide(); }
   // no motor: only air, faint and coming and going. Two layers of noise, a low soft rush and a thin high hiss, each swelling and
   // fading on its own slow gusts and drifting a little from ear to ear; louder and brighter with the speed, never loud
   if (CAR.on && AC && AC.state === 'running' && !eng) {
@@ -1495,7 +1556,7 @@ function carFrame(dt) {
 
 /* ---------------- the ejection pod ---------------- */
 // flown by hand from the gantry under the platform out to RELAY 0417 (the tower with the broken ring); see js/podflight.js
-const POD = initPod({ scene, camera, canvas, megas, keys, sun: SUN, bounds: { x0: XLP, x1: XR + 900, z0: PZ1, z1: ZB } });
+const POD = initPod({ scene, camera, canvas, megas, keys, sun: SUN, bounds: { x0: XLP, x1: XR + 900, z0: PZ1, z1: ZB }, ground: groundAt });
 
 // exploring the station (js/moonexplore.js): the watchman's hut, the light wall, the grapple, the gantry, the pod
 const MX = initExplore({ THREE, scene, camera, P, keys, CAR, SAVE, EYE, GRAV, XL, XR, ZE, PZ1, XLP, cliffOut, cliffFace: CLIFF_FACE, walkClamp });
@@ -1537,7 +1598,7 @@ if (window.SCF_RESUME) {
 
 /* ---------------- loop ---------------- */
 canvas.style.display = 'block';
-let last = -1, fadeT = 0, podFrom = null, mirN = 0;
+let last = -1, fadeT = 0, podFrom = null, mirN = 0, carTipDone = false;
 function frame(now) {
   if (window.__satLive) return;   // inside RELAY 0417 (js/satellite.js took over this page after the dock): the Moon stops drawing
   requestAnimationFrame(frame);
@@ -1551,6 +1612,8 @@ function frame(now) {
   spdK += ((CAR.on ? clamp(Math.abs(CAR.v) / CAR_MAX, 0, 1) : 0) - spdK) * Math.min(1, dt * 2.5);
   if (!MNAME.on && fadeT > 2.2) { MNAME.on = true; MNAME.el.style.opacity = '1'; }
   if (!MNAME.off && fadeT > 8.2) { MNAME.off = true; MNAME.el.style.opacity = '0'; }
+  // (user 2026-12-16) 7 s after you arrive: a tip that the car by the door is there to get round the hall fast
+  if (!carTipDone && fadeT > 7 && fadeT < 90) { carTipDone = true; if (!CAR.on && !POD.active && window.SCF_OBJ && window.SCF_OBJ.tip) window.SCF_OBJ.tip('Tips', ['You can ride the car nearby to explore this area faster.'], 8000); }
   if (blinkMat) blinkMat.opacity = 0.15 + 0.85 * (Math.sin(uTime.value * Math.PI * 0.9) > 0.2 ? 1 : 0);
   grade.uniforms.uTime.value = uTime.value; grade.uniforms.uSpd.value = Math.pow(spdK, 1.3); grade.uniforms.uFade.value = clamp(1 - (fadeT - 0.4) / 3.5, 0, 1);
   // Load (user, 2026-12-14): once you are out in the pod the station's floor mirror is no longer drawn live: every 12th frame near the
@@ -1561,7 +1624,7 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 // a handle for testing from the console
-window.__moon = { P, camera, CAR, carE, pod: POD, skipFade() { fadeT = 99; } };
+window.__moon = { P, camera, CAR, carE, pod: POD, groundAt, skipFade() { fadeT = 99; } };
 // Out of RELAY 0417 in the pod (user, 2026-12-14): the shutters open halfway between the relay and the station, you flying the pod.
 // js/satellite.js calls this when you board the pod outside its broadcast room (or moonstation.html?podmid, from satellite.html).
 window.__moon.flyFromRelay = function () {

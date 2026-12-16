@@ -7,35 +7,39 @@
      SCF_OBJ.done()                            tick it off, then it closes
      SCF_OBJ.tip('Tips', [['C', 'Dive']], 5000) a one-off tip in the same place: a key cap and one word per line, then it fades (the objective steps aside meanwhile)
                                                (a row can also be a plain string: one short line, no key cap). Tips show a small lightbulb, the objective its triangle.
-   A new text "re-opens" the dialog and plays a short soft beep. English only. */
+                                               a row [null, 'The Pool', '3 / 6'] is a line with a bold count after it (the Progress note, js/progress.js)
+   A new text "re-opens" the dialog. No sound (user 2026-12-14). The two boxes stack on the left, the tip under the objective, never on top of it.
+   Auto-hide (Settings 'autoHide', js/settings.js, default on): after a while with no input both boxes hide, and the objective comes back with the
+   next key / mouse input; tips also fade after their own time. Off: the objective stays, and a tip stays until the next tip replaces it. */
 (function () {
   'use strict';
   if (window.SCF_OBJ) return;
   const css = document.createElement('style');
   css.textContent = `
+@font-face{font-family:'SCF Pixel';src:url('css/fonts/Monocraft-400.woff2') format('woff2');font-weight:400;font-display:swap}@font-face{font-family:'SCF Pixel';src:url('css/fonts/Monocraft-600.woff2') format('woff2');font-weight:600;font-display:swap}
 .scf-obj{position:fixed;left:24px;top:30%;width:clamp(220px,19vw,290px);pointer-events:none;z-index:8;
   background:#c0c0c0;color:#000;padding:2px;box-sizing:border-box;
-  border:2px solid;border-color:#fff #404040 #404040 #fff;box-shadow:inset -1px -1px #808080,inset 1px 1px #dfdfdf,3px 4px 0 rgba(0,0,0,.35);
-  font:12px/1.35 Tahoma,Verdana,'Segoe UI',sans-serif;-webkit-font-smoothing:none;font-smooth:never;
-  transform-origin:0 0;opacity:0;transform:scale(.92);transition:opacity .12s steps(3),transform .12s steps(3)}
+  border:2px solid;border-color:#dfdfdf #000 #000 #dfdfdf;box-shadow:inset -1px -1px #808080,inset 1px 1px #fff,0 10px 28px rgba(0,0,0,.45);
+  font:13px/1.3 'SCF Pixel',Tahoma,Verdana,sans-serif;-webkit-font-smoothing:none;font-smooth:never;
+  transform-origin:0 0;opacity:0;transform:scale(.92);transition:opacity .12s steps(3),transform .12s steps(3),top .2s}
 .scf-obj.on{opacity:1;transform:none}
-.scf-obj .t{display:flex;align-items:center;height:18px;padding:0 3px 0 5px;background:linear-gradient(90deg,#0a1f6e,#3d6fc4);color:#fff;font-weight:700;letter-spacing:.02em}
+.scf-obj .t{display:flex;align-items:center;height:20px;padding:0 3px 0 5px;background:linear-gradient(90deg,#000080,#1084d0);color:#fff;font-weight:600;letter-spacing:.02em}
 .scf-obj.idle .t{background:linear-gradient(90deg,#7b7b7b,#b4b4b4);color:#dcdcdc}
 .scf-obj .t i{flex:1;font-style:normal}
-.scf-obj .t s{display:block;width:12px;height:10px;background:#c0c0c0;border:1px solid;border-color:#fff #404040 #404040 #fff;
-  color:#000;font:700 9px/9px Tahoma,sans-serif;text-align:center;text-decoration:none}
+.scf-obj .t s{display:block;width:16px;height:14px;box-sizing:border-box;background:#c0c0c0;border:1px solid;border-color:#fff #000 #000 #fff;
+  color:#000;font:600 11px/11px 'SCF Pixel',Tahoma,sans-serif;text-align:center;text-decoration:none}
 .scf-obj .b{display:flex;gap:10px;align-items:flex-start;padding:10px 10px 11px 8px}
 .scf-obj svg{flex:none;width:32px;height:32px;shape-rendering:crispEdges;image-rendering:pixelated}
 .scf-obj .m{padding-top:2px;min-width:0;overflow-wrap:break-word}
-.scf-obj .m b{display:block;font-weight:700}
+.scf-obj .m b{display:block;font-weight:600}
 .scf-obj .m u{display:block;text-decoration:none;color:#333;margin-top:3px}
 .scf-obj.ok .m b{text-decoration:line-through;color:#555}
-.scf-tip{z-index:9;transition:opacity .5s,transform .12s steps(3)}
-.scf-tip .m{display:flex;flex-direction:column;gap:6px;padding-top:4px}
-.scf-tip .m span{display:flex;align-items:center;gap:9px;font-weight:700}
-.scf-tip kbd{display:inline-block;min-width:22px;height:20px;padding:0 4px;box-sizing:border-box;text-align:center;font:700 12px/16px Tahoma,Verdana,sans-serif;
-  background:#dfdfdf;border:2px solid;border-color:#fff #404040 #404040 #fff;box-shadow:1px 1px 0 #000}
-.scf-obj.tipaside{visibility:hidden}
+.scf-tip{z-index:9;transition:opacity .5s,transform .12s steps(3),top .2s}
+.scf-tip .m{flex:1;display:flex;flex-direction:column;gap:6px;padding-top:4px}
+.scf-tip .m span{display:flex;align-items:center;gap:9px;font-weight:600}
+.scf-tip .m span em{font-style:normal;margin-left:auto;padding-left:10px}
+.scf-tip kbd{display:inline-block;min-width:13px;padding:0 4px;text-align:center;font:600 12px/16px 'SCF Pixel',Tahoma,Verdana,sans-serif;color:#000;
+  background:#c0c0c0;border:2px solid;border-color:#fff #000 #000 #fff;box-shadow:inset -1px -1px #808080}
 `;
   document.head.appendChild(css);
   // the yellow triangle, drawn in pixels (generic, no system icon)
@@ -62,35 +66,41 @@
   if (document.body) mount(); else document.addEventListener('DOMContentLoaded', mount);
 
   let text = null, sub = '', held = false, swapT = 0, idleT = 0;
-  let AC = null;
-  function beep() {   // two short square blips, quiet
-    try {
-      if (!AC) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return; AC = new C(); }
-      if (AC.state !== 'running') { AC.resume(); if (AC.state !== 'running') return; }
-      const t0 = AC.currentTime, g = AC.createGain(); g.connect(AC.destination);
-      [[880, 0], [660, 0.09]].forEach(([f, d]) => {
-        const o = AC.createOscillator(); o.type = 'square'; o.frequency.value = f; o.connect(g);
-        o.start(t0 + d); o.stop(t0 + d + 0.07);
-      });
-      g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.035, t0 + 0.01); g.gain.setValueAtTime(0.035, t0 + 0.15); g.gain.linearRampToValueAtTime(0.0001, t0 + 0.18);
-    } catch (e) { /* no sound is fine */ }
+  // auto-hide: Settings 'autoHide' (js/settings.js; missing = on); 'still' = no key / mouse / wheel input for IDLE ms
+  const IDLE = 12000;
+  const autoHide = () => { try { const S = window.SCF_SETTINGS; const v = S && S.get ? S.get('autoHide') : undefined; return v !== false; } catch (e) { return true; } };
+  let still = false, stillT = 0;
+  function poke() {
+    clearTimeout(stillT); stillT = setTimeout(() => { if (!autoHide()) return; still = true; paint(); hideTip(); }, IDLE);
+    if (still) { still = false; paint(); }
   }
+  ['keydown', 'mousedown', 'mousemove', 'wheel', 'touchstart', 'pointerdown'].forEach((ev) => addEventListener(ev, poke, { passive: true, capture: true }));
+  addEventListener('scf-settings', () => { if (!autoHide() && still) { still = false; paint(); } if (!autoHide()) clearTimeout(tipT); poke(); });
+  // the tip sits under the objective when both are up, in the objective's own place when it is alone
+  function layout() {
+    if (!tipEl) return;
+    const objUp = el.classList.contains('on') && el.isConnected;
+    tipEl.style.top = objUp ? (el.offsetTop + el.offsetHeight + 8) + 'px' : '';
+  }
+  addEventListener('resize', layout);
+  poke();
   function paint() {
     mount();
-    const show = !!text && !held;
+    const show = !!text && !held && !still;
     el.classList.toggle('on', show);
+    layout();
     // after 14 s on the same text the title bar greys, like an unfocused window
     clearTimeout(idleT); el.classList.remove('idle');
     if (show) idleT = setTimeout(() => el.classList.add('idle'), 14000);
   }
   function set(t, s) {
     t = t == null || t === '' ? null : String(t); s = s == null ? '' : String(s);
-    if (t === text) { if (s !== sub) { sub = s; subL.textContent = s; } return; }   // same objective: only the small line changes
+    if (t === text) { if (s !== sub) { sub = s; subL.textContent = s; layout(); } return; }   // same objective: only the small line changes
     const was = !!text && el.classList.contains('on');
     text = t; sub = s; el.classList.remove('ok');
     clearTimeout(swapT);
     if (!t) { paint(); return; }
-    const put = () => { mainL.textContent = text; subL.textContent = sub; paint(); if (!held) beep(); };
+    const put = () => { mainL.textContent = text; subL.textContent = sub; still = false; poke(); paint(); };
     if (was) { el.classList.remove('on'); swapT = setTimeout(put, 160); }   // close, then a new dialog
     else put();
   }
@@ -100,7 +110,8 @@
   set.get = () => text;
   set.el = el;
   // a short tip, once, in the objective's place
-  let tipEl = null, tipT = 0;
+  var tipEl = null, tipT = 0;
+  function hideTip() { if (tipEl) { clearTimeout(tipT); tipEl.classList.remove('on'); } }
   set.tip = (title, rows, ms) => {
     mount();
     if (!tipEl) { tipEl = document.createElement('div'); tipEl.className = 'scf-obj scf-tip'; tipEl.setAttribute('role', 'status'); document.body.appendChild(tipEl); }
@@ -109,10 +120,11 @@
     const m = tipEl.querySelector('.m');
     for (const row of rows || []) {
       if (typeof row === 'string') { const r = document.createElement('span'); r.textContent = row; m.appendChild(r); continue; }
+      if (row[0] == null) { const r = document.createElement('span'); r.appendChild(document.createTextNode(row[1])); if (row[2] != null) { const c = document.createElement('em'); c.textContent = row[2]; r.appendChild(c); } m.appendChild(r); continue; }
       const [k, w] = row; const r = document.createElement('span'), kb = document.createElement('kbd'); kb.textContent = k; r.appendChild(kb); r.appendChild(document.createTextNode(w)); m.appendChild(r); }
-    clearTimeout(tipT); el.classList.add('tipaside'); beep();
-    requestAnimationFrame(() => tipEl.classList.add('on'));
-    tipT = setTimeout(() => { tipEl.classList.remove('on'); tipT = setTimeout(() => el.classList.remove('tipaside'), 600); }, ms || 5000);
+    clearTimeout(tipT); layout(); poke();
+    requestAnimationFrame(() => { layout(); tipEl.classList.add('on'); });
+    if (autoHide()) tipT = setTimeout(hideTip, ms || 5000);
   };
   // a page can opt out with ?noobj
   if (/[?&#]noobj\b/.test(location.search + location.hash)) { set.hold(true); set.hold = () => {}; }

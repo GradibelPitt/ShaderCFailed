@@ -34,6 +34,11 @@
   const blocks = document.createElement('div');
   blocks.style.cssText = 'position:absolute;top:2px;left:0;height:8px;width:36px;display:flex;gap:3px;will-change:transform';
   for (let i = 0; i < 3; i++) { const b = document.createElement('i'); b.style.cssText = 'display:block;width:10px;height:8px;border-radius:1px;background:linear-gradient(#7fa8ff,#2652d8 55%,#1c3fae)'; blocks.appendChild(b); }
+  // the blocks go round as a CSS animation, run by the browser's compositor: they keep moving even while the page is busy building a scene
+  // (user 2026-12-16: a still screen reads as the game having frozen)
+  const kf = document.createElement('style'); kf.textContent = '@keyframes scfloadbar{from{transform:translateX(-40px)}to{transform:translateX(156px)}}';
+  (document.head || document.documentElement).appendChild(kf);
+  blocks.style.animation = 'scfloadbar 1.5s linear infinite';
   bar.appendChild(blocks); el.appendChild(word); el.appendChild(bar);
   const mount = () => { if (!el.isConnected) (document.body || document.documentElement).appendChild(el); };
   mount(); if (!document.body) document.addEventListener('DOMContentLoaded', mount);
@@ -65,8 +70,6 @@
     raf = requestAnimationFrame(tick);
     const dt = lastF ? now - lastF : 0; lastF = now;
     if (dt) { recent.push(dt); if (recent.length > 30) recent.shift(); }
-    // the blocks go round on the clock, not on frames, so a stalled frame shows as a stall and nothing jumps
-    const k = ((now - L.t0) / 1500) % 1; blocks.style.transform = 'translateX(' + (-40 + k * 196).toFixed(1) + 'px)';
     const d = Math.max(0, Math.floor((now - L.t0) / 400) % 4); if (d !== dotsAt) { dotsAt = d; drawWord(d); }
     if (fading) return;
     const waiting = !pageLoaded() || !holdsReady();

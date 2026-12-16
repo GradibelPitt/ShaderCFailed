@@ -196,7 +196,7 @@ export function initCombat(T) {
     + '<svg width="36" height="30" viewBox="0 0 40 34" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" style="display:block;overflow:visible"><path d="M4 8h29v8H17l-2 3"/><path d="M8 16l-3 14h7l3-11"/><path d="M33 10h4" opacity=".6"/><path d="M14 19c0 3 2 4 4 4" opacity=".6"/></svg></div>'; };   // (no magazine: it never runs dry)
 
   /* ================= the pistol in your hands ================= */
-  const VM = { scene: new THREE.Scene(), cam: new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.01, 10), rig: new THREE.Group(), ready: false, P: null, H: null, flash: null, flashL: null, shells: [] };
+  const VM = { scene: new THREE.Scene(), cam: (() => { const c = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.01, 10); c.userData.fovUser = false; return c; })(), rig: new THREE.Group(), ready: false, P: null, H: null, flash: null, flashL: null, shells: [] };
   VM.scene.add(VM.cam); VM.cam.add(VM.rig); VM.rig.visible = false;
   // light, as it falls in the tower: red from the pods (from the wall, wherever that is as you turn), a little cold from above, flashes
   const L = { hemi: new THREE.HemisphereLight(0x1c2232, 0x2a0503, 0.35), pods: new THREE.DirectionalLight(0xff3d28, 1.6), sky: new THREE.DirectionalLight(0x9fb4ff, 0.12), lamp: new THREE.PointLight(0xbfd6ff, 0, 0, 0), rim: new THREE.DirectionalLight(0x8fb0ff, 0.3), flash: new THREE.DirectionalLight(0xb8c8ff, 0), muz: new THREE.PointLight(0xffb070, 0, 1.6, 2) };
@@ -219,7 +219,7 @@ export function initCombat(T) {
     const gL = await new GLTFLoader().loadAsync(T.modelPath + 'left.glb');
     const B = buildPistol(true), H = buildHands(gR, gL);
     VM.P = B; VM.H = H;
-    const gunRig = new THREE.Group(); gunRig.add(B.group); gunRig.add(H.group); VM.rig.add(gunRig); VM.gun = gunRig;
+    const gunRig = new THREE.Group(); gunRig.add(B.group); VM.rig.add(gunRig); VM.gun = gunRig;   // (no hands: the pistol alone, as in the sewer, one look everywhere; user 2026-12-16. H is still built for the reload's timing)
     B.group.add(VM.flash); VM.flash.position.set(0, GUN.boreY, -0.215); VM.flash.scale.setScalar(0.09);
     VM.ready = true;
   }).catch((e) => console.warn('hands', e));
@@ -512,6 +512,7 @@ export function initCombat(T) {
     bolts.push({ m, v, life: 3, whizz: false });
   }
   function boltTick(b, dt) {
+    if (window.SCF_BALLGUN && window.SCF_BALLGUN.drink(b.m.position)) { scene.remove(b.m); b.gone = true; return; }   // into the ball launcher's funnel
     const p0 = b.m.position.clone(); b.m.position.addScaledVector(b.v, dt); b.life -= dt;
     // hit you: the closest it came on this step, to your chest
     const me = chest(), seg = b.m.position.clone().sub(p0), tt = clamp(me.clone().sub(p0).dot(seg) / Math.max(seg.lengthSq(), 1e-6), 0, 1), cp = p0.clone().addScaledVector(seg, tt);
@@ -617,9 +618,11 @@ export function initCombat(T) {
     if (S.dead >= 0 || CINE.on || (HOOK.deep && HOOK.deep.locked())) return;
     if (window.SCF_INFHP && window.SCF_INFHP()) return;   // Admin settings: Unlimited health
     if (window.SCF_WATCH && window.SCF_WATCH.inv()) return;   // rewinding (the pocket watch): nothing touches you
+    if (window.SCF_STORY && window.SCF_STORY()) n = shepherdFight() ? 5 : 1;   // Story difficulty: the Black Tower and The Deep take 1 a hit, the Shepherd fight 5 (user 2026-12-16)
     S.hp -= n; S.hurtT = 1; S.lastHit = 0; S.shake = Math.max(S.shake, 0.9); SND.hurt(); if (from) { dmgFrom = from.clone(); dmgT = 1; } CP.hit(-0.6); CR.hit(rnd(-1, 1));
     if (S.hp <= 0) { S.hp = 0; S.dead = 0; prompt(null); }
   }
+  function shepherdFight() { return !!(HOOK.deep && HOOK.deep.on && window.__deep && window.__deep.D && window.__deep.D.phase === 'boss'); }
   function respawn() {
     if (HOOK.deep && HOOK.deep.on) { S.dead = -1; S.hp = 100; S.hurtT = 0; S.mag = MAG; S.reload = -1; S.slideLock = false; showAmmo(); HOOK.deep.respawn(); return; }   // (down there: at the last place you came to)
     endCine(); S.dead = -1; S.hp = 100; S.hurtT = 0;
@@ -636,7 +639,7 @@ export function initCombat(T) {
   const gunHeld = () => !window.Equip || !window.Equip.scene || window.Equip.sel() === 'pistol';
   if (window.Equip && window.Equip.scene) {
     window.Equip.define('pistol', { name: 'Pistol', icon: '<path d="M4 11h29v8H17l-2 3"/><path d="M8 19l-3 14h7l3-11"/><path d="M33 13h4" opacity=".6"/><path d="M14 22c0 3 2 4 4 4" opacity=".6"/>' });
-    window.Equip.scene({ items: () => (S.has ? ['pistol'] : []), only: ['watch'], sel: 'pistol' });
+    window.Equip.scene({ items: () => (S.has ? ['pistol'] : []), only: ['watch', 'ballgun'], sel: 'pistol' });   // (+ the ball launcher, js/ballgun.js, if you carry it)
   }
   let heldPrev = true;
   canvas.addEventListener('mousedown', (e) => { if (paused() || INTRO.on || CINE.on || (HOOK.deep && HOOK.deep.locked()) || document.pointerLockElement !== canvas || !gunHeld()) return; if (e.button === 0) { S.trig = true; fire(); } else if (e.button === 2) S.adsHeld = true; });
@@ -671,7 +674,7 @@ export function initCombat(T) {
     if (!window.SCF_G) return;
     window.SCF_G.setPages(() => {
       const ps = [T.basePage];
-      ps.push({ img: 'img/help-bt-lift.jpg', cap: 'the lift', t: 'The lift', b: '' });
+      ps.push({ book: 'blacktower/lift' });
       return ps;
     });
   }
@@ -684,14 +687,28 @@ export function initCombat(T) {
   const SPX = new Spring(16.5, 0.53), SPY = new Spring(17.6, 0.53), SPZ = new Spring(16.5, 0.53), SRX = new Spring(16, 0.5), SRY = new Spring(16, 0.5), SRZ = new Spring(14.8, 0.5);
   const KZ = new Spring(34, 0.68), KP = new Spring(30, 0.64), KY = new Spring(27, 0.7), KR = new Spring(27, 0.7);   // the gun's kick (quicker back, less wobble)
   const CP = new Spring(21, 0.6), CR = new Spring(18, 0.62);                                                     // the view's kick
-  const ADS_POSE = { x: 0, y: -0.0217, z: -0.125, rx: 0, ry: 0 }, SHOULDER = new V3(0.02, -0.2, 0.12), ZOOM = 1.35, ADS_T = 0.13;   // (the gun drawn right up to the eye and the view pushed in, so the hands sit low and the wrists are out of the picture)
+  const ADS_POSE = { x: 0, y: -0.0217, z: -0.125, rx: 0, ry: 0 }, SHOULDER = new V3(0.02, -0.2, 0.12), ZOOM = 1.6, ADS_T = 0.13;   // (the gun drawn right up to the eye and the view pushed in, so the hands sit low and the wrists are out of the picture)
   const FOV0 = camera.fov;
   // how wide the shots go (degrees): from the hip, wider moving and just after firing; down the sights, tight
   function spread() { const mv = clamp(Math.hypot(P.vel.x, P.vel.z) / 4.6, 0, 1), hip = lerp(1.3, 3.6, mv) + S.bloom + (P.ground ? 0 : 2); return lerp(hip, 0.12 + S.bloom * 0.08, S.ads); }
 
   /* ================= every frame ================= */
   for (let i = 0; i < PH_AT.length; i++) makePhage(i);
+  // The ball launcher (js/ballgun.js, user 2026-12-14): this page does not call the grapple's hook, so it says where you are every frame.
+  // strike(o, d, len): what a ball on its way strikes first. A drone dies of one ball; down in the deep, the deep says (towerdeep.js ball()).
+  const BALLW = { THREE, camera, drinks: true,   // (drinks: held to the funnel while it sucks, a drone's bolt goes in, js/ballgun.js drink)
+    get scene() { return HOOK.deep && HOOK.deep.on ? HOOK.deep.scene : scene; },
+    busy: () => INTRO.on || CINE.on || S.dead >= 0 || !!(HOOK.deep && HOOK.deep.locked()),
+    strike(o, d, len) {
+      if (HOOK.deep && HOOK.deep.on) return HOOK.deep.ball ? HOOK.deep.ball(o, d, len) : null;
+      let best = Math.min(rayCyl(o, d, 37.6, true), rayCyl(o, d, 4.45, false), phageHit(o, d), len + 1), hit = null;
+      for (const dr of drones) if (dr.dead < 0) { const tt = raySphere(o, d, dr.g.position, 0.5 * DSC); if (tt >= 0 && tt < best) { best = tt; hit = dr; } }
+      if (best > len) return null;
+      if (!hit) return { t: best, wall: true };
+      return { t: best, boss: false, hit(p) { hit.hp = Math.min(hit.hp, 1e-6); hurtDrone(hit, p); } };
+    } };
   function tick(dt, t) {
+    if (window.SCF_BALLGUN) window.SCF_BALLGUN.here(BALLW);
     const live = !INTRO.on;
     // out of the pod: the pistol is already in your hand (nothing to pick up)
     if (live && !S.has) give();
@@ -699,6 +716,7 @@ export function initCombat(T) {
     if (S.dead >= 0) { S.dead += dt; T.grade.uniforms.uDead.value = ease(S.dead / 1.1); if (S.dead > 2.6) respawn(); }
     else T.grade.uniforms.uDead.value = Math.max(0, T.grade.uniforms.uDead.value - dt * 0.8);
     S.lastHit += dt; if (S.lastHit > 5 && S.hp < 100 && S.dead < 0) S.hp = Math.min(100, S.hp + 9 * dt);
+    if (S.dead < 0 && window.SCF_STORY_REGEN && !shepherdFight()) S.hp = window.SCF_STORY_REGEN(S.hp, 100, S.lastHit, dt);   // Story difficulty: back sooner (not in the Shepherd fight)
     S.hurtT = Math.max(0, S.hurtT - dt * 1.6);
     T.grade.uniforms.uHurt.value = Math.max(S.hurtT * 0.9, (1 - S.hp / 100) * 0.75);
     HPB.update(dt, S.hp, 100); HPB.show(true); HPB.dim(INTRO.on || CINE.on);
@@ -739,7 +757,7 @@ export function initCombat(T) {
     // the crosshair, and where a hit came from
     if (S.has && live && !CINE.on && S.dead < 0) {
       XH.style.display = 'block'; XH.style.opacity = String(Math.max(0, 1 - S.ads * 2.2) * (VM.run > 0.5 ? 0.25 : 1));
-      const gap = 3 + Math.tan(spread() * DEG) / Math.tan(camera.fov * DEG / 2) * innerHeight / 2;
+      const gap = 3 + Math.tan(spread() * DEG) / Math.tan((camera.fovEff || camera.fov) * DEG / 2) * innerHeight / 2;
       let foe = false; { const o = camera.getWorldPosition(new V3()), d = camera.getWorldDirection(new V3()); for (const dr of drones) if (dr.dead < 0 && raySphere(o, d, dr.g.position, 0.6 * DSC) >= 0) foe = true; if ((HOOK.deep && HOOK.deep.on) && HOOK.deep.foe(o, d)) foe = true; }
       crosshair(gap, foe);
     } else XH.style.display = 'none';
@@ -826,7 +844,7 @@ export function initCombat(T) {
     tick,
     get frozen() { return S.dead >= 0 || CINE.on; },
     get cine() { return CINE.on; },
-    state: S, phages, drones, fire, take, callLift, respawn, VM, damage, hook: HOOK, gunDmg: GUN_DMG, ammoEl: AMMO,
+    state: S, phages, drones, shootBolt, fire, take, callLift, respawn, VM, damage, hook: HOOK, gunDmg: GUN_DMG, ammoEl: AMMO,
     lamp(on, k) { LAMP.visible = on; if (on) LAMP.position.copy(btnAt(k)); },
   };
 }

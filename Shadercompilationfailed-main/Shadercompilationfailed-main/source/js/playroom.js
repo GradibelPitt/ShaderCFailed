@@ -6,6 +6,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import './bloomguard.js';   // (a NaN pixel in the picture can no longer bloom into a black square over the view)
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { MeshBVH } from 'three-mesh-bvh';
 import { buildRiverHall } from './riverhall.js';
@@ -686,13 +687,13 @@ let lifebuoy;
   // handrails
   for (const x of [-2.1, 2.1]) {
     const c = new THREE.CatmullRomCurve3([new V3(x, 0, 9.35), new V3(x, 0.75, 9.4), new V3(x, 0.95, 9.75), new V3(x, 0.7, 10.3), new V3(x, -0.1, 11.2), new V3(x, -0.9, 11.55), new V3(x, -1.25, 11.6)]);
-    add(new THREE.TubeGeometry(c, 60, 0.028, 12), M.chrome);
+    add(new THREE.TubeGeometry(c, 60, 0.028, 12), M.chrome, 0, 0, 0, { col: true });   // solid (user 2026-12-14: you swam through it)
   }
   lifebuoy = add(new THREE.TorusGeometry(0.36, 0.11, 18, 44), M.orange, -2.3, WATER_Y + 0.03, 17.6, { rx: Math.PI / 2 });
   const rg = new THREE.CapsuleGeometry(0.2, 1.1, 8, 28); rg.rotateZ(Math.PI / 2);
-  add(rg, M.pink, -5.9, 0.2, 13.2, { ry: 0.25 }); add(rg, M.ygPad, -5.75, 0.2, 13.75, { ry: 0.12 });
-  rbox(0.5, 0.045, 0.32, 0.02, M.mintPad, 5.6, 0.023, 19.4, { ry: 0.4, col: false });
-  rbox(0.5, 0.045, 0.32, 0.02, M.orange, 5.3, 0.023, 19.9, { ry: -0.3, col: false });
+  add(rg, M.pink, -5.9, 0.2, 13.2, { ry: 0.25, col: true }); add(rg, M.ygPad, -5.75, 0.2, 13.75, { ry: 0.12, col: true });
+  rbox(0.5, 0.045, 0.32, 0.02, M.mintPad, 5.6, 0.023, 19.4, { ry: 0.4 });
+  rbox(0.5, 0.045, 0.32, 0.02, M.orange, 5.3, 0.023, 19.9, { ry: -0.3 });
 })();
 
 /* ------------------------------------------------------------------ */
@@ -761,7 +762,7 @@ const mazeMat = new THREE.ShaderMaterial({
   }`,
 });
 const mazePipeMat = mazeMat.clone(); mazePipeMat.uniforms = mazeUni; mazePipeMat.side = THREE.BackSide;
-PF = makePoolFlood({ scene, camera, addCollider, std, RX, H, Z0, Z1, Z2, WATER_Y, PX, PZ0, PZ1, PSTEP, PSHALLOW, PDEEP, CAUSTIC, mazeMat, SAVE: window.SCF_SAVE || { get: () => undefined, set() {} },
+PF = makePoolFlood({ wet: TUN.map((t) => t.ix ? [Math.min(t.mx, t.mx + t.ix * TLEN) - 0.1, Math.max(t.mx, t.mx + t.ix * TLEN) + 0.1, t.mz - 0.9, t.mz + 0.9] : [t.mx - 0.9, t.mx + 0.9, Math.min(t.mz, t.mz + t.iz * TLEN) - 0.1, Math.max(t.mz, t.mz + t.iz * TLEN) + 0.1]), scene, camera, addCollider, std, RX, H, Z0, Z1, Z2, WATER_Y, PX, PZ0, PZ1, PSTEP, PSHALLOW, PDEEP, CAUSTIC, mazeMat, SAVE: window.SCF_SAVE || { get: () => undefined, set() {} },
   lampXZ: [LAMP1, LAMP2, LAMP3], door: SDOOR, hole: CEIL_HOLE, ceilMat: poolCeilMat, pixelRatio: () => renderer.getPixelRatio(),
   audio: () => (AC ? { AC, out: acOut, rev: acRev } : null),
   fade: (k) => { pfFade = k; },
@@ -822,7 +823,8 @@ let pfFade = 0;
   const H2 = y1 - y0, WT = 0.07, WH = WT / 2;   // WT: how thick the walls are
   for (let c = 0; c < NX * NZ; c++) {
     const i = c % NX, j = (c / NX) | 0, xa = x0 + i * C, za = z0 + j * C;
-    if (c === SDOOR.back) { const d = WT / 2 + SDOOR.slab; quad([xa, y0, za + d], [C, 0, 0], [0, 0, C - d], [0, 1, 0], c); }   // (no floor under the slab: the shaft to the slot room goes down through it)
+    if (c === SDOOR.back) { const d = WT / 2 + SDOOR.slab; quad([xa, y0, za + d], [C, 0, 0], [0, 0, C - d], [0, 1, 0], c);
+      quad([xa, y0, za], [WH, 0, 0], [0, 0, d], [0, 1, 0], c, 1); quad([xa + C - WH, y0, za], [WH, 0, 0], [0, 0, d], [0, 1, 0], c, 1); }   // (and the thin strips either side of the slab's foot: no slit of void there)   // (no floor under the slab: the shaft to the slot room goes down through it)
     else quad([xa, y0, za], [C, 0, 0], [0, 0, C], [0, 1, 0], c);            // floor
     if (c !== far) quad([xa, y1, za], [C, 0, 0], [0, 0, C], [0, -1, 0], c);           // ceiling
     else {   // the dead end with the gun: its ceiling has the square mouth of the shaft in the middle
@@ -853,7 +855,7 @@ let pfFade = 0;
   // the way in: the entrance cell's front wall with a round hole where the pipe comes through
   {
     const xa = x0 + IN * C, sh = new THREE.Shape(); sh.moveTo(xa + WH, y0); sh.lineTo(xa + C - WH, y0); sh.lineTo(xa + C - WH, y1); sh.lineTo(xa + WH, y1); sh.closePath();
-    const hole = new THREE.Path(); hole.absarc(GR.x, GR.y, GR.r, 0, Math.PI * 2, true); sh.holes.push(hole);
+    const hole = new THREE.Path(); hole.absarc(GR.x, GR.y, GR.r - 0.003, 0, Math.PI * 2, true); sh.holes.push(hole);   // (3 mm inside the pipe: a sliver of void showed round the edge where the two polygons didn't meet)
     const g = new THREE.ShapeGeometry(sh, 24).toNonIndexed(), pa = g.attributes.position.array, cp = [];
     for (let k = 0; k < pa.length; k += 9) {
       const v = [0, 1, 2].map((m) => [pa[k + m * 3], pa[k + m * 3 + 1], z0 + WH]);
@@ -924,7 +926,7 @@ let pfFade = 0;
     const dr = new THREE.Mesh(new THREE.TorusGeometry(GR.r + 0.005, 0.014, 10, 40), rim); dr.position.copy(door.position); pivot.add(dr);
     const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.12, 12), rim); pivot.add(hinge);
     grate.glow = [door.material, rim]; for (const m of grate.glow) { m.emissive = new THREE.Color(0xd8fff0); m.emissiveIntensity = 0; }   // a faint slow shimmer so it can be found (see frame)
-    grate.pivot = pivot; pivot.rotation.y = -1.95 * grate.t;   // shut flat against the wall, or (once opened) hanging open out into the pool
+    grate.pivot = pivot; grate.leaf = door; pivot.rotation.y = -1.95 * grate.t;   // shut flat against the wall, or (once opened) hanging open out into the pool
     for (const m of [door, dr, hinge]) { m.castShadow = true; m.receiveShadow = true; }
     // the opening is wide enough for you at your usual size, and for the shrunk you
   }
@@ -1079,6 +1081,34 @@ function tryMantle(dx, dz) {
 }
 // the first time in the water (once per save, user 2026-12-13): a Tips box where the objective sits, C to dive, then it fades (js/objective.js)
 function diveTip() { if (SAVE.get('tipDive') || !window.SCF_OBJ || !SCF_OBJ.tip) return; SAVE.set('tipDive', 1); SCF_OBJ.tip('Tips', [['C', 'Dive']], 5000); }
+// The pool's moving things are solid too (user 2026-12-14): the lifebuoy bobbing on the water (a ring, its tube 0.11 thick) and the round
+// door's mesh leaf (a disc, shut or hanging open). They move, so they can't go in the BVH: the player's capsule is pushed out of them here.
+// Returns true when that pushed you up onto one (you are standing on it).
+const _pq = new V3(), _pn = new V3(), _pc = new V3(), _pw = new V3();
+function poolPropsPush(p, v, r, top) {
+  let up = false;
+  const push = (qx, qy, qz, sy, min) => {   // the capsule's axis point at height sy vs the nearest point (qx, qy, qz) of a prop: keep min apart
+    let ex = p.x - qx, ey = sy - qy, ez = p.z - qz; const d = Math.hypot(ex, ey, ez); if (d >= min) return;
+    if (d < 1e-5) { ex = 0; ey = 1; ez = 0; } else { ex /= d; ey /= d; ez /= d; }
+    const k = min - d; p.x += ex * k; p.y += ey * k; p.z += ez * k;
+    const dot = v.x * ex + v.y * ey + v.z * ez; if (dot < 0) { v.x -= ex * dot; v.y -= ey * dot; v.z -= ez * dot; }
+    if (ey > 0.6) up = true;
+  };
+  for (let i = 0; i <= 4; i++) {
+    const sy = () => p.y + r + (top - r) * i / 4;
+    if (lifebuoy && lifebuoy.visible) {   // the ring lies flat: its middle circle, 0.36 across, round the buoy's centre
+      const c = lifebuoy.position, ax = p.x - c.x, az = p.z - c.z, dh = Math.hypot(ax, az) || 1e-4;
+      if (Math.abs(sy() - c.y) < 0.11 + r + 0.05 && dh < 0.36 + 0.11 + r + 0.05) push(c.x + ax / dh * 0.36, c.y, c.z + az / dh * 0.36, sy(), 0.11 + r);
+    }
+    if (grate.leaf) {   // the leaf: a thin disc, GR.r across
+      const m = grate.leaf.matrixWorld; _pc.setFromMatrixPosition(m); _pn.set(0, 0, 1).transformDirection(m);
+      _pq.set(p.x, sy(), p.z); if (_pq.distanceToSquared(_pc) > (GR.r + r + 0.1) ** 2) continue;
+      _pw.copy(_pq).sub(_pc); _pw.addScaledVector(_pn, -_pw.dot(_pn)); const wl = _pw.length(); if (wl > GR.r) _pw.multiplyScalar(GR.r / wl);
+      push(_pc.x + _pw.x, _pc.y + _pw.y, _pc.z + _pw.z, sy(), r + 0.008);
+    }
+  }
+  return up;
+}
 function collidePlayer(dt) {
   const p = player.pos, v = player.vel, r = PR; _capR = r;
   const top = Math.max(player.h - r, r + 0.005);
@@ -1089,6 +1119,7 @@ function collidePlayer(dt) {
   let grounded = dy > Math.abs(dt * v.y * 0.25);
   p.x += dx; p.y += dy; p.z += dz;
   const gy = groundMin(p.x, p.z) - 0.01; if (p.y < gy) { p.y = gy; grounded = true; }
+  if (poolPropsPush(p, v, r, top)) grounded = true;
   const len = Math.hypot(dx, dy, dz);
   if (grounded) { if (v.y < 0) v.y = 0; }
   else if (len > 1e-6) { const nx = dx / len, ny = dy / len, nz = dz / len, dot = v.x * nx + v.y * ny + v.z * nz; if (dot < 0) { v.x -= nx * dot; v.y -= ny * dot; v.z -= nz * dot; } }
@@ -1220,6 +1251,33 @@ function portalPlayer() {
   v.x = vx; v.z = vz; player.yaw += d; heldSnap = true;
 }
 const GR_SCENE = { THREE, scene: scene, camera };   // for the grapple launcher (js/grapple.js)
+// and for the ball launcher (js/ballgun.js, which finds this scene through the grapple's hook): the pit's balls, its flying balls (copied
+// into the mirror: MIR.live below), the walls, and whether the picture is the mirror's (then the launcher's mouth is on the other side)
+const BGFX = new THREE.Group(); scene.add(BGFX);
+GR_SCENE.fx = BGFX; GR_SCENE.flip = () => !!(MIR && MIR.on);
+GR_SCENE.ray = (o, d, far) => { _bgRay.origin.copy(o); _bgRay.direction.copy(d); const h = bvh.raycastFirst(_bgRay, THREE.DoubleSide, 0, far); return h ? h.distance : Infinity; };
+GR_SCENE.balls = {
+  near(o, d, maxD, cosA, skip) {
+    let best = -1, bd = maxD;
+    for (let i = 0; i < NB; i++) {
+      if (bgone[i] || bfix[i] || i === held || (skip && skip.has(i))) continue; const k = i * 3, x = bp[k] - o[0], y = bp[k + 1] - o[1], z = bp[k + 2] - o[2], L = Math.hypot(x, y, z);
+      if (L > bd || L < 0.05) continue; if ((x * d[0] + y * d[1] + z * d[2]) / L < cosA) continue; best = i; bd = L;
+    }
+    return best;
+  },
+  at: (i) => [bp[i * 3], bp[i * 3 + 1], bp[i * 3 + 2]],
+  colour: (i) => [0xd993c2, 0xc4d232, 0x7fe3a8, 0xe8742e, 0xe8eee8][ballPal[i]] || 0xe8eee8,
+  spare(busy) { for (let i = 0; i < NB; i++) if (bgone[i] && !(busy && busy.has(i))) return i; return -1; },
+  land(i, p, v) {   // a fired ball (user 2026-12-16): back in the room where it hit, falling, to be picked up or sucked up again
+    if (!bgone[i]) return; bgone[i] = 0; const o = i * 3; bp[o] = p[0]; bp[o + 1] = p[1]; bp[o + 2] = p[2]; bv[o] = v[0]; bv[o + 1] = v[1]; bv[o + 2] = v[2];
+    bscl[i] = 1; bsleep[i] = 0; bcalm[i] = 0; ballMaxV2 = Math.max(ballMaxV2, v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); ballDirty = true; goneSave();
+  },
+  take(i) {   // gone for good; the balls that lay round it settle into the gap
+    if (held === i) held = -1; const x = bp[i * 3], y = bp[i * 3 + 1], z = bp[i * 3 + 2]; goneHide(i); goneSave();
+    for (let j = 0; j < NB; j++) if (bsleep[j] && Math.abs(bp[j * 3] - x) < 0.3 && Math.abs(bp[j * 3 + 2] - z) < 0.3 && bp[j * 3 + 1] > y - 0.1) wake(j);
+  },
+};
+const _bgRay = new THREE.Ray();
 function updatePlayer(dt) {
   if (player.frozen) return;
   { const kt = small ? 0.42 : 1; if (scaleK !== kt) setScale(Math.abs(kt - scaleK) < dt * 1.6 ? kt : scaleK + Math.sign(kt - scaleK) * dt * 1.6); }   // the size gun: ease to the new size
@@ -1243,7 +1301,7 @@ function updatePlayer(dt) {
   }
   if (player.mode === 'sit') { if (keys.KeyW || keys.KeyS || keys.KeyA || keys.KeyD || keys.Space) standUp(); }
   else if (player.mode === 'ride') updateRide(dt);
-  else { const n = 4; for (let i = 0; i < n; i++) { if (player.mode !== 'walk' || player.mantle) break; stepPlayer(dt / n); } if (player.mode === 'walk' && !mirrorSlide()) { portalPlayer(); grateBlock(dt); grateAssist(dt); shaftAssist(dt); if (RH.warp(player.pos)) heldSnap = true; RH.blockDoor(player.pos, PR); riverPortal(); } }
+  else { const n = 4; for (let i = 0; i < n; i++) { if (player.mode !== 'walk' || player.mantle) break; stepPlayer(dt / n); } if (player.mode === 'walk') boardBlock(); if (player.mode === 'walk' && !mirrorSlide()) { portalPlayer(); grateBlock(dt); grateAssist(dt); shaftAssist(dt); if (RH.warp(player.pos)) heldSnap = true; RH.blockDoor(player.pos, PR); riverPortal(); } }
   // crouch height
   let target = player.mode === 'sit' ? H_CROUCH * 1.2 : player.crouch ? H_CROUCH : H_STAND;   // (sitting on the lounger: low)
   if (target > player.h + 0.01 && player.mode === 'walk' && !player.swim && !canStand()) target = player.h;
@@ -1258,7 +1316,7 @@ function roomAt(y, k) {
   _box.makeEmpty(); _box.expandByPoint(_seg.start); _box.expandByPoint(_seg.end); _box.min.addScalar(-_capR); _box.max.addScalar(_capR);
   bvh.shapecast(capTest); return !_capBlocked && !segPierced();
 }
-window.__pr = { player, RH, climbOut };   // a handle for testing from the console
+window.__pr = { player, RH, climbOut, get ptl() { return PTL; } };   // a handle for testing from the console
 window.__sizeGunScene = {
   can(toSmall) {
     if (awayStore) return !!window.__storeSize && window.__storeSize.can(toSmall);   // in the cinema, that scene has the say
@@ -1277,29 +1335,32 @@ window.__sizeGunScene = {
 const epEl = document.getElementById('ep'), _bp = new V3();
 // The welcome booklet is now the G book's first pages here: in the pool itself (not up the shaft, not through the glass, not off in the store).
 // Until this save has opened the G book once, a line low on the screen says to press G (older saves that read the booklet count as read).
-// the G book's pages here (user 2026-12-10: pictures, not instructions): what there is to find in the room, one photo each
+// the G book's pages here: one photo each, with its words back (user 2026-12-16); photos + words in source/book/02_playroom/
 const POOL_PAGES = [
-  { img: 'img/help-play-balls.jpg', cap: 'the ball pit', t: 'Balls', b: '' },
-  { img: 'img/help-play-slide.jpg', cap: 'the slide', t: 'The slide', b: '' },
-  { img: 'img/help-play-tube.jpg', cap: 'the low pink tube', t: 'The pink tube', b: '' },
-  { img: 'img/help-play-pool.jpg', cap: 'the pool', t: 'The pool', b: '' },
+  { book: 'playroom/balls' },
+  { book: 'playroom/slide' },
+  { book: 'playroom/tube' },
+  { book: 'playroom/pool' },
 ];
 const inPool = () => !awayStore && RH.k < 0.5 && !(MIR && MIR.on);
 if (window.SCF_G) window.SCF_G.setPages(() => (inPool() ? POOL_PAGES : []));
-{ const st = document.createElement('style'); st.textContent = "#gmenu .gbFun{font-size:26px;color:#c2478f;margin-top:12px}#gmenu .gbDots{display:flex;gap:8px;justify-content:center;margin-top:10px}#gmenu .gbDots i{width:20px;height:20px;border-radius:50%;display:block}"
-  + "#ghint{position:fixed;left:50%;bottom:calc(22vh + env(safe-area-inset-bottom));transform:translateX(-50%);padding:10px 56px;background:linear-gradient(90deg,transparent,rgba(0,0,0,.38) 25%,rgba(0,0,0,.38) 75%,transparent);color:#e8dcd8;font:400 15px/1.4 'Segoe UI',system-ui,sans-serif;letter-spacing:.12em;text-shadow:0 0 6px rgba(0,0,0,.9);white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .8s;z-index:8}"
-  + "#ghint.on{opacity:1}#ghint kbd{display:inline-block;min-width:12px;padding:3px 6px;margin:0 6px;text-align:center;border:1px solid rgba(255,230,220,.6);background:rgba(10,8,10,.55);color:#fff;font:600 12px/1 'Segoe UI',system-ui,sans-serif;letter-spacing:0}";
+{ const st = document.createElement('style'); st.textContent = "#gmenu .gbFun{font-size:26px;color:#c2478f;margin-top:12px}#gmenu .gbDots{display:flex;gap:8px;justify-content:center;margin-top:10px}#gmenu .gbDots i{width:20px;height:20px;border-radius:50%;display:block}";
   document.head.appendChild(st); }
-const gHintEl = document.createElement('div'); gHintEl.id = 'ghint'; gHintEl.innerHTML = 'Press <kbd class="gk">G</kbd> for help'; document.body.appendChild(gHintEl);
+// user 2026-12-14: the old "Press G for help" line is now a Tips box (js/objective.js SCF_OBJ.tip), once per visit, until the G book has been opened here
+let gTipT = 0, gTipDone = false;
 let gRead = !!SAVE.get('gRead') || (Array.isArray(SAVE.get('found')) && SAVE.get('found').includes('pool.book'));
 function gHint() {
   if (!gRead && window.SCF_G && window.SCF_G.isOpen() && inPool()) { gRead = true; SAVE.set('gRead', true); }
-  const on = !gRead && inPool() && !player.frozen && !(window.SCF_LOADING && window.SCF_LOADING.active);
-  if (gHintEl.classList.contains('on') !== on) gHintEl.classList.toggle('on', on);
+  if (gTipDone) return;
+  const on = !gRead && inPool() && !player.frozen && !(window.SCF_LOADING && window.SCF_LOADING.active) && !(window.SCF_G && window.SCF_G.isOpen());
+  gTipT = on ? gTipT + 1 / 60 : 0;
+  if (gTipT < 1.5 || !window.SCF_OBJ || !window.SCF_OBJ.tip) return;
+  gTipDone = true; window.SCF_OBJ.tip('Tips', [['G', 'Help']], 6000);
 }
 function interact() {
   if (player.frozen) return;
   if (gunNear()) { takeGun(); return; }
+  if (ballgunNear()) { takeBallgun(); return; }
   if (grateNear()) { openGrate(); return; }
   if (RH.doorNear(camera.position, camera.getWorldDirection(_cd))) { openRiverDoor(); return; }
   if (PF.interact()) return;   // a ball into its slot, the lever (js/poolflood.js)
@@ -1340,9 +1401,15 @@ let ballDirty = false;
   } }
   ballMesh.instanceColor.needsUpdate = true;
 }
+// the ball launcher (js/ballgun.js) takes balls away for good: SCF_SAVE ballGone.pool = their numbers. A gone ball sits far below the
+// room, asleep, drawn at size 0 (so in the mirror's copy too), and nothing here picks it, fixes it in a slot or floats it up again.
+const bgone = new Uint8Array(NB);
+function goneSave() { const g = SAVE.get('ballGone'), o = g && typeof g === 'object' ? Object.assign({}, g) : {}; const a = []; for (let i = 0; i < NB; i++) if (bgone[i]) a.push(i); o.pool = a; SAVE.set('ballGone', o); }
+function goneHide(i) { bgone[i] = 1; const o = i * 3; bp[o] = 0; bp[o + 1] = -60; bp[o + 2] = 0; bv[o] = bv[o + 1] = bv[o + 2] = 0; bsleep[i] = 1; bscl[i] = 0; ballDirty = true; }
+{ const g = SAVE.get('ballGone'), a = g && Array.isArray(g.pool) ? g.pool : []; for (const i of a) if (i >= 0 && i < NB) goneHide(i | 0); }
 let ballsAwake = NB, ballMaxV2 = 0, thrown = -1, thrownT = 0;
 const BG = 8, THROW = 15;   // light plastic balls, strong throw: reaches the slide hole from anywhere in the pit
-function wake(i) { if (bfix[i]) return; bsleep[i] = 0; bcalm[i] = 0; }
+function wake(i) { if (bfix[i] || bgone[i]) return; bsleep[i] = 0; bcalm[i] = 0; }
 const bIn = new Uint8Array(NB), bOut = new Uint8Array(NB), bcol = new Float32Array(ballMesh.instanceColor.array);
 function tintBall(i, f) { const a = ballMesh.instanceColor.array, o = i * 3; a[o] = bcol[o] * f; a[o + 1] = bcol[o + 1] * f; a[o + 2] = bcol[o + 2] * f; ballMesh.instanceColor.needsUpdate = true; }
 function ballStep(dt) {
@@ -1441,7 +1508,7 @@ function syncBalls() { const a = ballMesh.instanceMatrix.array; ballDirty = fals
 const _cd = new V3();
 function pickBall() {
   camera.getWorldDirection(_cd); const c = camera.position; let best = -1, bt = 1.6;
-  for (let i = 0; i < NB; i++) { const o = i * 3, ox = bp[o] - c.x, oy = bp[o + 1] - c.y, oz = bp[o + 2] - c.z, t = ox * _cd.x + oy * _cd.y + oz * _cd.z; if (t < 0.06 || t > bt) continue; const d2 = ox * ox + oy * oy + oz * oz - t * t; if (d2 < BR * BR * 3.2) { bt = t; best = i; } }
+  for (let i = 0; i < NB; i++) { if (bgone[i]) continue; const o = i * 3, ox = bp[o] - c.x, oy = bp[o + 1] - c.y, oz = bp[o + 2] - c.z, t = ox * _cd.x + oy * _cd.y + oz * _cd.z; if (t < 0.06 || t > bt) continue; const d2 = ox * ox + oy * oy + oz * oz - t * t; if (d2 < BR * BR * 3.2) { bt = t; best = i; } }
   return best;
 }
 function throwBall() {
@@ -1728,6 +1795,8 @@ function updateGlitch(now) {
     if (GL.on) glitchMark(); GB.r = GL.on ? 1.2 + 14 * GL.k * GL.k : 0; GB.mag = GL.on ? 0.06 + 0.3 * GL.k : 0; GL.mine = true;
   } else if (GL.mine && !story) { GB.r = 0; GB.mag = 0; GL.mine = false; GL.on = false; }
 }
+const LEVER_DIM = [0, 0.93, 0.6];   // per lamp (LAMP1 playroom, LAMP2 / LAMP3 pool hall): how far it goes down while the lever waits
+let leverDim = false;
 function updateDread(dt, now) {
   updateGlitch(now);
   const wild = dread >= 2 && !leaving;
@@ -1738,6 +1807,12 @@ function updateDread(dt, now) {
       L.ra.intensity = L.b[0] * L.f; L.sp.intensity = L.b[1] * L.f; L.bounce.intensity = L.b[2] * L.f; L.p.material.color.copy(L.c).multiplyScalar(L.f);
     }
     if (hum) hum.g.gain.value = Math.max(hum.g.gain.value, 0.0001);
+  }
+  // the lever is up and not yet pulled (user 2026-12-15): the pool hall's two lamps go down (PF.lever.k, eased in js/poolflood.js) so its glow stands out; otherwise as before
+  const lk = PF.lever.k || 0;
+  if (lk > 0 || leverDim) {
+    leverDim = lk > 0;
+    lamps.forEach((L, i) => { const m = 1 - lk * LEVER_DIM[i], f = (wild ? L.f : 1) * m; L.ra.intensity = L.b[0] * f; L.sp.intensity = L.b[1] * f; L.bounce.intensity = L.b[2] * f; L.p.material.color.copy(L.c).multiplyScalar(Math.max(f, 0.04)); });
   }
   const target = wild ? 0.45 + 0.55 * grade.uniforms.uGray.value : 0;
   grade.uniforms.uNoise.value += (target - grade.uniforms.uNoise.value) * Math.min(1, dt * 1.5);
@@ -1981,10 +2056,16 @@ const grade = new ShaderPass({
   float hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
   void main(){
     vec2 uv = vUv;
-    uv += uUnder * 0.0035 * vec2(sin(uv.y * 28.0 + uTime * 2.1), cos(uv.x * 24.0 + uTime * 1.7));
+    uv += uUnder * 0.0024 * vec2(sin(uv.y * 17.0 + uTime * 1.6), cos(uv.x * 14.0 + uTime * 1.3));
     vec2 c = uv - 0.5; float r2 = dot(c, c);
     vec2 d = c * (0.0006 + r2 * 0.005);
     vec3 col = vec3(texture2D(tDiffuse, uv - d).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv + d).b);
+    if (uUnder > 0.001) {   // under water nothing is razor sharp (user 2026-12-16): a soft 8-tap blur, wider toward the edges, calms fine tile grids
+      vec2 o = (0.0011 + r2 * 0.004) * vec2(1.0, 1.6) * uUnder; vec3 s = vec3(0.0);
+      s += texture2D(tDiffuse, uv + vec2(o.x, 0.0)).rgb + texture2D(tDiffuse, uv - vec2(o.x, 0.0)).rgb + texture2D(tDiffuse, uv + vec2(0.0, o.y)).rgb + texture2D(tDiffuse, uv - vec2(0.0, o.y)).rgb;
+      s += texture2D(tDiffuse, uv + o * 0.7).rgb + texture2D(tDiffuse, uv - o * 0.7).rgb + texture2D(tDiffuse, uv + vec2(o.x, -o.y) * 0.7).rgb + texture2D(tDiffuse, uv + vec2(-o.x, o.y) * 0.7).rgb;
+      col = mix(col, (col * 2.0 + s) / 10.0, 0.85 * uUnder);
+    }
     float l = dot(col, vec3(0.299, 0.587, 0.114));
     col = mix(vec3(l), col, 0.95);
     col *= vec3(0.91, 1.02, 0.93);                                   // green cast of the reference
@@ -2009,6 +2090,86 @@ addEventListener('resize', () => {
 });
 
 /* ------------------------------------------------------------------ */
+/* the slide tunnels as live portals (user 2026-12-15)                 */
+/* ------------------------------------------------------------------ */
+// Look down either tunnel and, where it folds into the other one (PORTAL_D in), you see the other tunnel's mouth and the room behind it,
+// drawn live from over there. Walking through is still portalPlayer(); the balls are untouched. This only draws the view.
+// Each portal is a small open box just past the fold, drawn from the inside (so the eye's near plane can touch it), showing a second
+// picture of the scene by screen position. That picture is taken from the camera carried through the fold, with its near plane bent
+// onto the far fold (oblique clip) so nothing between it and the fold gets in the way.
+const PTL = (() => {
+  const W2 = 0.58, Y0 = 1.92, Y1 = 3.0, DEP = 0.6, SC = 0.8;
+  const pcam = new THREE.PerspectiveCamera(); pcam.rotation.order = 'YXZ';
+  const _sz = new THREE.Vector2(), _pm = new THREE.Matrix4(), _fr = new THREE.Frustum(), _pl = new THREE.Plane(), _cv = new THREE.Vector4(), _q = new THREE.Vector4(), _uc = new V3();
+  const P = TUN.map((a, k) => {
+    const b = TUN[1 - k], d = b.yawIn + Math.PI - a.yawIn;
+    const pa = new V3(a.mx + a.ix * PORTAL_D, 0, a.mz + a.iz * PORTAL_D), pb = new V3(b.mx + b.ix * PORTAL_D, 0, b.mz + b.iz * PORTAL_D);
+    const M = new THREE.Matrix4().makeTranslation(pb.x, 0, pb.z).multiply(new THREE.Matrix4().makeRotationY(d)).multiply(new THREE.Matrix4().makeTranslation(-pa.x, 0, -pa.z));
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(new V3(-b.ix, 0, -b.iz), pb);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { tMap: { value: null }, uRes: { value: new THREE.Vector2(1, 1) } },
+      vertexShader: `void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `uniform sampler2D tMap; uniform vec2 uRes; void main(){ gl_FragColor = vec4(texture2D(tMap, gl_FragCoord.xy / uRes).rgb, 1.0); }`,
+      side: THREE.BackSide,
+    });
+    const along = Math.abs(a.ix) > 0.5;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(along ? DEP : 2 * W2, Y1 - Y0, along ? 2 * W2 : DEP), mat);
+    mesh.position.set(pa.x + a.ix * DEP / 2, (Y0 + Y1) / 2, pa.z + a.iz * DEP / 2); mesh.visible = false; mesh.userData.noGlitch = true; scene.add(mesh); mesh.updateMatrixWorld();
+    const box = new THREE.Box3().setFromObject(mesh);
+    return { a, M, plane, mat, mesh, box, rt: null };
+  });
+  // can the eye see portal k? (in its tunnel, or in the room looking through the hole at it)
+  function sees(k) {
+    const { a, box } = P[k], c = camera.position;
+    if (!_fr.intersectsBox(box)) return false;
+    const s = (c.x - a.mx) * a.ix + (c.z - a.mz) * a.iz, u = (c.x - a.mx) * -a.iz + (c.z - a.mz) * a.ix;
+    if (s > PORTAL_D) return false;                                         // (only in free fly)
+    if (s >= -0.05) return Math.abs(u) < 0.75 && c.y > 1.8 && c.y < 3.2;
+    if (Math.abs(c.x) > RX || c.z < Z0 || c.z > Z2 || c.y > H) return false;   // anywhere else, walls in between
+    let u0 = 1e9, u1 = -1e9, y0 = 1e9, y1 = -1e9;                            // the portal's face seen through the wall plane
+    for (const uu of [-W2, W2]) for (const yy of [Y0, Y1]) {
+      const t = -s / (PORTAL_D - s), pu = u + (uu - u) * t, py = c.y + (yy - c.y) * t;
+      u0 = Math.min(u0, pu); u1 = Math.max(u1, pu); y0 = Math.min(y0, py); y1 = Math.max(y1, py);
+    }
+    return u1 > -0.56 && u0 < 0.56 && y1 > 1.9 && y0 < 3.0;
+  }
+  function oblique(plane) {
+    _pl.copy(plane).applyMatrix4(pcam.matrixWorldInverse);
+    if (_pl.constant > -0.03) return;                                       // the camera is (almost) on the fold: no need
+    _cv.set(_pl.normal.x, _pl.normal.y, _pl.normal.z, _pl.constant);
+    const e = pcam.projectionMatrix.elements;
+    _q.set((Math.sign(_cv.x) + e[8]) / e[0], (Math.sign(_cv.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]);
+    _cv.multiplyScalar(2 / _cv.dot(_q));
+    e[2] = _cv.x; e[6] = _cv.y; e[10] = _cv.z + 1; e[14] = _cv.w;
+  }
+  return {
+    P,
+    render() {
+      for (const p of P) p.mesh.visible = false;
+      if (MIR && MIR.on) return;
+      _fr.setFromProjectionMatrix(_pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      const vis = [sees(0), sees(1)]; if (!vis[0] && !vis[1]) return;
+      const rw = composer.renderTarget1.width, rh = composer.renderTarget1.height, w = Math.max(1, Math.round(rw * SC)), h = Math.max(1, Math.round(rh * SC));
+      _uc.copy(wUni.uCam.value); const prevRT = renderer.getRenderTarget();
+      for (let k = 0; k < 2; k++) {
+        if (!vis[k]) continue; const p = P[k];
+        if (!p.rt) p.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 });
+        else if (p.rt.width !== w || p.rt.height !== h) p.rt.setSize(w, h);
+        _pm.multiplyMatrices(p.M, camera.matrixWorld); _pm.decompose(pcam.position, pcam.quaternion, pcam.scale);
+        pcam.updateMatrixWorld(); pcam.matrixWorldInverse.copy(pcam.matrixWorld).invert();
+        pcam.projectionMatrix.copy(camera.projectionMatrix); oblique(p.plane); pcam.projectionMatrixInverse.copy(pcam.projectionMatrix).invert();
+        pcam.layers.mask = camera.layers.mask;
+        wUni.uCam.value.copy(pcam.position);
+        renderer.setRenderTarget(p.rt); renderer.clear(); renderer.render(scene, pcam);
+        p.mat.uniforms.tMap.value = p.rt.texture; p.mat.uniforms.uRes.value.set(rw, rh);
+      }
+      renderer.setRenderTarget(prevRT); wUni.uCam.value.copy(_uc);
+      for (let k = 0; k < 2; k++) P[k].mesh.visible = vis[k];
+    },
+  };
+})();
+
+/* ------------------------------------------------------------------ */
 /* settle balls, capture the room as its own environment map           */
 /* ------------------------------------------------------------------ */
 for (let i = 0; i < 320 && ballsAwake > 0; i++) ballStep(1 / 120);
@@ -2026,7 +2187,7 @@ placeCamera(0);
 PF.bind({ player, bvh, small: () => small, toast: (t, ms) => toast(t, ms),
   balls: { held: () => held, colour: (i) => ballPal[i], release: () => { held = -1; }, pos: (i) => [bp[i * 3], bp[i * 3 + 1], bp[i * 3 + 2]], scale: (i) => bscl[i],
     fix: (i, x, y, z, s) => { bfix[i] = 1; bsleep[i] = 1; bp[i * 3] = x; bp[i * 3 + 1] = y; bp[i * 3 + 2] = z; bv[i * 3] = bv[i * 3 + 1] = bv[i * 3 + 2] = 0; bscl[i] = s; ballDirty = true; },
-    findColour: (c) => { for (let i = 0; i < NB; i++) if (!bfix[i] && i !== held && ballPal[i] === c && bp[i * 3 + 2] < Z1) return i; return -1; } } });
+    findColour: (c) => { for (let i = 0; i < NB; i++) if (!bfix[i] && !bgone[i] && i !== held && ballPal[i] === c && bp[i * 3 + 2] < Z1) return i; return -1; } } });
 PF.patchMaterials(scene);   // under the water when the hall floods: tinted by the water you look through, caustics on everything
 {
   const cubeRT = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
@@ -2054,29 +2215,100 @@ const MIR_MAN = (() => {
 })();
 MIR = buildMirror({ renderer, scene, camera, a: 4.195, disc: [4.195, 0.62, -2.0], skip: [causticMat], waters: [waterTop, waterUnder], glass: M.glass, discReflect: 'stare',
   pool: { x0: -PX, x1: PX, z0: PZ0, z1: PZ1, y0: PBOT, y1: WATER_Y }, extra: [MIR_MAN], extraAt: [LOUNGER.x, 0, LOUNGER.seatZ] });
-// Get up close to the glass and look into it (re-align it, as in Antichamber), or walk into it: the slime closes in round your view, slowly
-// while you look, fast if you push on into it (W); the glass gives way to the true reflection, and the view pulls in a little; when
-// only a small hole is left you are through, carrying on the way you were looking. In or out, the same way. Your body stays in the real room:
-// going through reflects it in the glass. (Seen from your body, looking into the glass from inside the reflection is the same test.)
-const _ma = new V3();
-function mirrorAim() {   // 0..1: how much the glass fills where you look (0 when you are not near it)
-  const p = player.pos;
-  if (!(player.mode === 'walk' && !player.swim && !player.mantle && !blink && !CL && !leaving && !player.frozen
-    && Math.abs(p.z - MIR.disc.z) < 0.9 && p.x > MIR.a - 1.3 && p.x < MIR.a && p.y < 1.0)) return 0;
-  camera.getWorldDirection(_cd); const c = camera.position, dx = MIR.a - c.x;
-  if (dx < 0.005 || dx > 1.25 || _cd.x < 0.25) return 0;   // near, and turned toward it
-  // where the middle of your view meets the glass's plane: on the glass counts fully, a little off it still counts some
-  // (pressed right up against it, it fills the view wherever you look: that counts too)
-  const t = dx / _cd.x, hy = c.y + _cd.y * t - MIR.disc.y, hz = c.z + _cd.z * t - MIR.disc.z, off = Math.hypot(hy, hz);
-  const R = 0.36, onIt = sstep(R + 0.06 + 0.5 * dx, R * 0.7, off), close = sstep(0.32, 0.12, dx) * sstep(0.2, 0.55, _cd.x);
-  return Math.max(onIt, close) * sstep(1.25, 0.7, dx);
+MIR.live(BGFX);   // the ball launcher's flying balls, in the PS2 picture too
+// The ball launcher (js/ballgun.js, user 2026-12-14) lies on the deck of the mirror pool only: on the far side of the pool from the lounger,
+// on its side, funnel toward the water. In the real room there is nothing there. Taken once (Equip.found), it is gone from the deck.
+const BGUN = { x: 6.15, y: 0.0, z: 15.2, at: new V3(6.15, 0.12, 15.2), only: null, got: false };
+function ballgunSetup() {
+  if (BGUN.only || BGUN.got || !window.SCF_BALLGUN || !window.Equip) return;
+  if (window.Equip.found('ballgun')) { BGUN.got = true; return; }
+  const g = new THREE.Group(), m = window.SCF_BALLGUN.model(THREE); g.add(m);
+  m.rotation.set(0, 0, Math.PI / 2 - 0.12); g.rotation.y = Math.PI / 2 + 0.5; g.position.set(BGUN.x, BGUN.y, BGUN.z);   // on its side, the box's flank on the tiles
+  g.updateMatrixWorld(true); g.position.y += BGUN.y - new THREE.Box3().setFromObject(g).min.y;
+  // user 2026-12-16: it gives off a faint light, softly pulsing, so it can be found (a reward for coming into the PS2 pool)
+  m.traverse((o) => { if (o.isMesh && o.material && o.material.emissive) { o.material.emissive.setRGB(1, 0.93, 0.72); o.material.emissiveIntensity = 2.0; } });
+  BGUN.only = MIR.only(g); BGUN.only.show(true);
+  BGUN.glow = (BGUN.only.meshes || []).map((d) => d.material && d.material.uniforms && d.material.uniforms.uEmis).filter(Boolean).map((u) => ({ u, base: u.value.clone() }));
 }
-// pushing into it (W held while it is in front of you, close): the dark comes fast
-function mirrorRush(q) { return q > 0.25 && keys.KeyW && !keys.KeyS && MIR.a - camera.position.x < 0.45; }
+// user 2026-12-16: in the mirror the two slide holes are boarded up (3 planks each), so that nobody leaves the PS2 pool without the ball
+// launcher: one ball breaks a plank (they are also the launcher's targets here: GR_SCENE.foes); a hole with a plank left keeps you out.
+// Broken ones are kept in SCF_SAVE ps2Boards ('k-j'). The planks are the mirror's only (MIR.only); their bits fly in BGFX (mirrored live).
+const BOARDS = [];
+function boardsSetup() {
+  if (BOARDS.built || !MIR || !MIR.only) return; BOARDS.built = true;
+  const done = SAVE.get('ps2Boards'), gone = new Set(Array.isArray(done) ? done : []);
+  const nailM = new THREE.MeshStandardMaterial({ color: 0x3a3632, roughness: 0.5, metalness: 0.4 });
+  const plankG = new THREE.BoxGeometry(1.3, 0.21, 0.05), nailG = new THREE.CylinderGeometry(0.014, 0.014, 0.012, 8);
+  const ROWS = [[2.2, 0.09, 0x9a6a3c], [2.5, -0.06, 0x8a5c32], [2.8, 0.12, 0xa57444]];
+  TUN.forEach((a, k) => {
+    const th = Math.atan2(a.ix, a.iz);
+    ROWS.forEach(([y, tilt, c], j) => {
+      const id = k + '-' + j; if (gone.has(id)) return;
+      const g = new THREE.Group(); g.position.set(a.mx - a.ix * 0.05, y, a.mz - a.iz * 0.05); g.rotation.set(0, th, tilt);
+      g.add(new THREE.Mesh(plankG, new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 })));
+      for (const x of [-0.55, 0.55]) for (const yy of [-0.05, 0.05]) { const nl = new THREE.Mesh(nailG, nailM); nl.rotation.x = Math.PI / 2; nl.position.set(x, yy, -0.03); g.add(nl); }
+      const b = { id, k, j, g, col: c, show: MIR.only(g), spheres: [] };
+      g.updateMatrixWorld(true);
+      for (const x of [-0.42, 0, 0.42]) b.spheres.push(new V3(x, 0, 0).applyMatrix4(g.matrixWorld));
+      b.show.show(true); BOARDS.push(b);
+    });
+  });
+}
+const boardsLeft = (k) => BOARDS.some((b) => b.k === k && !b.broken);
+function breakBoard(b, p) {
+  if (b.broken) return; b.broken = true; b.show.show(false);
+  const done = SAVE.get('ps2Boards'), a = Array.isArray(done) ? done.slice() : []; if (!a.includes(b.id)) a.push(b.id); SAVE.set('ps2Boards', a);
+  // two halves fall off, spinning, and are gone
+  const T = TUN[b.k], m = new THREE.MeshStandardMaterial({ color: b.col, roughness: 0.85 }), hg = new THREE.BoxGeometry(0.62, 0.2, 0.05);
+  for (const sd of [-1, 1]) {
+    const h = new THREE.Mesh(hg, m); h.position.copy(b.g.position).add(new V3(-T.iz * sd * 0.33, 0, T.ix * sd * 0.33)); h.rotation.copy(b.g.rotation); BGFX.add(h);
+    BOARDBITS.push({ h, v: new V3(-T.ix * 1.2 - T.iz * sd * 0.8, 1.2, -T.iz * 1.2 + T.ix * sd * 0.8), w: new V3(Math.random() * 6 - 3, sd * 4, Math.random() * 6 - 3), t: 0 });
+  }
+}
+const BOARDBITS = [];
+function boardBits(dt) {
+  for (let i = BOARDBITS.length - 1; i >= 0; i--) {
+    const d = BOARDBITS[i]; d.t += dt; d.v.y -= 9 * dt; d.h.position.addScaledVector(d.v, dt); d.h.rotation.x += d.w.x * dt; d.h.rotation.y += d.w.y * dt; d.h.rotation.z += d.w.z * dt;
+    if (d.t > 1.6) { BGFX.remove(d.h); BOARDBITS.splice(i, 1); }
+  }
+}
+GR_SCENE.foes = () => {   // (in the mirror only) what a fired ball can hit here: the planks
+  if (!MIR || !MIR.on) return [];
+  const out = [];
+  for (const b of BOARDS) if (!b.broken) for (const c of b.spheres) out.push({ x: c.x, y: c.y, z: c.z, r: 0.15, boss: false, hit: (p) => breakBoard(b, p) });
+  return out;
+};
+function boardBlock() {   // a boarded hole (in the mirror): you cannot get into it
+  if (!MIR || !MIR.on || !BOARDS.length) return;
+  const p = player.pos, v = player.vel;
+  for (let k = 0; k < TUN.length; k++) {
+    if (!boardsLeft(k)) continue; const a = TUN[k];
+    if (p.y < 1.7 || p.y > 3.1) continue;
+    const u = (p.x - a.mx) * -a.iz + (p.z - a.mz) * a.ix; if (Math.abs(u) > 0.8) continue;
+    const s = (p.x - a.mx) * a.ix + (p.z - a.mz) * a.iz, lim = -0.08 - PR;
+    if (s > lim && s < 2) { p.x -= a.ix * (s - lim); p.z -= a.iz * (s - lim); const vi = v.x * a.ix + v.z * a.iz; if (vi > 0) { v.x -= a.ix * vi; v.z -= a.iz * vi; } }
+  }
+}
+function ballgunGlow(t) { if (!BGUN.glow || BGUN.got) return; const k = 0.7 + 0.3 * Math.sin(t * 2.2); for (const e of BGUN.glow) e.u.value.copy(e.base).multiplyScalar(k); }
+const ballgunNear = () => !!(BGUN.only && !BGUN.got && MIR.on && camera.position.distanceTo(BGUN.at) < 1.5 && (camera.getWorldDirection(_cd), _cd.dot(_bp.copy(BGUN.at).sub(camera.position).normalize()) > 0.55));
+function takeBallgun() {
+  BGUN.got = true; BGUN.only.show(false); epEl.style.display = 'none';
+  window.Equip.add('ballgun', {});   // (up close from the middle of the view: the real camera's picture of the deck is the mirror's, turned round)
+}
+// Press up against the glass (your body on the tube's end) and keep walking into it (W, facing it): the slime comes out round your view,
+// slowly, and keeps coming only while you keep walking; stop, and it slowly draws back (user 2026-12-14: standing near or just looking no longer
+// starts it). The glass gives way to the true reflection, and the view pulls in a little; when only a small hole is left you are through,
+// carrying on the way you were looking. In or out, the same way. Your body stays in the real room: going through reflects it in the glass.
+function mirrorPush() {   // true while you are pressed against the glass and walking into it
+  const p = player.pos;
+  if (!(player.mode === 'walk' && !player.swim && !player.mantle && !blink && !CL && !leaving && !player.frozen && p.y < 1.0)) return false;
+  if (p.x < MIR.a - PR - 0.06 || p.x > MIR.a + 0.05 || Math.abs(p.z - MIR.disc.z) > 0.42) return false;   // touching the tube's end, on its face
+  camera.getWorldDirection(_cd);
+  return !!(keys.KeyW && !keys.KeyS && _cd.x > 0.5);   // walking forward, turned toward it
+}
 function mirrorStep(dt) {
   if (MIR.on && (CL || leaving || RH.k > 0.02 || player.pos.y > H)) { MIR.exit(); return; }   // the room coming down, or up the shaft: back to the real thing
-  const q = mirrorAim();
-  if (MIR.slimeStep(dt, q, mirrorRush(q))) {
+  if (MIR.slimeStep(dt, 0, mirrorPush())) {
     MIR.cross(); player.yaw = -player.yaw; player.vel.x = -player.vel.x; heldSnap = true;
     if (MIR.on) markVisited('mirror');
   }
@@ -2113,7 +2345,6 @@ function openRiverDoor(quiet) {
     o.type = 'sawtooth'; o.frequency.setValueAtTime(110, t); o.frequency.linearRampToValueAtTime(170, t + 0.4); o.frequency.linearRampToValueAtTime(90, t + 0.85);
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.035, t + 0.08); g.gain.exponentialRampToValueAtTime(0.0005, t + 1.0); o.connect(f); f.connect(g); g.connect(acRev || acOut); o.start(t); o.stop(t + 1.1); } catch (e) { /* sound is optional */ }
 }
-const corrDark = () => { const w = RH.corrW(player.pos); return w < 0 ? 0 : sstep(RH.CORR.W0 - 3.5, RH.CORR.W0 - 0.15, w); };
 function riverPortal() {
   const p = player.pos, v = player.vel, w = RH.corrW(p); if (w < 0) return;
   loadStore(); if (w <= RH.CORR.W0 && !window.__cinemaJump) return;   // (the level-select hall's CINEMA line hands over at once, without a step)
@@ -2183,6 +2414,7 @@ function frame(now) {
   placeCamera(time);
   if (CL) collapseCamera(dt);
   { const sh = PF.shake() * 0.012; if (sh > 0) { camera.position.x += (Math.random() - 0.5) * sh; camera.position.y += (Math.random() - 0.5) * sh; camera.rotation.z += (Math.random() - 0.5) * sh * 0.8; camera.updateMatrixWorld(); } }
+  ballgunSetup(); boardsSetup(); boardBits(dt); ballgunGlow(performance.now() / 1000); if (window.SCF_BALLGUN) window.SCF_BALLGUN.here(GR_SCENE);   // (every frame: riding, sitting or climbing too)
   holdBall(dt);
   const moving = ballsAwake > 0 || held >= 0;
   { // fast balls get more sub-steps so they never skip through a wall
@@ -2203,12 +2435,13 @@ function frame(now) {
   if (RH.k > 0.5 && !riverSeen) { riverSeen = true; markVisited('river'); loadStore(); }
   if (music) { const gn = music.out && music.out.gain; const mq = MIR && MIR.on ? 0 : 1;   /* no music at all in the mirror */ if (gn) { if (music.g0 === undefined) music.g0 = gn.value; gn.value = music.g0 * (1 - 0.85 * RH.k) * mq; } else if (music.el) music.el.volume = 0.3 * (1 - 0.85 * RH.k) * mq; }   // the playroom's music is far away up here
   wUni.uTime.value = time; wUni.uCam.value.copy(cp);
-  grade.uniforms.uTime.value = time; grade.uniforms.uUnder.value = under; grade.uniforms.uFade.value = leaving ? grade.uniforms.uFade.value : Math.max(fade, corrDark(), pfFade);
-  gHint();   // "Press G for help", until the G book has been opened here once
+  grade.uniforms.uTime.value = time; grade.uniforms.uUnder.value = under; grade.uniforms.uFade.value = leaving ? grade.uniforms.uFade.value : Math.max(fade, pfFade);
+  gHint();   // the G Tips box, until the G book has been opened here once
   if (grate.glow) { const k = 0.5 + 0.5 * Math.sin(time * 2.1); const gi = 0.04 + 0.15 * k * k; for (const m of grate.glow) m.emissiveIntensity = gi; }   // the round door: a faint slow shimmer, never bright
   if (grate.open && grate.t < 1) { grate.t = Math.min(1, grate.t + dt / 1.2); const e = 1 - Math.pow(1 - grate.t, 3); grate.pivot.rotation.y = -1.95 * e - Math.sin(e * Math.PI) * 0.12; }
   if (gun.group) { gun.group.rotation.y = time * 0.9; gun.group.position.y = gun.y + Math.sin(time * 1.7) * 0.012; }
   if (gunNear()) { _bp.set(gun.x, gun.y + 0.05, gun.z).project(camera); epEl.style.display = 'block'; epEl.style.left = ((_bp.x * 0.5 + 0.5) * innerWidth) + 'px'; epEl.style.top = ((-_bp.y * 0.5 + 0.5) * innerHeight) + 'px'; gunHint = true; }
+  else if (ballgunNear()) { _bp.copy(BGUN.at).project(camera); epEl.style.display = 'block'; epEl.style.left = ((_bp.x * 0.5 + 0.5) * innerWidth) + 'px'; epEl.style.top = ((-_bp.y * 0.5 + 0.5) * innerHeight) + 'px'; gunHint = true; }
   else if (grateNear()) { _bp.set(GR.x, GR.y + GR.r + 0.05, PZ1).project(camera); epEl.style.display = 'block'; epEl.style.left = ((_bp.x * 0.5 + 0.5) * innerWidth) + 'px'; epEl.style.top = ((-_bp.y * 0.5 + 0.5) * innerHeight) + 'px'; gunHint = true; }
   else if ((_pfq = PF.prompt())) { _bp.copy(_pfq).project(camera); epEl.style.display = 'block'; epEl.style.left = ((_bp.x * 0.5 + 0.5) * innerWidth) + 'px'; epEl.style.top = ((-_bp.y * 0.5 + 0.5) * innerHeight) + 'px'; gunHint = true; }
   else if (chairNear()) { _bp.copy(chairAt).project(camera); epEl.style.display = 'block'; epEl.style.left = ((_bp.x * 0.5 + 0.5) * innerWidth) + 'px'; epEl.style.top = ((-_bp.y * 0.5 + 0.5) * innerHeight) + 'px'; gunHint = true; }
@@ -2221,7 +2454,7 @@ function frame(now) {
   grade.uniforms.uDark.value += (inTunnel - grade.uniforms.uDark.value) * Math.min(1, dt * 3);
   if (CL) updateCollapse(dt, now);
   if (moving || ballsAwake > 0 || frameNo < 6 || CL || PF.flooding()) renderer.shadowMap.needsUpdate = true;
-  stareFov(); MIR.frame(dt, time, { gray: grade.uniforms.uGray.value, under, fade: grade.uniforms.uFade.value }, () => composer.render());   // in the mirror, the PS2 picture instead
+  stareFov(); MIR.frame(dt, time, { gray: grade.uniforms.uGray.value, under, fade: grade.uniforms.uFade.value }, () => { PTL.render(); composer.render(); });   // in the mirror, the PS2 picture instead
 }
 requestAnimationFrame(frame);
 // playroom.html#smalldoor / #slots / #lever / #flood / #floodfull: test starts for the small door, the slot room, the lever, the flood (js/poolflood.js)

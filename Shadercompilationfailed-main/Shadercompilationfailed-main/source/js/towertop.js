@@ -27,6 +27,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import './bloomguard.js';   // (a NaN pixel in the picture can no longer bloom into a black square over the view)
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
@@ -1901,7 +1902,7 @@ const css = document.createElement('style'); css.textContent = `
   .tt-fade{position:fixed;inset:0;pointer-events:none;z-index:8;opacity:1}
   .tt-title{position:fixed;left:0;right:0;top:38%;text-align:center;pointer-events:none;z-index:7;opacity:0;transition:opacity 2.4s ease;font:400 44px/1 'Times New Roman',Georgia,serif;letter-spacing:.5em;text-indent:.5em;color:#e9dcd6;text-shadow:0 0 30px rgba(255,60,30,.35),0 2px 8px #000}
   .tt-title small{display:block;margin-top:16px;font-size:13px;letter-spacing:.6em;opacity:.6}
-  .tt-dot{position:fixed;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:rgba(255,255,255,.55);pointer-events:none;z-index:6}
+  .tt-dot{display:none!important;position:fixed;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:rgba(255,255,255,.55);pointer-events:none;z-index:6}
   .tt-hint{position:fixed;left:50%;top:58%;transform:translateX(-50%);pointer-events:none;z-index:6;opacity:0;transition:opacity .3s;font:500 14px/1 'Segoe UI',Arial,sans-serif;letter-spacing:.2em;color:#eee;text-shadow:0 1px 4px #000}
   .tt-hint b{display:inline-block;min-width:22px;padding:4px 6px;margin-right:10px;border:1px solid rgba(255,255,255,.6);border-radius:3px;text-align:center}
   .tt-click{position:fixed;left:50%;bottom:9%;transform:translateX(-50%);pointer-events:none;z-index:6;font:400 13px/1 'Segoe UI',Arial,sans-serif;letter-spacing:.25em;color:rgba(255,255,255,.55);transition:opacity .6s}`;
@@ -1914,9 +1915,9 @@ el('tt-dot', '');
 const HINT = el('tt-hint', '<b>E</b>OPEN');
 const CLICK = el('tt-click', 'CLICK TO LOOK AROUND');
 const pages = () => [
-  { img: 'img/help-top-spire.jpg', cap: 'the spire', t: 'The Spire', b: '' },
-  { img: 'img/help-top-car.jpg', cap: 'the cable car', t: 'The cable car', b: '' },
-  { img: 'img/help-top-door.jpg', cap: 'the door', t: 'The door', b: '' },
+  { book: 'towertop/spire' },
+  { book: 'towertop/car' },
+  { book: 'towertop/door' },
 ];
 if (window.SCF_G) window.SCF_G.setPages(pages);
 const OBJ = (t) => { if (window.SCF_OBJ) { if (t === null) window.SCF_OBJ(null); else if (t === 'done') window.SCF_OBJ.done && window.SCF_OBJ.done(); else window.SCF_OBJ(t); } };

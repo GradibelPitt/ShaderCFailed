@@ -18,6 +18,7 @@
 import * as THREE from 'three';
 import { buildPoolView } from './poolview.js';
 import { buildBoothRoom } from './boothroom.js';
+import { warmShaders, idle } from './shaderwarm.js';
 
 const V3 = THREE.Vector3;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -131,9 +132,13 @@ export function buildBooth(C) {
   // Everything the switch to the pool will need, done once while the store is still behind its loading screen, so nothing stalls
   // the first time the glass turns: the pool's environment map, every shader it draws with (with the window's clip plane and the
   // lamps' shadows, as it is drawn), its textures on the card, the thrown balls, the grey-box materials, the still for the big screen.
-  function prewarm() {
+  async function prewarm() {
     try {
-      PVB.captureEnv(); R.captureEnv();
+      vcam.fov = camera.fov; vcam.aspect = camera.aspect || 1; vcam.near = 0.008; vcam.updateProjectionMatrix();
+      vcam.position.set(WP.x, WP.y - 0.15, WP.z - 0.6); vcam.rotation.set(-0.35, Math.PI, 0); vcam.updateMatrixWorld();
+      await warmShaders(renderer, PV, vcam);   // a few at a time, so the pictures below do not stall the page
+      PVB.captureEnv(); await idle();
+      R.captureEnv(); await idle();
       vcam.fov = camera.fov; vcam.aspect = camera.aspect || 1; vcam.near = 0.008; vcam.updateProjectionMatrix();
       vcam.position.set(WP.x, WP.y - 0.15, WP.z - 0.6); vcam.rotation.set(-0.35, Math.PI, 0); vcam.updateMatrixWorld();
       // stand-ins for what is only made later: a thrown ball, and one of everything in grey (instanced too, without colours)
@@ -141,6 +146,7 @@ export function buildBooth(C) {
       tmp.forEach((m, i) => { m.position.set(0.4 + i * 0.3, 1.5, -3.8); PV.add(m); });
       if (!stillRT) stillRT = new THREE.WebGLRenderTarget(512, 352, { type: THREE.HalfFloatType });
       if (rt.width < 16) rt.setSize(256, 160);
+      await warmShaders(renderer, PV, vcam);   // again, with the reflections and the stand-ins
       const prevT = renderer.getRenderTarget(), prevC = renderer.clippingPlanes;
       renderer.clippingPlanes = [clipPlane];
       renderer.compile(PV, vcam);
@@ -150,13 +156,23 @@ export function buildBooth(C) {
       for (const m of tmp) { PV.remove(m); if (m !== tmp[0]) m.geometry.dispose(); }
     } catch (e) { console.warn('booth prewarm', e); }
   }
+  // the still is drawn from the pool view, which can leave a bad texel (NaN or Inf) in it: the screen reads such a texel as plain grey and caps blown-out ones
+  // (bloomed, one bad texel turns into a black square over the whole view)
+  function safeMap(m) {
+    if (m.userData.scfSafeMap) return; m.userData.scfSafeMap = true;
+    const line = 'vec4 sampledDiffuseColor = texture2D( map, vMapUv );';
+    if (THREE.ShaderChunk.map_fragment.indexOf(line) < 0) return;
+    const chunk = THREE.ShaderChunk.map_fragment.replace(line, line + ' sampledDiffuseColor = min( mix( sampledDiffuseColor, vec4( 0.3, 0.3, 0.3, 1.0 ), vec4( any( equal( floatBitsToUint( sampledDiffuseColor ) & uvec4( 0x7f800000u ), uvec4( 0x7f800000u ) ) ) ) ), vec4( 4.0 ) );');
+    m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', chunk); };
+    m.customProgramCacheKey = () => 'scfSafeMap'; m.needsUpdate = true;
+  }
   function makeStill(again) {   // again: once more, as the frame moves on (he walks out of it): the environment as it was
     if (!stillRT) stillRT = new THREE.WebGLRenderTarget(512, 352, { type: THREE.HalfFloatType });
-    const c = new THREE.PerspectiveCamera(46, 512 / 352, 0.05, 60); c.position.set(0.4, 3.1, -4.3); c.lookAt(0.4, 0.6, 3.6);
+    const c = new THREE.PerspectiveCamera(46, 512 / 352, 0.05, 60); c.userData.fovUser = false; c.updateProjectionMatrix(); c.position.set(0.4, 3.1, -4.3); c.lookAt(0.4, 0.6, 3.6);
     if (!again) PVB.captureEnv(); PVB.wUni.uCam.value.copy(c.position); renderer.shadowMap.needsUpdate = true;
     const prevT = renderer.getRenderTarget(), prevC = renderer.clippingPlanes;
     renderer.clippingPlanes = [clipPlane]; renderer.setRenderTarget(stillRT); renderer.clear(); renderer.render(PV, c); renderer.setRenderTarget(prevT); renderer.clippingPlanes = prevC;
-    if (scr.mesh) { const m = scr.mesh.material; if (m.map !== stillRT.texture) { m.map = stillRT.texture; m.needsUpdate = true; } m.color.set(0xb0b4b8); }
+    if (scr.mesh) { const m = scr.mesh.material; safeMap(m); if (m.map !== stillRT.texture) { m.map = stillRT.texture; m.needsUpdate = true; } m.color.set(0xb0b4b8); }
   }
 
   /* ---------------------------------------------------------------- */
@@ -172,7 +188,8 @@ export function buildBooth(C) {
         vec2 suv = gl_FragCoord.xy / uRes;
         float d = distance(vW.xy, uHit), rip = uHitT < 3.0 ? sin(d * 26.0 - uHitT * 30.0) * exp(-uHitT * 3.5) * exp(-d * 1.6) : 0.0;
         float tear = uTear * (hash(vec2(floor(gl_FragCoord.y / 6.0), floor(uTime * 24.0))) - 0.5) * 0.08;
-        vec3 portal = texture2D(tPortal, suv + vec2(rip * 0.006 + tear, rip * 0.004)).rgb * 1.18;   // (the playroom is drawn at exposure 1.0, the store at 0.85)
+        vec3 portal = uPortal > 0.0 ? texture2D(tPortal, suv + vec2(rip * 0.006 + tear, rip * 0.004)).rgb * 1.18 : vec3(0.0);
+        portal = min(mix(portal, vec3(0.3), vec3(any(equal(floatBitsToUint(portal) & uvec3(0x7f800000u), uvec3(0x7f800000u))))), vec3(4.0));   // (a bad texel of the pool view, NaN or Inf, would black out the whole view once the bloom spreads it)   // (the playroom is drawn at exposure 1.0, the store at 0.85)
         float n = hash(floor(gl_FragCoord.xy / 2.0) + fract(uTime * 61.0) * vec2(193.0, 71.0));
         float roll = 0.75 + 0.25 * smoothstep(0.0, 0.08, abs(fract(suv.y * 0.6 - uTime * 0.35) - 0.5));
         vec3 st = vec3(n * n * 1.25 * roll) * vec3(0.92, 0.97, 1.0) * (0.85 + 0.15 * sin(gl_FragCoord.y * 1.7));
@@ -283,10 +300,10 @@ export function buildBooth(C) {
   /* the game                                                          */
   /* ---------------------------------------------------------------- */
   // three rounds, always the same: steady, faster, then long-short-short
-  const ROUNDS = [Array(8).fill(1.6), Array(8).fill(1.15), [1.5, 0.75, 0.75, 1.5, 0.75, 0.75, 1.5, 0.75, 0.75]];
+  const ROUNDS = [Array(6).fill(1.6), Array(6).fill(1.15), [1.5, 0.75, 0.75, 1.5, 0.75, 0.75]];   // 6 balls a round (user 2026-12-16)
   // Forgiving (the user: roughly in time is enough): a press anywhere from WINDOW before he lets go to WINDOW after the ball hits the glass
   // takes the earliest throw still open; a press far from any throw (STRAY) is a mistake; more than ALLOW mistakes in a round and it is lost.
-  const WINDOW = 0.45, ALLOW = 4, IMP = 0.78, STRAY = 0.9;   // IMP: flight time, release to the glass
+  const WINDOW = 0.45, ALLOW = 2, IMP = 0.78, STRAY = 0.9;   // IMP: flight time, release to the glass
   const G = { state: 'idle', ch: 0, t0: 0, round: 0, throws: [], miss: 0, hitN: 0, stat: 0, portal: 0, tear: 0, flash: 0, flashC: new THREE.Color(), freeze: -1, look: 0 };
   let time = 0, perf0 = performance.now();
   const nowT = () => time + Math.min(0.05, (performance.now() - perf0) / 1000);
@@ -329,7 +346,9 @@ export function buildBooth(C) {
     let u = 9, s = 1, th = null;
     if (G.state === 'play' || G.freeze >= 0) {
       const tt = G.freeze >= 0 ? G.freeze : t;
-      for (const x of G.throws) if (x.t + 0.9 * x.s > tt) { th = x; break; }
+      // the next throw he has not let go yet, and the last one he has: he winds up for the next once it is near, else finishes the last
+      let nx = null, pv = null; for (const x of G.throws) { if (x.thrown) pv = x; else { nx = x; break; } }
+      th = nx && (tt - nx.t) / nx.s > -1 ? nx : pv && (tt - pv.t) / pv.s < 0.9 ? pv : nx;
       if (th) { s = th.s; u = (tt - th.t) / s; }
     }
     const inK = u > -1 && u < 0.9;
@@ -340,11 +359,16 @@ export function buildBooth(C) {
     neck.rotation.x = G.look * 0.75 + (inK ? 0.15 * key(KEYS.torso, u) : 0);
     man.updateMatrixWorld(true);
     // the ball in his hand: picked up at the bottom of the bend, let go at u = 0
-    if (G.state === 'play' && th && !th.thrown) {
-      if (u > -0.62 && !heldBall) heldBall = newBall(BALLC[(G.throws.indexOf(th) + G.round * 3) % BALLC.length]);
-      if (heldBall) { AR.hand.getWorldPosition(_h); heldBall.position.copy(_h); }
-      if (u >= 0 && heldBall) {
-        th.thrown = true; const Tf = IMP, p0 = heldBall.position.clone(), tgt = new V3(th.tx, th.ty, WP.z + 0.05);
+    // every throw that counts is a ball he really throws, in order, each on its own time; one he is late for (a slow frame) leaves at once and still hits the glass on time
+    if (G.state === 'play') {
+      AR.hand.getWorldPosition(_h);
+      for (let i = 0; i < G.throws.length; i++) {
+        const x = G.throws[i]; if (x.thrown) continue;
+        const ux = (t - x.t) / x.s; if (ux <= -0.62) break;
+        if (!heldBall) heldBall = newBall(BALLC[(i + G.round * 3) % BALLC.length]);
+        heldBall.position.copy(_h);
+        if (ux < 0) break;
+        x.thrown = true; const Tf = Math.max(0.3, IMP - (t - x.t)), p0 = heldBall.position.clone(), tgt = new V3(x.tx, x.ty, WP.z + 0.05);
         const v = tgt.clone().sub(p0).addScaledVector(new V3(0, -9.8, 0), -0.5 * Tf * Tf).divideScalar(Tf);
         flying.push({ m: heldBall, v, hit: false, age: 0 }); heldBall = null;
       }
@@ -519,7 +543,7 @@ export function buildBooth(C) {
     if (looking) renderPortal();
     // lamps, button, knob, light
     G.flash = Math.max(0, G.flash - dt * 3.2); syncLamp.material.emissive.copy(G.flashC); syncLamp.material.emissiveIntensity = G.flash * 3;
-    rowLamps.forEach((m, i) => { const th = G.state === 'play' ? G.throws[i] : null; m.visible = !!(G.state === 'play' ? th : i < 8); if (!th) { m.material.emissiveIntensity = 0; return; } m.material.emissive.set(th.judged ? (th.hit ? 0x3aff6a : 0xff2a1a) : 0x806040); m.material.emissiveIntensity = th.judged ? 2.2 : 0.4; });
+    rowLamps.forEach((m, i) => { const th = G.state === 'play' ? G.throws[i] : null; m.visible = !!(G.state === 'play' ? th : i < 6); if (!th) { m.material.emissiveIntensity = 0; return; } m.material.emissive.set(th.judged ? (th.hit ? 0x3aff6a : 0xff2a1a) : 0x806040); m.material.emissiveIntensity = th.judged ? 2.2 : 0.4; });
     capT = Math.max(0, capT - dt); R.setCap(capT > 0 ? 1 : 0, capT * 8);
     knobT = Math.max(0, knobT - dt); R.setKnob(-(G.ch / 4) * 2.4 - (knobT > 0 ? 0.15 : 0));
     const glow = G.stat * (0.7 + Math.random() * 0.6) + G.portal * 0.8;

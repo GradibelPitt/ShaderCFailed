@@ -125,6 +125,8 @@
   // ---------------------------------------------------------------- look
   const ICON = {
     stairs: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges"><rect x="2" y="2" width="28" height="28" fill="#111" stroke="#c0c0c0" stroke-width="2"/><path d="M5 26h6v-5h6v-5h6v-5h4v15z" fill="#8a8a8a"/><rect x="22" y="4" width="6" height="7" fill="#fffaf0"/></svg>'),
+    // DRIVE.EXE (js/pcdrive.js): sky, the field, a grey road with red fences, the tug from behind
+    drive: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges"><rect x="2" y="2" width="28" height="28" fill="#5f9fd1" stroke="#c0c0c0" stroke-width="2"/><rect x="3" y="13" width="26" height="16" fill="#4a8e22"/><path d="M14 13h4l9 16H5z" fill="#68686e"/><path d="M3 18l11-5M29 18l-11-5" stroke="#c4262b"/><rect x="15.5" y="18" width="1" height="2" fill="#ececec"/><rect x="11" y="20" width="10" height="2" fill="#d8661a"/><rect x="14" y="18" width="4" height="3" fill="#26262a"/><rect x="10" y="22" width="12" height="4" fill="#dcdee0"/><rect x="11" y="23" width="2" height="1" fill="#d11d1d"/><rect x="19" y="23" width="2" height="1" fill="#d11d1d"/><rect x="9" y="25" width="3" height="3" fill="#151515"/><rect x="20" y="25" width="3" height="3" fill="#151515"/><rect x="20" y="17" width="2" height="2" fill="#ffb11e"/></svg>'),
     // (2026-12-10, user: no real Windows / Netscape marks, for copyright: these three are drawn here, the old PNGs in img/pc are no longer used)
     computer: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges"><rect x="5" y="3" width="22" height="17" fill="#d8d0bc" stroke="#000"/><rect x="8" y="6" width="16" height="11" fill="#0a5a5a" stroke="#555"/><path d="M10 15h3v-3h3v-3h3v-2h2v8z" fill="#7fe0c8"/><rect x="12" y="20" width="8" height="3" fill="#bdb49e" stroke="#000"/><rect x="3" y="24" width="26" height="5" fill="#d8d0bc" stroke="#000"/><path d="M6 26h20M6 27.5h14" stroke="#7a735f"/><rect x="22" y="18" width="3" height="1" fill="#2b2"/></svg>'),
     bin: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges"><path d="M6 8h20l-2 21H8z" fill="#c9c9c9" stroke="#000"/><path d="M10 9l1 19M14 9l.5 19M18 9l-.5 19M22 9l-1 19M7 14h18M7.5 20h17M8 25.5h16" stroke="#7d7d7d"/><rect x="4" y="5" width="24" height="3" fill="#e4e4e4" stroke="#000"/><path d="M12 3h8v2h-8z" fill="#9a9a9a" stroke="#000"/></svg>'),
@@ -213,7 +215,7 @@
     const icons = el('div', 'icons'); scr.appendChild(icons);
     const items = [
       ['computer', 'My Computer', () => explorer(ROOT)], ['folder', 'My Documents', () => explorer(find(ROOT, 'My Documents'))],
-      ['bin', 'Recycle Bin', () => explorer(BIN)], ['netscape', 'NetWalker', netscape], ['dos', 'Command Prompt', dos], ['stairs', 'STAIRS.EXE', stairs],
+      ['bin', 'Recycle Bin', () => explorer(BIN)], ['netscape', 'NetWalker', netscape], ['dos', 'Command Prompt', dos], ['stairs', 'STAIRS.EXE', stairs], ['drive', 'DRIVE.EXE', drive],
     ];
     for (const [ic, name, fn] of items) icons.appendChild(iconEl(ic, name, fn, icons));
     const bar = el('div', 'bar bev'); scr.appendChild(bar);
@@ -339,7 +341,7 @@
         g.py = p.y; g.vy = -620;
         if (p.crumble) p.gone = true;
         if (p.n > g.best) { g.best = p.n; if (LINES[p.n]) { msg = LINES[p.n]; msgT = 2.6; flick = 0.25; } if (p.n === STAIRS_CHECK) check = STAIRS_CHECK; }
-        if (p.n === STAIRS_GOAL) { mode = 'top'; g.vy = 0; try { if (window.SCF_SAVE) SCF_SAVE.set('stairsTop', true); if (window.SCF_BREACH) SCF_BREACH.set('hub'); } catch (e) {} return; }
+        if (p.n === STAIRS_GOAL) { mode = 'top'; g.vy = 0; try { if (window.SCF_SAVE) SCF_SAVE.set('stairsTop', true); } catch (e) {} return; }
       }
       const want = g.py - CH * 0.55; if (want < g.cam) g.cam = want;   // the view only ever goes up
       if (g.py - g.cam > CH + 30) { mode = 'fell'; msgT = 0; }
@@ -388,6 +390,14 @@
     cv.addEventListener('mousedown', go);
     W8.onClose = () => cancelAnimationFrame(raf);
     raf = requestAnimationFrame(loop);
+  }
+  // ---------------------------------------------------------------- DRIVE.EXE: the endless three-lane drive (user 2026-12-16), all in js/pcdrive.js, loaded the first time it is opened
+  function drive() {
+    const W8 = win('DRIVE.EXE', ICON.drive, 664, 532);
+    W8.d.insertAdjacentHTML('beforeend', '<div class="body inset" style="background:#000;overflow:hidden;display:flex;align-items:center;justify-content:center"><canvas width="320" height="240" style="image-rendering:pixelated"></canvas></div>');
+    const cv = W8.d.querySelector('canvas'), run = () => { if (W8.d.isConnected) window.SCF_PCDRIVE(W8, cv); };
+    if (window.SCF_PCDRIVE) return run();
+    const sc = document.createElement('script'); sc.src = 'js/pcdrive.js'; sc.onload = run; document.head.appendChild(sc);
   }
   function dos() {
     const W8 = win('Command Prompt', ICON.dos, 640, 400);
@@ -438,7 +448,7 @@
       const v = line; line = '';
       if (mode === 'pass') {
         text += 'Password: ' + '*'.repeat(v.length) + '\n'; mode = 'cmd';
-        if (PASS.includes(v.toLowerCase().replace(/[\s\-_.]/g, ''))) { upload(); return; }   // (2026-12-14, user: the breaches are checked at the Spire's root login, js/spire.js, not here; blocked() is no longer called)
+        if (PASS.includes(v.toLowerCase().replace(/[\s\-_.]/g, ''))) { try { if (window.SCF_BREACH) SCF_BREACH.set('hub'); } catch (e) {} upload(); return; }   // user 2026-12-16: the right password alone opens the hub breach   // (2026-12-14, user: the breaches are checked at the Spire's root login, js/spire.js, not here; blocked() is no longer called)
         tries++; say('su: Authentication failure' + (tries >= 1 ? '\n(The password is at the top of the stairs: STAIRS.EXE, on the desktop.)' : '') + '\n'); return;
       }
       text += prompt() + v + '\n'; if (v.trim()) { hist.push(v); hi = hist.length; } run(v);

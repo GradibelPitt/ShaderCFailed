@@ -413,8 +413,29 @@ export function buildMirror(o) {
   // o.extraAt: [x, y, z] where they stand: they are gone whenever you come within two metres of that spot
   const extras = [];
   for (const g of (o.extra || [])) { g.updateMatrixWorld(true); g.traverse((src) => { if (!src.isMesh) return; const dst = new THREE.Mesh(src.geometry, ps2Mat(src.material, src)); dst.matrixAutoUpdate = false; dst.matrixWorldAutoUpdate = false; dst.matrixWorld.multiplyMatrices(MM, src.matrixWorld); dst.frustumCulled = false; ps2Scene.add(dst); extras.push(dst); }); }
+  // o.only / M.only(group): more of them, shown or hidden by the room (the ball launcher on the deck: js/playroom.js); M.live(group): a group
+  // in the real room whose meshes come and go (the ball launcher's flying balls, js/ballgun.js), copied afresh every frame
+  function only(g) {
+    const ds = []; g.updateMatrixWorld(true);
+    g.traverse((src) => { if (!src.isMesh) return; const dst = new THREE.Mesh(src.geometry, ps2Mat(src.material, src)); dst.matrixAutoUpdate = false; dst.matrixWorldAutoUpdate = false; dst.matrixWorld.multiplyMatrices(MM, src.matrixWorld); dst.frustumCulled = false; ps2Scene.add(dst); ds.push(dst); });
+    return { show(v) { for (const d of ds) d.visible = !!v; }, meshes: ds };   // (meshes: the copies, e.g. to make them glow)
+  }
+  const lives = [];
+  function liveSync() {
+    for (const L of lives) {
+      const seen = new Set();
+      L.g.traverse((src) => {
+        if (!src.isMesh) return; seen.add(src); let dst = L.map.get(src);
+        if (!dst) { dst = new THREE.Mesh(src.geometry, ps2Mat(src.material, src)); dst.matrixAutoUpdate = false; dst.matrixWorldAutoUpdate = false; dst.frustumCulled = false; ps2Scene.add(dst); L.map.set(src, dst); }
+        let vis = true; for (let p = src; p; p = p.parent) if (!p.visible) { vis = false; break; }
+        dst.visible = vis; dst.matrixWorld.multiplyMatrices(MM, src.matrixWorld);
+      });
+      for (const [src, dst] of L.map) if (!seen.has(src)) { ps2Scene.remove(dst); L.map.delete(src); }
+    }
+  }
   function sync() {
     scene.updateMatrixWorld();
+    liveSync();
     if (extras.length && o.extraAt) { const c = camera.position, ax = o.extraAt[0], az = o.extraAt[2], near = Math.hypot(c.x - ax, c.z - az) < 2 || Math.hypot(c.x - (2 * a - ax), c.z - az) < 2; for (const e of extras) e.visible = !near; }
     for (const r of recs) {
       let vis = true; for (const p of r.chain) if (!p.visible) { vis = false; break; }
@@ -483,11 +504,12 @@ export function buildMirror(o) {
     slimeStep(dt, q, rush) {
       M.cool = Math.max(0, M.cool - dt);
       if (recede) { build = Math.max(0, build - dt / 2.4); if (build <= 0) recede = false; return false; }
-      if (rush && M.cool <= 0) build = Math.min(1, build + dt / 1.2);                     // walking into it: the dark rushes in, about a second
-      else if (q > 0 && M.cool <= 0) build = Math.min(1, build + dt * q / 6.0);   // looking into it: slow, about six seconds
-      else build = Math.max(0, build - dt / 3.0);
+      if (rush && M.cool <= 0) build = Math.min(1, build + dt / 4.0);   // pressed on the glass and walking into it: the slime comes out slowly, about four seconds
+      else if (q > 0 && M.cool <= 0) build = Math.min(1, build + dt * q / 6.0);   // (unused by the playroom since 2026-12-14: it passes q = 0)
+      else build = Math.max(0, build - dt / 3.0);   // stop walking: it draws back
       return build >= 1;
     },
+    only, live(g) { lives.push({ g, map: new Map() }); },
     cross() { M.on = !M.on; M.sx = M.on ? -1 : 1; recede = true; build = 1; settle = 1; M.cool = 1.2; },
     enter() { if (!M.on) { M.on = true; M.sx = -1; settle = 1; } },
     exit() { if (M.on) { M.on = false; M.sx = 1; } recede = false; build = 0; },

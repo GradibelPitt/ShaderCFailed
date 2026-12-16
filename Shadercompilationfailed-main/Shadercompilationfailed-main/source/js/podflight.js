@@ -18,6 +18,7 @@
 // changes over to the relay, where they slide open again in its airlock, and you walk in yourself. ?nosat: the old way (fade, satellite.html).
 import * as THREE from 'three';
 import { makeShutter } from './podshutter.js';
+import './ctlpanel.js';   // the shared retro Controls window (window.SCF_CTL)
 
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -78,6 +79,23 @@ export function initPod(ctx) {
 
   /* ---------------- the pod: its inside, round your head ---------------- */
   const cock = new THREE.Group(); cock.visible = false; scene.add(cock);
+  // the pod from outside, for the third-person view (user 2026-12-15: F toggles it, or hold the right mouse button; pod flight only).
+  // Same look as the pod on the gantry (js/moonexplore.js): white capsule, orange band, dark round window in the nose; nose along -Z.
+  const ext = new THREE.Group(); ext.visible = false; scene.add(ext);
+  {
+    const W = new THREE.MeshStandardMaterial({ color: 0xe9e9e4, roughness: 0.35, metalness: 0.15 });
+    const O = new THREE.MeshStandardMaterial({ color: 0xd8641e, roughness: 0.5, metalness: 0.1 });
+    const D = new THREE.MeshStandardMaterial({ color: 0x0b1420, roughness: 0.05, metalness: 0.9 });
+    const M = new THREE.MeshStandardMaterial({ color: 0x55585e, roughness: 0.4, metalness: 0.8 });
+    const add = (g, m, x, y, z, rx = 0, ry = 0) => { const me = new THREE.Mesh(g, m); me.position.set(x, y, z); me.rotation.set(rx, ry, 0); me.frustumCulled = false; ext.add(me); return me; };
+    add(new THREE.CapsuleGeometry(0.95, 1.6, 10, 28), W, 0, 0, 0, Math.PI / 2);
+    add(new THREE.CylinderGeometry(0.965, 0.965, 0.22, 32, 1, true), O, 0, 0, 0.25, Math.PI / 2);
+    add(new THREE.CircleGeometry(0.42, 32), D, 0, 0, -1.72, 0, Math.PI);
+    add(new THREE.TorusGeometry(0.44, 0.04, 8, 32), M, 0, 0, -1.71);
+    add(new THREE.CylinderGeometry(0.32, 0.45, 0.35, 20), M, 0, 0, 1.78, Math.PI / 2);
+    add(new THREE.CircleGeometry(0.22, 20), new THREE.MeshBasicMaterial({ color: 0xff9a4a, toneMapped: false }), 0, 0, 1.96);   // the motor's glow
+    for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.06, 0.5, 0.9), M, sx * 0.97, 0, 0.5);
+  }
   const shell = new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.8, metalness: 0.3 });
   const trim = new THREE.MeshStandardMaterial({ color: 0x16181b, roughness: 0.6, metalness: 0.6 });
   const pad2 = new THREE.MeshStandardMaterial({ color: 0x6b5a4a, roughness: 0.95 });
@@ -130,8 +148,10 @@ export function initPod(ctx) {
   const mk = $('podMk'), mkT = $('podMkT'), arr = $('podArr'), pro = $('podPro'), cap = $('podCap'), barEl = $('podBar'), barF = $('podBarF'), help = $('podHelp'), fade = $('podFade');
   const K = (k) => '<kbd style="display:inline-block;min-width:12px;padding:3px 6px;margin:0 .25em;border:1px solid rgba(255,230,220,.55);background:rgba(10,8,10,.5);color:#fff;font:600 12px/1 \'Segoe UI\',system-ui,sans-serif">' + k + '</kbd>';
   // (user 2026-12-10: no key-by-key instructions on screen; the green ring, the marker and the hold bar show what to do)
-  const HELP_FULL = K('T') + ' AUTO';
-  const HELP_AUTO = '<span style="color:#5dff9e">AUTO</span>';
+  // (user 2026-12-14: the controls live in the shared retro Controls window, js/ctlpanel.js; 'T Auto' reads 'T Autopilot')
+  const CTL = window.SCF_CTL.panel('pod', { title: 'Pod Controls', pos: 'tr', rows: [
+    { k: 'Mouse', t: 'Turn' }, { k: 'Q E', t: 'Roll' }, { k: 'W S', t: 'Thrust' }, { k: 'A D', t: 'Strafe' },
+    { k: 'Space C', t: 'Up / Down' }, { k: 'Shift', t: 'Boost' }, { k: 'X', t: 'Brake' }, { sep: true }, { k: 'T', t: 'Autopilot', led: true }, { k: 'F MouseR', t: 'Third person', led: true }] });
   let helpOn = true, helpT = 0;
   function setCap(t) { if (cap.textContent !== t) cap.textContent = t; }
   function fmtD(d) { return d >= 1000 ? (d / 1000).toFixed(d >= 10000 ? 1 : 2) + ' km' : Math.round(d) + ' m'; }
@@ -168,7 +188,15 @@ export function initPod(ctx) {
   let mdx = 0, mdy = 0;
   addEventListener('mousemove', (e) => { if (!POD.active || !locked()) return; mdx += e.movementX || 0; mdy += e.movementY || 0; });
   addEventListener('keydown', (e) => { if (!POD.active || e.repeat) return; if (e.code === 'KeyH') { helpOn = !helpOn; helpT = 99; }
-    else if (e.code === 'KeyT' && (POD.phase === 'launch' || POD.phase === 'fly')) { S.auto = !S.auto; S.apStage = -1; blip(S.auto ? 990 : 520, 0.15, 0.07); } });
+    else if (e.code === 'KeyT' && (POD.phase === 'launch' || POD.phase === 'fly')) { S.auto = !S.auto; S.apStage = -1; blip(S.auto ? 990 : 520, 0.15, 0.07); }
+    else if (e.code === 'KeyF') { TP.on = !TP.on; blip(TP.on ? 700 : 600, 0.08, 0.05); } });
+  // third person: F toggles it, the right mouse button held shows it for as long as it is held. (Caught before js/watch.js,
+  // whose rewind is also on the right button: in the pod the right button is the view.)
+  const TP = { on: false, rmb: false, k: 0 };
+  addEventListener('mousedown', (e) => { if (!POD.active || e.button !== 2) return; TP.rmb = true; e.preventDefault(); e.stopImmediatePropagation(); }, true);
+  addEventListener('mouseup', (e) => { if (e.button !== 2) return; TP.rmb = false; if (POD.active) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  addEventListener('contextmenu', (e) => { if (POD.active) e.preventDefault(); }, true);
+  addEventListener('blur', () => { TP.rmb = false; });
 
   POD.start = function (o = {}) {
     const p = o.pos ? (o.pos.isVector3 ? o.pos.clone() : new V3(...o.pos)) : new V3(-5800, -80, -9750);
@@ -178,11 +206,12 @@ export function initPod(ctx) {
     S.vel.set(0, 0, 0); S.t = 0; S.dockT = 0; S.shake = 0; S.endT = 0; S.dk = null; S.auto = false; S.apStage = -1; mdx = mdy = 0;
     // the pod model on the gantry leaves with you (you are inside it now), and the walking HUD goes: item bar, grapple hint, helmet visor
     POD.group = o.group || null; if (POD.group) POD.group.visible = false; hideWalkHud(true);
-    POD.active = true; POD.phase = o.fly ? 'fly' : 'launch'; cock.visible = true;
-    if (o.fly) { S.t = 4; S.shutK = 1.3; SHUT.set(1); } else S.shutK = 0;   // (out of the relay: already flying, the shutters open on space) hud.style.display = 'block'; fade.style.opacity = '0'; helpOn = true; helpT = 0;
+    POD.active = true; POD.phase = o.fly ? 'fly' : 'launch'; cock.visible = true; TP.on = TP.rmb = false; TP.k = 0; ext.visible = false;
+    if (o.fly) { S.t = 4; S.shutK = 1.3; SHUT.set(1); } else S.shutK = 0;   // (out of the relay: already flying, the shutters open on space)
+    hud.style.display = 'block'; fade.style.opacity = '0'; helpOn = true; helpT = 0;
     if (window.SCF_PROG) window.SCF_PROG.mark('moon.pod');
     if (!o.fly) SHUT.set(0); setTimeout(prepSat, 2500);   // (after the launch's first seconds: building the relay's inside costs a moment)
-    if (window.SCF_G && window.SCF_G.setPages) window.SCF_G.setPages(() => [{ img: 'img/help-pod-relay.jpg', cap: 'relay 0417', t: 'Relay 0417', b: '' }, { img: 'img/help-pod-ring.jpg', cap: 'the green ring', t: 'The green ring', b: '' }]);
+    if (window.SCF_G && window.SCF_G.setPages) window.SCF_G.setPages(() => [{ book: 'pod/relay' }, { book: 'pod/ring' }]);
     audio(); thud(0.6);
     return POD;
   };
@@ -297,6 +326,17 @@ export function initPod(ctx) {
       if (B && S.pos.x > B.x0 && S.pos.x < B.x1 && S.pos.z > B.z0 && S.pos.z < B.z1 && S.pos.y < 3 && S.pos.y > -26) {
         const upSide = S.pos.y > -12; S.pos.y = upSide ? 3 : -26; if ((upSide && S.vel.y < 0) || (!upSide && S.vel.y > 0)) { if (Math.abs(S.vel.y) > 3) thud(0.4); S.vel.y *= -0.3; }
       }
+      // the Moon's ground (user 2026-12-15: it has a collision volume): pushed back up, a bounce and a knock, sliding on
+      if (ctx.ground) {
+        const gy = ctx.ground(S.pos.x, S.pos.z) + 2.4;
+        if (S.pos.y < gy) {
+          S.pos.y = gy;
+          if (S.vel.y < 0) {
+            if (-S.vel.y > 3 && S.hitT <= 0) { thud(clamp(-S.vel.y / 40, 0.25, 1)); S.shake = Math.max(S.shake, clamp(-S.vel.y / 30, 0.2, 1.2)); S.hitT = 0.4; blip(880, 0.15, 0.05, 'square'); }
+            S.vel.y *= -0.3; S.vel.x *= 0.85; S.vel.z *= 0.85;
+          }
+        }
+      }
       // too far out: gently turned back
       if (dist > 160000) S.vel.addScaledVector(_v.copy(dockW).sub(S.pos).normalize(), 60 * dt);
     }
@@ -352,7 +392,7 @@ export function initPod(ctx) {
     window.__SAT_EMBED = { canvas: cv, moonCanvas: canvas };
     import('./satellite.js').catch((e) => { console.warn('relay inside not built', e); window.__SAT_EMBED = null; cv.remove(); });
   }
-  POD.stop = function () { POD.active = false; POD.phase = 'off'; cock.visible = false; hud.style.display = 'none'; hideWalkHud(false); if (thrG) thrG.gain.value = 0; };
+  POD.stop = function () { POD.active = false; POD.phase = 'off'; cock.visible = false; ext.visible = false; TP.on = TP.rmb = false; TP.k = 0; hud.style.display = 'none'; CTL.hide(); hideWalkHud(false); if (thrG) thrG.gain.value = 0; };
 
   /* ---------------- the view, the screens, the marks ---------------- */
   let scrT = 0;
@@ -363,6 +403,18 @@ export function initPod(ctx) {
     const sh = S.shake * S.shake;
     camera.position.copy(S.pos).add(_v.set((Math.random() - 0.5) * 0.03 * sh, 0.0 + (Math.random() - 0.5) * 0.03 * sh, 0).applyQuaternion(S.q));
     camera.quaternion.copy(S.q).multiply(_q.setFromAxisAngle(AZ, (Math.random() - 0.5) * 0.01 * sh));
+    // third person (only while flying; the docking, with its shutters, is always seen from the seat)
+    const tpWant = (TP.on || TP.rmb) && (POD.phase === 'launch' || POD.phase === 'fly');
+    const now = performance.now(), tdt = Math.min(0.1, (now - (TP.last || now)) / 1000); TP.last = now;
+    TP.k = clamp(TP.k + (tpWant ? 1 : -1) * tdt / 0.25, 0, 1);
+    const tk = TP.k * TP.k * (3 - 2 * TP.k);
+    if (tk > 0) {
+      camera.position.add(_v.set(0, 1.9 * tk, 8.5 * tk).applyQuaternion(S.q));
+      camera.quaternion.multiply(_q.setFromAxisAngle(AX, -0.1 * tk));
+      if (ctx.ground) camera.position.y = Math.max(camera.position.y, ctx.ground(camera.position.x, camera.position.z) + 1.2);   // (never under the ground)
+    }
+    cock.visible = tk < 0.35; ext.visible = tk >= 0.35;
+    if (ext.visible) { ext.position.copy(S.pos); ext.quaternion.copy(S.q); }
     camera.updateMatrixWorld(true);
     const rs = relVel(_w).length(), dist = S.pos.distanceTo(dockW);
     const f = 72 + 10 * clamp(rs / BOOST_MAX, 0, 1); if (Math.abs(f - S.fov) > 0.05) { S.fov = f; camera.fov = f; camera.updateProjectionMatrix(); }
@@ -406,7 +458,7 @@ export function initPod(ctx) {
     barEl.style.display = POD.phase === 'fly' && inZone ? 'block' : 'none'; barF.style.width = (100 * clamp(S.dockT / DOCK_HOLD, 0, 1)) + '%';
     helpT += 1 / 60;
     if (helpT > 14 && helpOn && helpT < 99) helpOn = false;
-    if (POD.phase === 'fly' || POD.phase === 'launch') { help.innerHTML = S.auto ? HELP_AUTO : HELP_FULL; help.style.opacity = S.auto ? '1' : '0.6'; }
+    if (POD.phase === 'fly' || POD.phase === 'launch') { CTL.show(); CTL.led('T', S.auto); CTL.led('F MouseR', TP.on || TP.rmb); } else CTL.hide();
     // the screens on the dash, ten times a second
     scrT -= 1 / 60; if (scrT <= 0) { scrT = 0.1; drawScreens(dist, rs, inZone); }
   };

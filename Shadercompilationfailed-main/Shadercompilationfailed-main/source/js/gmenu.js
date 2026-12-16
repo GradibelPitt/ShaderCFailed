@@ -14,6 +14,8 @@
 'use strict';
 (function () {
   /* ---------- settings ---------- */
+  // normally made by js/settings.js (loaded first, also on the main menu); this copy only runs on a page that did not load it
+  if (!window.SCF_SETTINGS) {
   const SKEY = 'scf.settings', SDEF = { sens: 1, vol: 1 };
   let st = Object.assign({}, SDEF); try { Object.assign(st, JSON.parse(localStorage.getItem(SKEY) || '{}')); } catch (e) { /* defaults */ }
   const vols = [];
@@ -34,6 +36,7 @@
       window.AudioContext = VolumeContext; if (window.webkitAudioContext) window.webkitAudioContext = VolumeContext;
     }
   }
+  }
 
   // the G key, wherever it is shown: in the handwriting it reads as a 6, so it gets a plain printed face of its own
   { const s = document.createElement('style'); s.textContent = "kbd.gk{font-family:Verdana,Tahoma,'Segoe UI',Arial,sans-serif!important;font-weight:600!important;font-style:normal!important;font-size:.82em!important;letter-spacing:0}"; (document.head || document.documentElement).appendChild(s); }
@@ -42,17 +45,18 @@
   const hasGun = () => !!(window.SCF_SAVE && (SCF_SAVE.get('gun') || SCF_SAVE.get('allItems')));
   function controlsPage() {
     const li = (k, t) => '<li><kbd>' + k + '</kbd> ' + t + '</li>';
-    return { t: 'Controls', html: '<ul class="keys">' + li('W A S D', 'walk') + li('Shift', 'run') + li('Space', 'jump') + li('C', 'crouch')
-      + li('E', 'pick up, use') + li('Mouse', 'look (click the picture first)') + (hasGun() ? li('Right click', 'size gun in hand: change size (big / small)') : '') + li('Wheel', 'switch what is in your right hand') + li('I', 'look at what is in your hand, up close')
-      + '<li><kbd class="gk">G</kbd> this book, any time</li></ul>' };
+    const K = (id, d) => (window.SCF_KEYS ? SCF_KEYS.key(id) : d);   // the keys as set in Settings (js/settings.js)
+    return { t: 'Controls', html: '<ul class="keys">' + li([K('fwd', 'W'), K('left', 'A'), K('back', 'S'), K('right', 'D')].join(' '), 'walk') + li(K('run', 'Shift'), 'run') + li(K('jump', 'Space'), 'jump') + li(K('crouch', 'C'), 'crouch')
+      + li(K('use', 'E'), 'pick up, use') + li('Mouse', 'look (click the picture first)') + (hasGun() ? li('Right click', 'size gun in hand: change size (big / small)') : '') + li('Wheel', 'switch what is in your right hand') + li(K('look', 'I'), 'look at what is in your hand, up close')
+      + '<li><kbd class="gk">' + K('book', 'G') + '</kbd> this book, any time</li></ul>' };
   }
   // The look (2026-12-09, user: the book's own UI in the Windows style, one art for the whole game): the hub computer's Windows 95
   // windows (js/pcos.js): silver bevelled frames, a navy title bar, Tahoma, a white inset page, pressed-in buttons.
-  const CSS = `@font-face{font-family:'SCF Pixel';src:url('css/fonts/PixelifySans-400.woff2') format('woff2');font-weight:400;font-display:swap}@font-face{font-family:'SCF Pixel';src:url('css/fonts/PixelifySans-600.woff2') format('woff2');font-weight:600;font-display:swap}
+  const CSS = `@font-face{font-family:'SCF Pixel';src:url('css/fonts/Monocraft-400.woff2') format('woff2');font-weight:400;font-display:swap}@font-face{font-family:'SCF Pixel';src:url('css/fonts/Monocraft-600.woff2') format('woff2');font-weight:600;font-display:swap}
 #gmenu{position:fixed;inset:0;z-index:30;display:flex;flex-wrap:wrap;gap:22px;align-items:center;justify-content:center;align-content:center;background:rgba(0,0,0,.42);font:15px/1.35 'SCF Pixel',Tahoma,Arial,sans-serif;color:#000;cursor:default}
 #gmenu[hidden]{display:none}
 #gmenu .win,#gmenu .book,#gmAdmin{background:#c0c0c0;border:2px solid;border-color:#dfdfdf #000 #000 #dfdfdf;box-shadow:inset -1px -1px #808080,inset 1px 1px #fff,0 18px 50px rgba(0,0,0,.55);padding:3px;box-sizing:border-box}
-#gmenu .book{position:relative;width:min(520px,90vw);max-height:94vh;display:flex;flex-direction:column}
+#gmenu .book{position:relative;width:min(580px,92vw);max-height:97vh;display:flex;flex-direction:column}
 #gmenu .tt{height:22px;flex:none;display:flex;align-items:center;gap:5px;padding:0 3px 0 6px;color:#fff;font-weight:600;background:linear-gradient(90deg,#000080,#1084d0);user-select:none}
 #gmenu .tt span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #gmenu .tt i{width:13px;height:13px;flex:none;box-sizing:border-box;background:#fff;border:1px solid #000;color:#000080;font:600 12px/11px 'SCF Pixel',Tahoma,Arial,sans-serif;font-style:normal;text-align:center}#gmenu .tt i::before{content:'?'}
@@ -65,7 +69,7 @@
 #gmenu .top button.no{animation:gm_no .3s}@keyframes gm_no{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
 #gmenu .top button.armed{background:#000080;color:#fff}
 #gmenu .inset,#gmBody{border:2px solid;border-color:#808080 #fff #fff #808080;box-shadow:inset 1px 1px #000;background:#fff}
-#gmBody{margin:0;padding:14px 18px 12px;max-height:44vh;overflow-y:auto;overscroll-behavior:contain;min-height:120px;flex:0 1 auto;scrollbar-color:#c0c0c0 #e8e8e8}
+#gmBody{margin:0;padding:14px 18px 12px;max-height:78vh;overflow-y:auto;overscroll-behavior:contain;min-height:120px;flex:0 1 auto;scrollbar-color:#c0c0c0 #e8e8e8}
 #gmenu h1{margin:0 0 8px;font:600 19px/1.2 'SCF Pixel',Tahoma,Arial,sans-serif;color:#000080;text-align:left}
 #gmenu .pg p{margin:6px 0 0;line-height:1.45}
 #gmenu .photo{position:relative;margin:2px 0 12px;padding:3px;background:#c0c0c0;border:2px solid;border-color:#808080 #fff #fff #808080}
@@ -81,7 +85,7 @@
 #gmenu .pane[hidden]{display:none}#gmenu .pane>.pl{position:absolute;top:-10px;left:8px;padding:0 4px;background:#c0c0c0;font-weight:600;line-height:18px}
 #gmenu .book>.status{margin:4px 1px 0}#gmNav:empty{display:none}#gmNav{margin:7px 0 0}
 #gmenu .status{display:flex;gap:2px;margin:3px 0 0}#gmenu .status div{flex:1;padding:1px 6px;border:1px solid;border-color:#808080 #fff #fff #808080;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#gmenu .set label{display:block;margin:12px 0 2px}#gmenu .set input[type=range]{width:100%;accent-color:#000080}
+#gmenu .set label{display:block;margin:12px 0 2px}#gmenu .set input[type=range]{width:100%;accent-color:#000080}#gmenu .set label.ckl{display:flex;align-items:center;gap:6px}#gmenu .set label.ckl input{margin:0;accent-color:#000080}
 #gmenu .set .v{float:right;color:#000080;font-weight:600}#gmenu .set .seg{display:flex;gap:3px;margin-top:2px}#gmenu .set .seg button{min-height:22px;padding:0 12px}#gmenu .set .seg button.on{border-color:#000 #fff #fff #000;box-shadow:inset 1px 1px #808080;background:#dfdfdf;font-weight:600}
 #gmenu .adm{display:block;margin:16px 0 0}
 #gmEq .hands{margin-top:2px}#gmenu fieldset{margin:6px 2px 2px;padding:6px 8px 8px;border:2px groove #fff;border-color:#808080 #fff #fff #808080}
@@ -251,14 +255,10 @@
         if (f.dataset.z === 'h') { if (E.pack().includes(id)) take(id); else { E.setRight(id); eqRender(true); } } else { E.stow(id); eqRender(true); } };
     });
   }
-  // (user 2026-12-10: guidance comes from what you see, not from piles of words) a scene's page keeps its picture, its title and its
-  // lines of story; every line that spells out keys (a <kbd> in it) is left out. The keys are all on the Controls page.
+  // A page { book: 'place/thing' } is read from source/book/ (book/book.js), in the language being played. (2026-12-10 to 12-16 this
+  // dropped every photo page's words and every line with a key in it; the user wanted the words back, 2026-12-16.)
   function terse(pg) {
-    if (pg && pg.img) return Object.assign({}, pg, { b: '' });   // a photo page: the picture and its name
-    if (!pg || pg.html == null) return pg;
-    const d = document.createElement('div'); d.innerHTML = pg.html;
-    d.querySelectorAll('p,li').forEach((el) => { if (el.querySelector('kbd')) el.remove(); });
-    return Object.assign({}, pg, { html: d.innerHTML });
+    return (pg && pg.book && window.SCF_BOOK && window.SCF_BOOK.page(pg.book)) || pg;
   }
   function render() {
     const body = root.querySelector('#gmBody'); root.querySelector('#gmSet').innerHTML = view === 'admin' ? '&larr; Back to settings' : view === 'settings' ? '&larr; Back to the book' : 'Settings';
@@ -273,7 +273,7 @@
         + '<div class="ahead"><button id="gmABack">&larr; Back to settings</button><span class="sub">Everything here acts on this save only.</span></div><div class="abody">'
         + '<h2>Unlocks</h2><div class="agrid">'
         + tog('gmAll', g('allLevels'), 'Unlock all levels', 'The level-select hall shows every place, and Level select opens.')
-        + tog('gmItems', g('allItems'), 'Unlock all items', 'The size gun, the power strip, the air pump, the inflatable rocket, the grapple launcher and the pocket watch, all carried (scroll to switch). Turned off, it takes back only what it gave.')
+        + tog('gmItems', g('allItems'), 'Unlock all items', 'The size gun, the power strip, the air pump, the inflatable rocket, the cursor and the pocket watch, all carried (scroll to switch). Turned off, it takes back only what it gave.')
         + '</div><h2>Breaches</h2><div class="agrid">'
         + tog('gmBrC', BR('pool'), 'Breach: Pool', 'As if the lever in the pool hall was pulled. The root login in the Spire needs all three breaches open.')
         + tog('gmBrS', BR('sat'), 'Breach: Satellite', 'As if relay 0417 above the moon station was broken.')
@@ -294,6 +294,7 @@
         + go('gmSP', 'Spire', 'Straight into the Spire control room (root login, the link chair, the broken hub).')
         + go('gmFB', 'Final boss', 'Straight to the final boss fight.')
         + go('gmSW', 'Sewer', 'Straight into the brick sewer tunnel.')
+        + go('gmSWC', 'Control room', '')
         + '</div></div><p class="close"><kbd class="gk">G</kbd> or <kbd>Esc</kbd> close</p>';
       const used = () => { if (SV) SV.set('adminUsed', true); };   // (adminUsed stays: some achievements do not count after it)
       const goTo = (url) => { used(); (window.scfGo ? scfGo(url) : (location.href = url)); };
@@ -320,6 +321,7 @@
       // Scenes: straight into one moment, in a sandbox (js/save.js SCF_SAVE.sandbox): nothing it writes stays in this save once you leave it.
       // ?dbg=<time> makes the page load again even when only the # differs from where you are.
       [['playroom.html', '#lever'], ['playroom.html', '#flood'], ['playroom.html', '#floodfull'], ['sewer.html', '#frompool'], ['sewer.html', '#drift'], ['sewer.html', '#abyss'], ['store.html?booth', ''], ['backstage.html?vision', ''], ['moonstation.html?gantry', ''], ['hospital.html', '#twist'], ['hospital.html', '#deep'], ['towertop.html', '#ride'], ['spire.html', '#hub'], ['ending.html', '']].forEach(([u, h], i) => { P.querySelector('#gmScn' + i).onclick = () => { if (SV && SV.sandbox) SV.sandbox(u); const url = u + (u.includes('?') ? '&' : '?') + 'dbg=' + Date.now() + h; if (window.scfGo) scfGo(url); else location.href = url; }; });   // (no adminUsed: nothing of it stays)
+      P.querySelector('#gmSWC').onclick = () => goTo('sewer.html?dbg=' + Date.now() + '#console');   // the sewer's control room, at the console (user 2026-12-16)
       P.querySelector('#gmSW').onclick = () => goTo('sewer.html');   // the brick sewer (js/sewer.js); sewer.html#fork, #bridge, #back, #branch = other places to start
       return;
     }
@@ -327,7 +329,9 @@
       root.querySelector('#gmTitle').textContent = 'Settings';
       body.innerHTML = '<h1>Settings</h1><div class="set">'
         + '<label>Mouse sensitivity <span class="v" id="gmSv"></span></label><input type="range" id="gmS" min="0.2" max="3" step="0.05">'
+        + '<label>Field of view <span class="v" id="gmFv"></span></label><input type="range" id="gmF" min="60" max="130" step="1">'
         + '<label>Volume <span class="v" id="gmVv"></span></label><input type="range" id="gmV" min="0" max="1" step="0.01">'
+        + '<label class="ckl"><input type="checkbox" id="gmH"> Auto-hide tips</label>'
         + '<label>Language</label><div class="seg" id="gmLang"><button data-l="en">English</button><button data-l="zh">中文</button></div></div>'
         + '<button class="adm" id="gmAdm">Admin settings...</button>';
       root.querySelector('#gmPl').textContent = 'Settings'; root.querySelector('#gmNav').innerHTML = '';
@@ -335,7 +339,10 @@
       body.querySelector('#gmAdm').onclick = () => { view = 'admin'; render(); };
       const S = body.querySelector('#gmS'), V = body.querySelector('#gmV');
       const show = () => { body.querySelector('#gmSv').textContent = (+S.value).toFixed(2) + '×'; body.querySelector('#gmVv').textContent = Math.round(V.value * 100) + '%'; };
-      S.value = st.sens; V.value = st.vol; show();
+      S.value = SCF_SETTINGS.get('sens'); V.value = SCF_SETTINGS.get('vol'); show();
+      const H = body.querySelector('#gmH'); H.checked = SCF_SETTINGS.get('autoHide') !== false; H.onchange = () => SCF_SETTINGS.set('autoHide', H.checked);
+      const F = body.querySelector('#gmF'), showF = () => { body.querySelector('#gmFv').textContent = F.value + '°'; };
+      F.value = SCF_SETTINGS.get('fov') || 90; showF(); F.oninput = () => { SCF_SETTINGS.set('fov', +F.value); showF(); };
       S.oninput = () => { SCF_SETTINGS.set('sens', +S.value); show(); }; V.oninput = () => { SCF_SETTINGS.set('vol', +V.value); show(); };
       const LG = body.querySelectorAll('#gmLang button'), lgPaint = () => LG.forEach((b) => b.classList.toggle('on', b.dataset.l === (window.SCF_LANG ? SCF_LANG() : 'en')));   // language (js/i18n.js): the page text switches at once, text painted into the scene on the next load
       lgPaint(); LG.forEach((b) => { b.onclick = () => { if (window.SCF_SETLANG) SCF_SETLANG(b.dataset.l); lgPaint(); }; });

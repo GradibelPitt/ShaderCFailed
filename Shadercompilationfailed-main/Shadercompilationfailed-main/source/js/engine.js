@@ -215,7 +215,7 @@ function bindTex(unit,tex,loc){gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture
 function render(time,dt){
   resize();
   const lw=FB.lw,lh=FB.lh,tm=time%1000;
-  const C=camera(),asp=lw/lh,fovy=clamp(clamp(2*Math.atan(0.50/asp),70*PI/180,96*PI/180)+G.fovAdd,40*PI/180,128*PI/180);
+  const C=camera(),asp=lw/lh,fovy=clamp(2*Math.atan(Math.tan(clamp(clamp(2*Math.atan(0.50/asp),70*PI/180,96*PI/180)+G.fovAdd,40*PI/180,128*PI/180)/2)*(window.SCF_FOVK?SCF_FOVK():1)),30*PI/180,150*PI/180);   // field of view from Settings (js/settings.js)
   const vd=G.mode==='void',hb=G.mode==='hub';
   const VP=mul(vd?persp(fovy,asp,0.1,1000):persp(fovy,asp,0.05,300),lookDir(C.eye,C.F,C.U));
   gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LESS);gl.depthMask(true);gl.clearColor(0,0,0,1);

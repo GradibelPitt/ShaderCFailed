@@ -24,6 +24,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshBVH } from 'three-mesh-bvh';
 import { createHPBar } from './hpbar.js';
+import './ctlpanel.js';
 import { buildPistol, GUN as PISTOL } from './towergun.js';
 
 const V3 = THREE.Vector3;
@@ -1592,24 +1593,62 @@ function tubeGeo(S, r, seg) {
   for (let i = 0; i < n - 1; i++) for (let j = 0; j < seg; j++) { const a = i * (seg + 1) + j, b = a + 1, c = a + seg + 1, d = c + 1; idx.push(a, b, c, b, d, c); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx); return g;
 }
+// the end of a pipe (g: its tube, first: the start or the end): closed with a plate on the tube's own last ring, so you never look into
+// it; out in the open (not in a wall, the ceiling or the deck) it also gets a blind flange. Drawn only: nothing to walk on or bump into.
+function pipeCap(g, first, P) {
+  const p = g.attributes.position, n = P.seg + 1, nr = p.count / n; if (nr < 2) return;
+  const i0 = first ? 0 : (nr - 1) * n, i1 = first ? n : (nr - 2) * n, c = new V3(), c1 = new V3(), v = new V3();
+  for (let j = 0; j < P.seg; j++) { c.add(v.fromBufferAttribute(p, i0 + j)); c1.add(v.fromBufferAttribute(p, i1 + j)); } c.multiplyScalar(1 / P.seg); c1.multiplyScalar(1 / P.seg);
+  const d = c.clone().sub(c1).normalize(), pos = [c.x, c.y, c.z], nor = [d.x, d.y, d.z], idx = [];
+  for (let j = 0; j <= P.seg; j++) { v.fromBufferAttribute(p, i0 + j); pos.push(v.x, v.y, v.z); nor.push(d.x, d.y, d.z); }
+  const e1 = new V3(pos[3] - c.x, pos[4] - c.y, pos[5] - c.z), e2 = new V3(pos[6] - c.x, pos[7] - c.y, pos[8] - c.z), fl = e1.cross(e2).dot(d) < 0;
+  for (let j = 0; j < P.seg; j++) idx.push(0, fl ? j + 2 : j + 1, fl ? j + 1 : j + 2);
+  const f = new THREE.BufferGeometry(); f.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); f.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); f.setIndex(idx);
+  abAdd(f, P.dark).userData.nc = true;
+  if (c.x > AX0 + 1 && c.x < AX1 - 1 && c.z > AZN + 1 && c.z < -1 && c.y < AYT - 1 && c.y > ADECK + 1) {
+    aCyl(c.clone().addScaledVector(d, -P.ft * 2), c, P.fr, P.fr, P.seg, P.dark).userData.nc = true;
+    aCyl(c, c.clone().addScaledVector(d, P.ft * 0.45), P.r * 0.9, P.r * 0.84, P.seg, P.dark).userData.nc = true;
+  }
+}
 // a pipe through corner points, each corner rounded into an elbow, with flanges at the elbows and along the runs
+// o.cut [run, f0, f1]: the stretch of straight run 'run' between its flanges f0 and f1 is left out here and kept in CUTS (see the arms:
+// the console can cut it in the middle and turn the halves)
+// CUTSEL: which pipes, by the order they are made in (a pipe added before one of these moves its number)
+const CUTS = [], APIPES = [], CUTSEL = new Set([44, 45, 46, 47, 48, 49, 50, 51, 52, 56, 57, 58, 59, 60, 61, 63]);
+// the longest straight run of a pipe: [run, 0, all its flanges]
+function longRun(S, runs) { let bi = 0, bl = 0; runs.forEach((k, j) => { const l = S[k].distanceTo(S[k - 1]); if (l > bl) { bl = l; bi = j; } }); return [bi, 0, 1e9]; }
 function aPipe(pts, r, col, o = {}) {
-  const seg = o.seg || 12, fil = o.fillet || r * 2.0, P = pts, S = [P[0].clone()], rings = [], dark = [col[0] * 0.72, col[1] * 0.72, col[2] * 0.72];
+  const seg = o.seg || 12, fil = o.fillet || r * 2.0, P = pts, S = [P[0].clone()], rings = [], dark = [col[0] * 0.72, col[1] * 0.72, col[2] * 0.72], runs = [];
   for (let i = 1; i < P.length - 1; i++) {
     const a = new V3().subVectors(P[i], P[i - 1]), b = new V3().subVectors(P[i + 1], P[i]), la = a.length(), lb = b.length(); a.normalize(); b.normalize();
     const phi = Math.acos(clamp(a.dot(b), -1, 1)); if (phi < 0.03) continue;
     const t = Math.min(fil * Math.tan(phi / 2), la * 0.45, lb * 0.45), Fr = t / Math.tan(phi / 2), p0 = P[i].clone().addScaledVector(a, -t), ax = new V3().crossVectors(a, b).normalize();
     const cen = p0.clone().add(new V3().crossVectors(ax, a).multiplyScalar(Fr)), v = new V3().subVectors(p0, cen), N = Math.max(2, Math.ceil(phi / 0.27));
-    rings.push([p0.clone(), a.clone()]);
+    const one = 2 * Fr * Math.sin(phi / 2) < r * 2.6;   // (a short bend: its two flanges would touch, so it gets one, in its middle)
+    if (one) rings.push([v.clone().applyAxisAngle(ax, phi / 2).add(cen), a.clone().applyAxisAngle(ax, phi / 2)]); else rings.push([p0.clone(), a.clone()]); runs.push(S.length);
     for (let k = 0; k <= N; k++) S.push(v.clone().applyAxisAngle(ax, phi * k / N).add(cen));
-    rings.push([S[S.length - 1].clone(), b.clone()]);
+    if (!one) rings.push([S[S.length - 1].clone(), b.clone()]);
   }
-  S.push(P[P.length - 1].clone());
-  abAdd(tubeGeo(S, r, seg), col);
+  S.push(P[P.length - 1].clone()); runs.push(S.length - 1);
+  const every = o.every || r * 6, fr = r * (o.fr || 1.17), ft = r * 0.13, cut = o.cut || (CUTSEL.has(APIPES.length) ? longRun(S, runs) : null), ci = cut ? runs[cut[0]] : -1; let C = null;
+  if (ci > 0) { const A = S[ci - 1], d = new V3().subVectors(S[ci], A), len = d.length(), n = len < every * 1.2 ? 0 : Math.floor(len / every), f0 = clamp(cut[1], 0, n), f1 = clamp(cut[2], f0 + 1, n + 1); d.normalize();
+    C = { a: A.clone().addScaledVector(d, len * f0 / (n + 1)), b: A.clone().addScaledVector(d, len * f1 / (n + 1)), r, col, dark, seg, fr, ft, rings: [] };
+    const S1 = S.slice(0, ci), S2 = S.slice(ci); if (f0 > 0) S1.push(C.a.clone()); if (f1 < n + 1) S2.unshift(C.b.clone());
+    const PE = { r, seg, dark, fr, ft };
+    if (S1.length > 1) pipeCap(abAdd(tubeGeo(S1, r, seg), col), true, PE);
+    if (S2.length > 1) pipeCap(abAdd(tubeGeo(S2, r, seg), col), false, PE);
+    C.capA = S1.length < 2; C.capB = S2.length < 2;
+    if (!C.capA) rings.unshift([C.a.clone(), d.clone()]); if (!C.capB) rings.unshift([C.b.clone(), d.clone()]);   // (a flange over each joint with the long run)   // (an end of the whole pipe that is in the long run: closed with it, see the arms)
+    if (S1.length > 1) aCyl(C.a.clone().addScaledVector(d, -0.3), C.a, r * 0.97, r * 0.97, seg, dark);
+    if (S2.length > 1) aCyl(C.b, C.b.clone().addScaledVector(d, 0.3), r * 0.97, r * 0.97, seg, dark);
+    for (let k = 1; k <= n; k++) { const q = A.clone().addScaledVector(d, len * k / (n + 1)); if (k > f0 && k < f1) C.rings.push(q); else if (o.flange !== false) rings.push([q, d]); }
+    CUTS.push(C);
+  } else { const g = abAdd(tubeGeo(S, r, seg), col), PE = { r, seg, dark, fr, ft }; pipeCap(g, true, PE); pipeCap(g, false, PE); }
+  APIPES.push({ S, runs, r, every });
   if (o.flange !== false) {
-    const every = o.every || r * 6, fr = r * (o.fr || 1.17), ft = r * 0.13;
-    for (let i = 1; i < S.length; i++) { const d = new V3().subVectors(S[i], S[i - 1]), len = d.length(); if (len < every * 1.2) continue; d.normalize(); const n = Math.floor(len / every); for (let k = 1; k <= n; k++) rings.push([S[i - 1].clone().addScaledVector(d, len * k / (n + 1)), d]); }
-    for (const [p, d] of rings) aCyl(p.clone().addScaledVector(d, -ft), p.clone().addScaledVector(d, ft), fr, fr, seg, dark);
+    for (let i = 1; i < S.length; i++) { if (i === ci) continue; const d = new V3().subVectors(S[i], S[i - 1]), len = d.length(); if (len < every * 1.2) continue; d.normalize(); const n = Math.floor(len / every); for (let k = 1; k <= n; k++) rings.push([S[i - 1].clone().addScaledVector(d, len * k / (n + 1)), d]); }
+    const kept = []; for (const R of rings) if (!kept.some((K) => K[0].distanceTo(R[0]) < fr * 1.3)) kept.push(R);
+    for (const [p, d] of kept) aCyl(p.clone().addScaledVector(d, -ft), p.clone().addScaledVector(d, ft), fr, fr, seg, dark);
   }
   return S;
 }
@@ -1683,9 +1722,12 @@ function machine(x, y, z, s, rnd, det, kind) {
   for (const k of KEEP) if (Math.abs(y - k[4]) < 1 && x + s * 0.5 > k[0] && x - s * 0.5 < k[1] && z + s * 0.5 > k[2] && z - s * 0.5 < k[3]) { AB.splice(sv).forEach((g) => g.dispose()); ALIGHTS.length = sl; break; }
 }
 // a floor with machines standing on it
+// LIFTSEL: which of them, by the order they are made in, ride up and down from the console (see the arms): [metres down, metres up].
+// Such a floor is left out of the still mesh and kept in LIFTS, its machines and lights with it.
+const DECKN = [], LIFTS = [], LIFTSEL = new Map([[116, [25, 10]], [94, [25, 25]], [80, [25, 12]], [62, [25, 15]], [107, [25, 25]], [83, [4, 25]], [120, [25, 10]], [99, [25, 25]]]);
 function aDeck(x0, x1, z0, z1, y, o = {}) {
-  const rnd = rng(o.seed || 1), w = x1 - x0, d = z1 - z0, th = o.th || 1.4, cell = o.cell || 12;
-  aBox((x0 + x1) / 2, y - th / 2, (z0 + z1) / 2, w, th, d, o.col || PAL.conc); FLOORS.push([x0, x1, z0, z1, y]);
+  const rnd = rng(o.seed || 1), w = x1 - x0, d = z1 - z0, th = o.th || 1.4, cell = o.cell || 12, sv = AB.length, sl = ALIGHTS.length, lift = LIFTSEL.get(DECKN.length); DECKN.push([x0, x1, z0, z1, y]);
+  aBox((x0 + x1) / 2, y - th / 2, (z0 + z1) / 2, w, th, d, o.col || PAL.conc); if (!lift) FLOORS.push([x0, x1, z0, z1, y]);
   aBox((x0 + x1) / 2, y - th - 0.9, (z0 + z1) / 2, w * 0.96, 1.8, d * 0.5, PAL.iron);
   const nx = Math.max(1, Math.floor(w / cell)), nz = Math.max(1, Math.floor(d / cell));
   for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
@@ -1693,6 +1735,7 @@ function aDeck(x0, x1, z0, z1, y, o = {}) {
     machine(x0 + (i + 0.5) * w / nx, y, z0 + (j + 0.5) * d / nz, sz, rnd, !!o.det, o.kind);
   }
   if (o.lights) for (let i = 0; i < o.lights; i++) aLight(x0 + rnd() * w, y + 1.5, rnd() < 0.5 ? z0 : z1, 0, 1);
+  if (lift) LIFTS.push({ x0, x1, z0, z1, y, lo: -lift[0], hi: lift[1], geo: AB.splice(sv), lights: ALIGHTS.splice(sl) });
 }
 // a tower of stacked floors, with tanks and pipes clinging to it
 function aTower(x, z, w, d, y0, y1, seed) {
@@ -2350,7 +2393,7 @@ function crestWalk(A, B, r, s0, s1, off, hw, gapE) {
   aBeam(P3(16.7, e0.y - 0.2, e0.z - 2), P3(16.7, -137, -196), 0.3, PAL.iron); aBeam(P3(34.5, ADECK, e0.z - 2.75), P3(34.5, e0.y - 0.2, e0.z - 2.75), 0.35, PAL.iron); aBeam(P3(34.5, ADECK + 6, e0.z - 2.75), P3(24, e0.y - 0.25, e0.z - 2.75), 0.25, PAL.iron);
   // rails round the pit, with pieces gone
   { const gone = (L, seed) => { const g = [], rnd = rng(seed); for (let s = 4 + rnd() * 10; s < L - 8; s += 10 + rnd() * 16) g.push([s, s + 3.8 + rnd() * 4]); return g; };
-    railGaps(P3(-34.3, ADECK, -159.7), P3(34.3, ADECK, -159.7), gone(68.6, 11)); railGaps(P3(34.3, ADECK, -159.7), P3(34.3, ADECK, -250.3), gone(90.6, 12).concat([[16.1, 18.0]])); railGaps(P3(34.3, ADECK, -250.3), P3(-34.3, ADECK, -250.3), gone(68.6, 13)); railGaps(P3(-34.3, ADECK, -250.3), P3(-34.3, ADECK, -159.7), gone(90.6, 14));
+    railGaps(P3(-34.3, ADECK, -159.7), P3(34.3, ADECK, -159.7), gone(68.6, 11)); railGaps(P3(34.3, ADECK, -159.7), P3(34.3, ADECK, -250.3), gone(90.6, 12).concat([[14.4, 18.0]])); railGaps(P3(34.3, ADECK, -250.3), P3(-34.3, ADECK, -250.3), gone(68.6, 13)); railGaps(P3(-34.3, ADECK, -250.3), P3(-34.3, ADECK, -159.7), gone(90.6, 14));
   }
   // the ways, as points to walk between (for tests and for keeping the small things out of the way)
   const fl = (a) => a.map((p) => [p.x, p.y, p.z]);
@@ -2362,16 +2405,19 @@ function crestWalk(A, B, r, s0, s1, off, hw, gapE) {
 }
 /* ---- the bottom of the pit, a hundred and eighty metres under the deep floor: a concrete shaft, a floor, machines, and a stair back up ---- */
 const PIT = { x0: -34, x1: 34, z0: -250, z1: -160, feet: [[-12, -248, 2.6]], outs: [] };
+const PITV = { x: 38.6, z: -168 }, PITD = { z: -241, hw: 0.8, h: 2.3, x: -39.5 };   // the valve on the east rim; the small door at the foot of the west wall: a short tunnel through the wall to a lift car (user 2026-12-16)
 {
   const y = PITF, { x0, x1, z0, z1 } = PIT, zm = (z0 + z1) / 2, top = ADECK - 6, hh = top - y + 6, ym = (top + y - 6) / 2, rnd = rng(33011), RIB = [0.2, 0.21, 0.215], RUST = [0.30, 0.19, 0.11];
   aBox(0, y - 3, zm, x1 - x0 + 8, 6, z1 - z0 + 8, PAL.floor); FLOORS.push([x0, x1, z0, z1, y]);
-  aBox(x0 - 2, ym, zm, 4, hh, z1 - z0 + 8, PAL.wall, 0, 0.3); aBox(x1 + 2, ym, zm, 4, hh, z1 - z0 + 8, PAL.wall, 0, 0.3); aBox(0, ym, z0 - 2, x1 - x0, hh, 4, PAL.wall, 0, 0.3); aBox(0, ym, z1 + 2, x1 - x0, hh, 4, PAL.wall, 0, 0.3);
+  { const za = z0 - 4, zb = z1 + 4, d0 = PITD.z - PITD.hw, d1 = PITD.z + PITD.hw, yb = y - 6, yt = yb + hh, yo = y + PITD.h;   // (the west wall, with the small door's way through it)
+    aBox(x0 - 2, ym, (za + d0) / 2, 4, hh, d0 - za, PAL.wall, 0, 0.3); aBox(x0 - 2, ym, (d1 + zb) / 2, 4, hh, zb - d1, PAL.wall, 0, 0.3); aBox(x0 - 2, (yo + yt) / 2, PITD.z, 4, yt - yo, d1 - d0, PAL.wall, 0, 0.3); aBox(x0 - 2, (yb + y) / 2, PITD.z, 4, y - yb, d1 - d0, PAL.wall); }
+  aBox(x1 + 2, ym, zm, 4, hh, z1 - z0 + 8, PAL.wall, 0, 0.3); aBox(0, ym, z0 - 2, x1 - x0, hh, 4, PAL.wall, 0, 0.3); aBox(0, ym, z1 + 2, x1 - x0, hh, 4, PAL.wall, 0, 0.3);
   // ribs up the walls (none where the stair stands)
   for (let z = -238; z < z1 - 6; z += 13.2) { aBox(x0 + 0.22, ym, z, 0.45, hh, 1.4, RIB, 0, 0.3); if (z < -187 || z > -173) aBox(x1 - 0.22, ym, z, 0.45, hh, 1.4, RIB, 0, 0.3); }
   for (let x = -27; x < x1 - 4; x += 13.5) { aBox(x, ym, z0 + 0.22, 1.4, hh, 0.45, RIB, 0, 0.3); aBox(x, ym, z1 - 0.22, 1.4, hh, 0.45, RIB, 0, 0.3); }
   // concrete close to, up the walls
-  const wallQ = (ax, az, bx, bz, nx, nz) => { let a = P3(ax, y, az), b = P3(bx, y, bz); if (-(bz - az) * nx + (bx - ax) * nz < 0) { const t = a; a = b; b = t; } dFlat('oconc', a, b, P3(b.x, top, b.z), P3(a.x, top, a.z), WHITE, true, (q) => [q.x * Math.abs(nz) + q.z * Math.abs(nx), q.y]); };
-  wallQ(x0 + 0.012, z0, x0 + 0.012, z1, 1, 0); wallQ(x1 - 0.012, z0, x1 - 0.012, z1, -1, 0); wallQ(x0, z0 + 0.012, x1, z0 + 0.012, 0, 1); wallQ(x0, z1 - 0.012, x1, z1 - 0.012, 0, -1);
+  const wallQ = (ax, az, bx, bz, nx, nz, yq = y) => { let a = P3(ax, yq, az), b = P3(bx, yq, bz); if (-(bz - az) * nx + (bx - ax) * nz < 0) { const t = a; a = b; b = t; } dFlat('oconc', a, b, P3(b.x, top, b.z), P3(a.x, top, a.z), WHITE, true, (q) => [q.x * Math.abs(nz) + q.z * Math.abs(nx), q.y]); };
+  wallQ(x0 + 0.012, z0, x0 + 0.012, PITD.z - PITD.hw, 1, 0); wallQ(x0 + 0.012, PITD.z + PITD.hw, x0 + 0.012, z1, 1, 0); wallQ(x0 + 0.012, PITD.z - PITD.hw, x0 + 0.012, PITD.z + PITD.hw, 1, 0, y + PITD.h); wallQ(x1 - 0.012, z0, x1 - 0.012, z1, -1, 0); wallQ(x0, z0 + 0.012, x1, z0 + 0.012, 0, 1); wallQ(x0, z1 - 0.012, x1, z1 - 0.012, 0, -1);
   // the eight risers come down to it, and the main in its north corner: a collar and a ring of bolts at each foot
   for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283; PIT.feet.push([-28 * Math.cos(a) * 1.1, -205 + 38 * Math.sin(a), 2.2]); }
   for (const [fx, fz, r] of PIT.feet) {
@@ -2394,6 +2440,28 @@ const PIT = { x0: -34, x1: 34, z0: -250, z1: -160, feet: [[-12, -248, 2.6]], out
     machine(mx, y + 0.18, mz, ms, rng(4400 + mx * 7 + mz), true, kind);
   }
   for (let i = 0; i < 10; i++) aLight(i % 2 ? x0 + 0.6 : x1 - 0.6, y + 26 + i * 15, z0 + 10 + rnd() * 70, rnd() < 0.8 ? 0 : 2, 1.2);
+  // the valve on the east rim: its pipe runs over the edge and down the wall. Opened, the pit fills (PITW, stepPit)
+  { const vx = PITV.x, vz = PITV.z, Y = ADECK;
+    aCyl(P3(vx, Y, vz), P3(vx, Y + 0.95, vz), 0.3, 0.3, 16, PAL.rust); aCyl(P3(vx, Y + 0.9, vz), P3(vx, Y + 1.02, vz), 0.44, 0.44, 16, PAL.iron); aCyl(P3(vx, Y, vz), P3(vx, Y + 0.08, vz), 0.5, 0.5, 16, PAL.iron);
+    aCyl(P3(vx, Y + 0.42, vz), P3(x1 - 0.7, Y + 0.42, vz), 0.26, 0.26, 14, PAL.rust); aCyl(P3(x1 - 0.7, Y + 0.68, vz), P3(x1 - 0.7, Y - 3.2, vz), 0.26, 0.26, 14, PAL.rust); aCyl(P3(x1 - 0.7, Y - 3.2, vz), P3(x1 - 0.7, Y - 3.05, vz), 0.36, 0.36, 14, PAL.iron); }
+  // the small door at the foot of the west wall: a framed way through the wall's four metres, a lamp over it, and at its end a lift car
+  { const cz = PITD.z, hw = PITD.hw, dh = PITD.h, C = PAL.steel, xa = x0 - 4, xc = xa - 2.8, cw = 1.15, ch = 2.5, t = 0.15;
+    for (const sz of [-1, 1]) aBox(x0 + 0.03, y + dh / 2, cz + sz * (hw + 0.06), 0.08, dh, 0.12, PAL.ochre); aBox(x0 + 0.03, y + dh + 0.06, cz, 0.08, 0.12, 2 * hw + 0.24, PAL.ochre);
+    { const g = new THREE.BoxGeometry(0.06, 0.16, 1.0); g.translate(x0 + 0.05, y + dh + 0.34, cz); abAdd(g, [5.0, 4.2, 2.6], 0, GLOW2); }
+    { const g = new THREE.BoxGeometry(0.5, 0.04, 0.24); g.translate(x0 - 2, y + dh - 0.02, cz); abAdd(g, [3.2, 2.9, 2.2], 0, GLOW2); }
+    for (const sz of [-1, 1]) for (const k of [1, 2, 3]) aBox(x0 - k, y + dh / 2, cz + sz * (hw - 0.02), 0.1, dh, 0.04, PAL.iron);   // (ribs along the way through)
+    // the car, behind the wall
+    aBox((xa + xc) / 2, y - 0.25, cz, xa - xc, 0.5, 2 * cw + 2 * t, PAL.iron); aBox((xa + xc) / 2, y + ch + t / 2, cz, xa - xc, t, 2 * cw + 2 * t, PAL.iron); aBox(xc - t / 2, y + ch / 2, cz, t, ch, 2 * cw + 2 * t, C);
+    for (const sz of [-1, 1]) { aBox((xa + xc) / 2, y + ch / 2, cz + sz * (cw + t / 2), xa - xc, ch, t, C); aBox(xa - 0.02, y + ch / 2, cz + sz * (hw + cw + t) / 2, 0.04, ch, cw + t - hw, C); aBox((xa + xc) / 2, y + 1.0, cz + sz * (cw - 0.03), xa - xc - 0.5, 0.05, 0.05, PAL.pale); }
+    { const g = new THREE.BoxGeometry(1.0, 0.04, 1.0); g.translate((xa + xc) / 2, y + ch - 0.03, cz); abAdd(g, [4.2, 3.8, 3.0], 0, GLOW2); }
+    LSITES.push({ p: P3(MOUTH.x + x0 + 1.8, y + 2.6, MOUTH.z + cz), c: new V3(1.0, 0.85, 0.6), I: 2.6, range: 18, k: 0, d: 0 }, { p: P3(MOUTH.x + xa - 1.2, y + 2.0, MOUTH.z + cz), c: new V3(1.0, 0.9, 0.72), I: 1.6, range: 9, k: 0, d: 0 }); }
+  // a rope down the east wall beside the stair (user 2026-12-16): a fast way up and down, climbed like a ladder
+  { const rx = x1 - 0.7, rz = -174.9, HEMP = [0.62, 0.5, 0.3];
+    aBeam(P3(x1 + 0.5, ADECK, rz), P3(x1 + 0.5, ADECK + 2.3, rz), 0.14, PAL.iron); aBeam(P3(x1 + 0.6, ADECK + 2.3, rz), P3(rx - 0.15, ADECK + 2.3, rz), 0.12, PAL.iron); aBeam(P3(x1 + 0.5, ADECK + 1.2, rz), P3(rx + 0.2, ADECK + 2.25, rz), 0.07, PAL.iron);
+    aCyl(P3(rx, y + 0.25, rz), P3(rx, ADECK + 2.3, rz), 0.05, 0.05, 6, HEMP).userData.nc = true;
+    for (let ky = y + 1.2; ky < ADECK + 1.5; ky += 3) aCyl(P3(rx, ky - 0.06, rz), P3(rx, ky + 0.06, rz), 0.085, 0.085, 6, HEMP).userData.nc = true;
+    aCyl(P3(rx, y + 0.05, rz), P3(rx, y + 0.3, rz), 0.11, 0.07, 8, PAL.iron).userData.nc = true;
+    LADDERS.push({ name: 'ROPE', x: rx, z: rz, nx: -1, nz: 0, y0: y, y1: ADECK, tx: x1 + 1.1, tz: rz, fast: true }); }
   // T7: the stair up the east wall, from the bottom to the deep floor
   const t7 = stairTower('T7', x1, -176, 0, -1, -1, 0, y, ADECK, { n: 56, open: { 0: 'e01', 56: '0' } });
   for (let k = 4; k < 56; k += 4) { const ty = y + k * t7.h - 0.24; for (const z of [-176, -183.6]) aBeam(P3(x1 + 0.3, ty, z), P3(x1 - 2.5, ty, z), 0.22, PAL.iron); }
@@ -2459,13 +2527,10 @@ function hiWalk(A, B, r, s0, s1, off, hw, gN = [], gS = []) {
   for (const x of [-62.6, -58.9, -55.3]) aBeam(P3(x, wy - 0.15, -127.2), P3(x, A0.y + 0.6, A0.z - 4.05), 0.14, PAL.iron);
   ladder('L5', -62.03, -125.4, wy, dy, 1, 0, { off: 0.3 });
   for (const s of [-0.24, 0.24]) aBeam(P3(-62.2, dy - 0.3, -125.4 + s), P3(-62.2, dy - 1.1, -125.4 + s), 0.08, PAL.iron);
-  // the light gate you came through, in the wall behind: a round iris of eight blades, shut, the light behind it showing between them
+  // the light gate you came through, in the wall behind: it stands open on this side (user 2026-12-16), a round frame full of light; walk into
+  // it and you are back behind the Shepherd's round door (stepGate)
   { const c = HI.door, R = 3.0, k = R / 8.6;
     aCyl(P3(c.x - 0.05, c.y, c.z), P3(c.x + 0.1, c.y, c.z), R + 0.95, R + 0.95, 8, PAL.steel);
-    { const g = new THREE.CircleGeometry(R * 1.03, 40); g.rotateY(Math.PI / 2); g.translate(c.x + 0.13, c.y, c.z); abAdd(g, [4.6, 4.2, 3.5], 0, GLOW2); }
-    for (let i = 0; i < 8; i++) { const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.lineTo(9.0 * k, -1.0 * k); sh.lineTo(8.6 * k, 4.2 * k); sh.lineTo(0, 0);
-      const g = new THREE.ExtrudeGeometry(sh, { depth: 0.14, bevelEnabled: false }); g.setIndex(Array.from({ length: g.attributes.position.count }, (_, j) => j));
-      g.rotateZ(i / 8 * 6.2832); g.rotateY(Math.PI / 2); g.translate(c.x + 0.18, c.y, c.z); abAdd(g, i % 2 ? PAL.steel : PAL.iron); }
     aTorus(P3(c.x + 0.3, c.y, c.z), P3(1, 0, 0), R + 0.2, 0.34, PAL.iron, 32);
     for (let i = 0; i < 8; i++) { const a = (i + 0.5) / 8 * 6.2832; aBox(c.x + 0.2, c.y + Math.sin(a) * (R + 0.62), c.z + Math.cos(a) * (R + 0.62), 0.3, 0.36, 0.36, PAL.black); }
     aBox(c.x + 0.7, dy + 0.14, c.z, 1.4, 0.28, 4.6, PAL.conc);
@@ -2533,7 +2598,7 @@ function hiWalk(A, B, r, s0, s1, off, hw, gN = [], gS = []) {
       aCyl(P3(p.x, gy + 0.7, p.z), P3(p.x, p.y - 0.16, p.z), 0.3, 0.3, 10, PAL.steel); head(p); };
     const girder = (x0, x1, gy, gz) => { aTruss(P3(x1, gy, gz), P3(x0, gy, gz), 2.2, 2.2, PAL.black, 0.2); for (const s of [-1.1, 1.1]) aBeam(P3(x1, gy - 9, gz + s), P3(lerp(x1, x0, 0.6), gy, gz + s), 0.3, PAL.iron); };
     // the rails a sliding walk runs on, across both its pads
-    const runway = (a, b) => { const l = new V3(b.z - a.z, 0, a.x - b.x).normalize(); for (const p of [a, b]) { const q = P3(p.x, p.y - 0.3, p.z); aBeam(q.clone().addScaledVector(l, -6.6), q.clone().addScaledVector(l, 6.6), 0.26, PAL.iron); for (const s of [-1, 1]) aBeam(P3(p.x, p.y - 3.4, p.z), q.clone().addScaledVector(l, s * 5), 0.14, PAL.iron); } };
+    const runway = (a, b) => { const l = new V3(b.z - a.z, 0, a.x - b.x).normalize(); for (const p of [a, b]) { const q = P3(p.x, p.y - 0.3, p.z); aBeam(q.clone().addScaledVector(l, -9.4), q.clone().addScaledVector(l, 9.4), 0.26, PAL.iron); for (const s of [-1, 1]) aBeam(P3(p.x, p.y - 3.4, p.z), q.clone().addScaledVector(l, s * 5), 0.14, PAL.iron); } };
     // a landing against the face (x1), a ladder off its west edge at lz down to yb, the last arm coming in at az
     const land = (name, x0, x1, z0, z1, y, lz, az, yb) => { gang(x0, x1, z0, z1, y, 'nsw', { w: [[lz - z0 - 0.45, lz - z0 + 0.45], [az - z0 - 1.0, az - z0 + 1.0]] });
       for (const z of [z0 + 0.25, z1 - 0.25]) { aBeam(P3(x0 + 0.1, y - 0.22, z), P3(x1, y - 0.22, z), 0.18, PAL.iron); aBeam(P3(x0 + 0.2, y - 0.3, z), P3(x1, y - 2.4, z), 0.14, PAL.iron); }
@@ -2601,101 +2666,201 @@ const ABY = { bvh: [], Line3: THREE.Line3, thin: null, rail: null, dyn: null, dy
 }
 /* ---- the arms: walks and pipes on turntables, turned from the control room's console ---- */
 // Six by the control room, then set under set down the tower's west side and across to the machine floor (HI.stages). A walk or a pipe
-// turns about its pad (yaw) and tips at its hinge (pitch); a draw only tips; a slide runs sideways on two rails. All move smoothly and
-// within limits. What stops you is one small tree of their triangles, moved with them (ABY.dyn, ABY.dynRail). Turned right, each reaches
-// the next pad and the last of a set its landing.
+// turns right round on its pad (yaw, no stop) and tips 80 degrees either way at a hinge out at the pad's rim (pitch); a draw only tips; a
+// slide runs sideways on two rails. Some have a section that slides out to make them longer (the first walk and the pipes of each set).
+// The giant pipes of the abyss themselves (CUTSEL: the longest straight run of each) can be cut in the middle: each half then turns and
+// tips about its fixed end. Some of the platforms on the walls (LIFTSEL) ride up and down. All move smoothly. What stops you is one small tree of their triangles, moved with them (ABY.dyn,
+// ABY.dynRail). Turned right, each arm reaches the next pad and the last of a set its landing.
 // The console: E by it. The picture splits: above, a camera; below, the console. Nothing taken: W A S D and the mouse fly the camera
-// (Space up, C down, Shift faster), the wheel picks an arm (it lights up, and the camera goes to it if it is out of sight). Enter takes
-// the arm, then W A S D and the mouse move it, Enter lets it go. E or Esc leaves. Kept in SCF_SAVE sewerPipes ([[yaw, pitch] an arm]).
-const ARMS = [], CON = { on: false, sel: 0, grab: false, dial: 0, btn: 0, jx: 0, jy: 0, mx: 0, my: 0, wheelAt: 0, prompt: false, cam: null, pcam: null, parts: null, cyaw: 0, cpit: 0, vel: new V3(), fly: null, moved: false };
+// (Space up, C down, Shift faster), the wheel picks an arm or a long pipe (it lights up, and the camera goes to it if it is out of sight).
+// Enter cuts a long pipe still whole; else it takes the arm, then W A S D and the mouse move it, the wheel or R and F make it longer or
+// shorter, Enter lets it go. E or Esc leaves. A legend at the top left shows the keys. Kept in SCF_SAVE sewerPipes (see armsLoad).
+const ARMS = [], PIPES = [], CON = { on: false, sel: 0, grab: false, dial: 0, btn: 0, jx: 0, jy: 0, mx: 0, my: 0, wheelAt: 0, prompt: false, cam: null, pcam: null, parts: null, cyaw: 0, cpit: 0, vel: new V3(), fly: null, moved: false, order: [], fx: null, ui: null, uiKey: '' };
 const HULL = new THREE.ShaderMaterial({ uniforms: { uCol: { value: new THREE.Color(1, 0.62, 0.12) }, uW: { value: 0.075 } }, side: THREE.BackSide,
   vertexShader: 'uniform float uW; void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position + normal * uW, 1.0); }', fragmentShader: 'uniform vec3 uCol; void main() { gl_FragColor = vec4(uCol, 1.0); }' });
 const TINT = new THREE.MeshBasicMaterial({ color: 0xff9a22, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
 function hiPart(build, mat) { const sv = AB.length; build(); const list = AB.splice(sv), m = new THREE.Mesh(mergeGeometries(list, false), mat || abyssMat); list.forEach((q) => q.dispose()); return m; }
+// An arm is three nested parts: its mount (turns), the span hinged on it (tips), and for some a section that slides out of the span.
+// A walk's hinge is out at the pad's rim and a pipe's past it, so that both tip 80 degrees either way clear of the pad, and turn right round.
+// ARMH: how far out the hinge is. A span tips all the way round, up over the top and down under (no dead cone about the vertical; user 2026-12-16). A draw and a slide keep their hinge at the pad's middle.
+const ARMH = { walk: 1.7, pipe: 2.25 }, PMAX = 1.4, TAU = Math.PI * 2, ARMN = { walk: 'Walkway', pipe: 'Pipe', draw: 'Drawbridge', slide: 'Slide', cut: 'Pipe half', lift: 'Platform' };
+const armRaw = (list) => { let nv = 0, ni = 0; for (const q of list) { nv += q.attributes.position.count; ni += q.index.count; } const pos = new Float32Array(nv * 3), idx = new Uint32Array(ni); let vo = 0, io = 0;
+  for (const q of list) { pos.set(q.attributes.position.array, vo * 3); const ia = q.index.array; for (let j = 0; j < ia.length; j++) idx[io + j] = ia[j] + vo; io += ia.length; vo += q.attributes.position.count; } return { pos, idx, vo: 0 }; };
+// one part of an arm: drawn under its node, with what stops you there and its glow (lv 0 mount, 1 span, 2 sliding section, 3 a pipe not yet cut)
+function armPart(a, node, lv, groups) {
+  const solid = [], rails = [], all = [];
+  for (const [list, mat] of groups) { if (!list.length) continue; node.add(new THREE.Mesh(mergeGeometries(list, false), mat)); for (const q of list) { all.push(q); if (!q.userData.nc) (q.userData.rail ? rails : solid).push(q); } }
+  if (!all.length) return null;
+  const bare = (q) => { const c = new THREE.BufferGeometry(); c.setAttribute('position', q.attributes.position); c.setAttribute('normal', q.attributes.normal); c.setIndex(q.index); return c; };
+  const hg = mergeGeometries(all.map(bare), false), hull = new THREE.Mesh(hg, HULL), tint = new THREE.Mesh(hg, TINT); hull.visible = tint.visible = false; node.add(hull, tint);
+  const p = { lv, solid: armRaw(solid), rails: armRaw(rails), hl: [hull, tint] }; a.parts.push(p); all.forEach((q) => q.dispose()); return p;
+}
 {
   const OFFS = [[0.95, 0.2], [-1.2, -0.14], [0.7, 0.26], [-1.45, 0.17], [1.05, -0.2], [-0.8, 0.24]], MAG = [0.9, 1.3, 0.75, 1.15, 1.4];
-  const raw = (list) => { let nv = 0, ni = 0; for (const q of list) { nv += q.attributes.position.count; ni += q.index.count; } const pos = new Float32Array(nv * 3), idx = new Uint32Array(ni); let vo = 0, io = 0;
-    for (const q of list) { pos.set(q.attributes.position.array, vo * 3); const ia = q.index.array; for (let j = 0; j < ia.length; j++) idx[io + j] = ia[j] + vo; io += ia.length; vo += q.attributes.position.count; } return { pos, idx, vo: 0 }; };
+  const dl = (fn) => { const L = mkLists(), keep = DT; DT = L; fn(); DT = keep; return Object.keys(L).map((k) => [L[k], DM[k]]); };
   HI.stages.forEach((S, st) => { const P = S.pads; S.c = P.reduce((c, p) => c.addScaledVector(p, 1 / P.length), new V3());
     for (let j = 0; j < P.length - 1; j++) {
-      const i = ARMS.length, a = P[j], b = P[j + 1], kind = S.kinds[j], dx = b.x - a.x, dz = b.z - a.z, len = a.distanceTo(b) + (j === P.length - 2 ? 1.5 : 0.7);
-      const L = mkLists(), keep = DT; DT = L;
-      if (kind !== 'pipe') {   // a grating walk in a yellow frame, a rail each side
-        dRect('grate', -0.6, 0.6, -len, -0.45, 0.06, WHITE);
-        for (const s of [-0.6, 0.6]) dBox('paint', s, -0.03, -(len + 0.45) / 2, 0.09, 0.18, len - 0.45, C_YEL);
-        for (let z = -0.6; z > -len; z -= 1.5) dBox('paint', 0, -0.04, z, 1.2, 0.1, 0.07, C_ST, 0, true);
-        for (const s of [-0.57, 0.57]) dRail(P3(s, 0.06, -1.9), P3(s, 0.06, -len + 1.5), 1.05, C_ST);
-        // (a slide has shoes on the rails, the others a hinge)
-        if (kind === 'slide') { for (const z of [-0.62, -len + 1.0]) dBox('paint', 0, -0.13, z, 1.7, 0.12, 0.34, C_DRK, 0, true); }
-        else dCyl('paint', P3(-0.72, -0.12, -0.2), P3(0.72, -0.12, -0.2), 0.2, 0.2, 10, C_DRK, true);
-        if (kind === 'draw') for (const s of [-0.66, 0.66]) { dBeam('paint', P3(s, 0, -0.5), P3(s, 2.1, -0.5), 0.1, C_YEL, true); dBeam('paint', P3(s, 2.05, -0.5), P3(s, 0.1, -len * 0.55), 0.06, C_DRK, true); dBox('paint', s, 1.2, 0.1, 0.16, 0.5, 0.7, C_DRK, 0, true); }   // (posts, stays and weights)
-      } else {                 // a rusty pipe from an elbow at the pad: you walk its crest
-        const r = 0.7, cy = 0.14 - r;
-        dCyl('paint', P3(0, cy, -0.3), P3(0, cy, -len), r, r, 16, [0.36, 0.2, 0.13]);
-        for (let z = -1.2; z > -len + 0.3; z -= 2.6) dCyl('paint', P3(0, cy, z - 0.07), P3(0, cy, z + 0.07), r * 1.12, r * 1.12, 16, C_DRK, true);
-        dCyl('paint', P3(0, cy, -len - 0.08), P3(0, cy, -len), r * 1.12, r * 1.12, 16, C_DRK, true);
-        dCyl('paint', P3(0, -1.2, 0), P3(0, -0.01, 0), 0.8, 0.8, 16, C_DRK, true);
+      const i = ARMS.length, a = P[j], b = P[j + 1], kind = S.kinds[j], dx = b.x - a.x, dz = b.z - a.z, dh = Math.hypot(dx, dz), h = ARMH[kind] || 0, pipe = kind === 'pipe', hy = pipe ? 0.14 - 0.7 : 0;
+      const len = Math.hypot(dh - h, b.y - a.y) + (j === P.length - 2 ? 1.5 : 0.7), E = pipe ? len * 0.8 : kind === 'walk' && j === 0 ? Math.min(len * 0.8, len - 2.2) : 0;
+      const g = new THREE.Group(), t = new THREE.Group(), x = new THREE.Group(); g.position.copy(a); t.position.set(0, hy, -h); g.add(t); t.add(x); AG.add(g);
+      const hd = Math.atan2(-dx, -dz), sp = Math.atan2(b.y - a.y, dh - h), o = OFFS[i] || [(i % 2 ? -1 : 1) * MAG[i % 5], OFFS[i % 6][1]];
+      const A = { i, st, kind, g, t, x, o: a.clone(), lat: new V3(-dz, 0, dx).normalize(), hd, mid: new V3().addVectors(a, b).multiplyScalar(0.5), pipe, len, h, d3: a.distanceTo(b), E, free: h > 0, up: 1.6, sy: hd, sp, sp0: Math.atan2(b.y - a.y, dh),
+        y0: hd + o[0] * 0.5 - 1.9, y1: hd + o[0] * 0.5 + 1.9, p0: -Math.PI, p1: Math.PI, dy: hd + o[0], dp: clamp(sp + o[1], -0.5, 0.4), yaw: 0, pitch: 0, ty: 0, tp: 0, ext: 0, tl: 0, parts: [], cp: null, half: 0 };
+      if (kind === 'walk') {   // a grating walk in a yellow frame, a rail each side; a short level piece on the pad out to the hinge
+        armPart(A, g, 0, dl(() => { dRect('grate', -0.6, 0.6, -h, -0.45, 0.06, WHITE);
+          for (const s of [-0.6, 0.6]) dBox('paint', s, -0.03, -(h + 0.45) / 2, 0.09, 0.18, h - 0.45, C_YEL);
+          dCyl('paint', P3(-0.74, -0.06, -h), P3(0.74, -0.06, -h), 0.15, 0.15, 10, C_DRK, true); }));
+        armPart(A, t, 1, dl(() => { dRect('grate', -0.6, 0.6, -len, 0, 0.06, WHITE);
+          for (const s of [-0.6, 0.6]) dBox('paint', s, -0.03, -len / 2, 0.09, 0.18, len, C_YEL);
+          for (let z = -0.4; z > -len; z -= 1.5) dBox('paint', 0, -0.04, z, 1.2, 0.1, 0.07, C_ST, 0, true);
+          for (const s of [-0.57, 0.57]) dRail(P3(s, 0.06, -0.3), P3(s, 0.06, -len + 1.5), 1.05, C_ST); }));
+        // (the section that slides out: a wider deck under the span, with its own rails outside the span's)
+        if (E) armPart(A, x, 2, dl(() => { dRect('grate', -0.66, 0.66, -len, -0.5, 0.035, WHITE);
+          for (const s of [-0.7, 0.7]) dBox('paint', s, -0.04, -(len + 0.5) / 2, 0.07, 0.16, len - 0.5, C_DRK);
+          dBox('paint', 0, -0.04, -len + 0.04, 1.47, 0.16, 0.08, C_YEL);
+          for (const s of [-0.68, 0.68]) dRail(P3(s, 0.035, -0.6), P3(s, 0.035, -len + 1.5), 0.98, C_YEL); }));
+      } else if (pipe) {       // a rusty pipe from an elbow at the pad to a ball joint, and on: you walk its crest
+        const r = 0.7, rust = [0.36, 0.2, 0.13];
+        armPart(A, g, 0, dl(() => { dCyl('paint', P3(0, -1.2, 0), P3(0, -0.01, 0), 0.8, 0.8, 16, C_DRK, true); dCyl('paint', P3(0, hy, -0.3), P3(0, hy, -h), r, r, 16, rust); }));
+        armPart(A, t, 1, dl(() => { dAdd('paint', new THREE.SphereGeometry(0.78, 14, 10), C_DRK);
+          dCyl('paint', P3(0, 0, 0), P3(0, 0, -len), r, r, 16, rust);
+          for (let z = -1.2; z > -len + 0.3; z -= 2.6) dCyl('paint', P3(0, 0, z - 0.07), P3(0, 0, z + 0.07), r * 1.12, r * 1.12, 16, C_DRK, true);
+          dCyl('paint', P3(0, 0, -len - 0.08), P3(0, 0, -len), r * 1.12, r * 1.12, 16, C_DRK, true); }));
+        // (the section that slides out: a thinner pipe inside)
+        armPart(A, x, 2, dl(() => { dCyl('paint', P3(0, 0, -len * 0.1), P3(0, 0, -len + 0.02), 0.58, 0.58, 14, [0.3, 0.25, 0.21]); dCyl('paint', P3(0, 0, -len + 0.14), P3(0, 0, -len + 0.02), 0.64, 0.64, 14, C_DRK, true); }));
+      } else {                 // a draw (posts, stays and weights) or a slide (shoes on the rails)
+        armPart(A, t, 1, dl(() => { dRect('grate', -0.6, 0.6, -len, -0.45, 0.06, WHITE);
+          for (const s of [-0.6, 0.6]) dBox('paint', s, -0.03, -(len + 0.45) / 2, 0.09, 0.18, len - 0.45, C_YEL);
+          for (let z = -0.6; z > -len; z -= 1.5) dBox('paint', 0, -0.04, z, 1.2, 0.1, 0.07, C_ST, 0, true);
+          for (const s of [-0.57, 0.57]) dRail(P3(s, 0.06, -1.9), P3(s, 0.06, -len + 1.5), 1.05, C_ST);
+          if (kind === 'slide') { for (const z of [-0.62, -len + 1.0]) dBox('paint', 0, -0.13, z, 1.7, 0.12, 0.34, C_DRK, 0, true); }
+          else { dCyl('paint', P3(-0.72, -0.12, -0.2), P3(0.72, -0.12, -0.2), 0.2, 0.2, 10, C_DRK, true);
+            for (const s of [-0.66, 0.66]) { dBeam('paint', P3(s, 0, -0.5), P3(s, 2.1, -0.5), 0.1, C_YEL, true); dBeam('paint', P3(s, 2.05, -0.5), P3(s, 0.1, -len * 0.55), 0.06, C_DRK, true); dBox('paint', s, 1.2, 0.1, 0.16, 0.5, 0.7, C_DRK, 0, true); } } }));
       }
-      DT = keep;
-      const g = new THREE.Group(); g.rotation.order = 'YXZ'; g.position.copy(a); AG.add(g);
-      const solid = [], rails = [], all = [];
-      for (const k in L) { if (!L[k].length) continue; g.add(new THREE.Mesh(mergeGeometries(L[k], false), DM[k])); for (const q of L[k]) { all.push(q); if (!q.userData.nc) (q.userData.rail ? rails : solid).push(q); } }
-      const hg = mergeGeometries(all, false), hull = new THREE.Mesh(hg, HULL), tint = new THREE.Mesh(hg, TINT); hull.visible = tint.visible = false; g.add(hull, tint);
-      const hd = Math.atan2(-dx, -dz), sp = Math.atan2(b.y - a.y, Math.hypot(dx, dz)), o = OFFS[i] || [(i % 2 ? -1 : 1) * MAG[i % 5], OFFS[i % 6][1]];
-      const A = { i, st, kind, g, o: a.clone(), lat: new V3(-dz, 0, dx).normalize(), hd, mid: new V3().addVectors(a, b).multiplyScalar(0.5), pipe: kind === 'pipe', len, sy: hd, sp, y0: hd + o[0] * 0.5 - 1.9, y1: hd + o[0] * 0.5 + 1.9, p0: -0.5, p1: 0.4, dy: hd + o[0], dp: clamp(sp + o[1], -0.5, 0.4), yaw: 0, pitch: 0, ty: 0, tp: 0, solid: raw(solid), rails: raw(rails), hull, tint };
-      if (kind === 'draw') { A.y0 = A.y1 = A.dy = hd; A.p0 = sp - 0.12; A.p1 = sp + 1.2; A.dp = sp + 1.05; }   // (found raised)
-      if (kind === 'slide') { A.sy = 0; A.y0 = -5.6; A.y1 = 5.6; A.dy = o[0] > 0 ? 4.4 : -4.4; A.p0 = A.p1 = A.dp = sp; }   // (its 'yaw' is metres along the rails)
-      ARMS.push(A); all.forEach((q) => q.dispose());
+      if (kind === 'draw') { A.y0 = A.y1 = A.dy = hd; A.p0 = -1.45; A.p1 = 1.45; A.dp = sp + 1.05; }   // (found raised)
+      if (kind === 'slide') { A.sy = 0; A.y0 = -8.4; A.y1 = 8.4; A.dy = o[0] > 0 ? 4.4 : -4.4; A.p0 = A.p1 = A.dp = sp; }   // (its 'yaw' is metres along the rails)
+      ARMS.push(A);
     } });
+  // the long pipes kept out of the still mesh (CUTS): each whole until the console cuts it, then two halves, each turning and tipping
+  // about its joint with the rest of the pipe
+  CUTS.forEach((C, n) => {
+    const d = new V3().subVectors(C.b, C.a), span = d.length(), r = C.r, Lh = span / 2 - Math.max(0.25, r * 0.11), mid = new V3().lerpVectors(C.a, C.b, 0.5); d.normalize();
+    const cp = { n, cut: false, U: new THREE.Group(), mid, r, d: d.clone(), halves: [] }; AG.add(cp.U); PIPES.push(cp);
+    let st = 0; HI.stages.forEach((S, k) => { if (S.c.distanceToSquared(mid) < HI.stages[st].c.distanceToSquared(mid)) st = k; });
+    const ab = (fn) => { const sv = AB.length; fn(); return [[AB.splice(sv), abyssMat]]; };
+    for (const hf of [0, 1]) {
+      const o = hf ? C.b : C.a, dir = hf ? d.clone().negate() : d, hd = Math.atan2(-dir.x, -dir.z), sp = Math.asin(clamp(dir.y, -1, 1));
+      const g = new THREE.Group(), t = new THREE.Group(), x = new THREE.Group(); g.position.copy(o); g.add(t); t.add(x); AG.add(g); g.visible = false;
+      const A = { i: ARMS.length, st, kind: 'cut', g, t, x, o: o.clone(), lat: new V3(), hd, mid: mid.clone(), pipe: true, len: Lh, h: 0, d3: Lh, E: 0, free: true, up: r / Math.max(0.35, Math.cos(sp)) + 1.5, sy: hd, sp, sp0: sp,
+        y0: hd - Math.PI, y1: hd + Math.PI, p0: -Math.PI, p1: Math.PI, dy: hd, dp: sp, yaw: 0, pitch: 0, ty: 0, tp: 0, ext: 0, tl: 0, parts: [], cp, half: hf };
+      if (!hf) armPart(A, cp.U, 3, ab(() => { const tg = abAdd(tubeGeo([C.a, C.b], r, C.seg), C.col); if (C.capA) pipeCap(tg, true, C); if (C.capB) pipeCap(tg, false, C); for (const q of C.rings) aCyl(q.clone().addScaledVector(d, -C.ft), q.clone().addScaledVector(d, C.ft), C.fr, C.fr, C.seg, C.dark); }));
+      armPart(A, t, 1, ab(() => { aBall(0, 0, 0, r * 1.22, C.dark, 14); abAdd(tubeGeo([P3(0, 0, 0), P3(0, 0, -Lh)], r, C.seg), C.col);
+        for (const q of C.rings) { const s = q.distanceTo(o); if (s > r * 1.4 && s < Lh - r * 0.6) aCyl(P3(0, 0, -s - C.ft), P3(0, 0, -s + C.ft), C.fr, C.fr, C.seg, C.dark); }
+        aCyl(P3(0, 0, -Lh + r * 0.28), P3(0, 0, -Lh), r * 1.1, r * 1.1, C.seg, C.dark);
+        const f = new THREE.CircleGeometry(r * 1.03, C.seg); f.rotateY(Math.PI); f.translate(0, 0, -Lh - 0.02); abAdd(f, [0.78, 0.76, 0.7]).userData.nc = true; }));
+      cp.halves.push(A); ARMS.push(A);
+    }
+  });
+  // some of the platforms on the walls (LIFTS) ride up and down, each as it was built, its machines and lights with it (its 'yaw' is metres up)
+  LIFTS.forEach((L) => {
+    const c = P3((L.x0 + L.x1) / 2, L.y, (L.z0 + L.z1) / 2), g = new THREE.Group(), t = new THREE.Group(), x = new THREE.Group(); g.add(t); t.add(x); AG.add(g);
+    let st = 0; HI.stages.forEach((S, k) => { if (S.c.distanceToSquared(c) < HI.stages[st].c.distanceToSquared(c)) st = k; });
+    const A = { i: ARMS.length, st, kind: 'lift', g, t, x, o: c.clone(), lat: new V3(), hd: 0, mid: c.clone(), pipe: false, len: Math.max(L.x1 - L.x0, L.z1 - L.z0), h: 0, d3: 0, E: 0, free: false, up: 16, sy: 0, sp: 0, sp0: 0,
+      y0: L.lo, y1: L.hi, p0: 0, p1: 0, dy: 0, dp: 0, yaw: 0, pitch: 0, ty: 0, tp: 0, ext: 0, tl: 0, parts: [], cp: null, half: 0, lift: L };
+    armPart(A, g, 0, [[L.geo, abyssMat]].concat(dl(() => dRect('oconc', L.x0, L.x1, L.z0, L.z1, L.y + 0.012, WHITE, true))));
+    ARMS.push(A);
+  });
+  // the wheel's order: set by set from the top, a set's own arms first and then the long pipes by it
+  CON.order = ARMS.map((a) => a.i).sort((p, q) => ARMS[p].st - ARMS[q].st || p - q);
 }
-function armPose(a) { if (a.kind === 'slide') { a.g.position.set(a.o.x + a.lat.x * a.yaw, a.o.y, a.o.z + a.lat.z * a.yaw); a.g.rotation.set(a.pitch, a.hd, 0); } else a.g.rotation.set(a.pitch, a.yaw, 0); }
+// the half of a pipe not yet cut is not a thing to pick: the first half stands for the whole pipe
+const armHid = (a) => !!a.cp && !a.cp.cut && a.half === 1, armLit = (a) => a.parts.some((p) => p.hl[0].visible);
+// what the console calls an arm: its kind, its set and its place in the set
+function armName(a) { let n = 0; for (const k of CON.order) { if (ARMS[k].st === a.st) n++; if (k === a.i) break; } return (a.cp && !a.cp.cut ? 'Long pipe' : ARMN[a.kind]) + ' ' + (a.st + 1) + '-' + n; }
+function armPose(a) {
+  const g = a.g; if (a.kind === 'lift') { g.position.y = a.yaw; a.mid.y = a.o.y + a.yaw; return; }
+  if (a.kind === 'slide') { g.position.set(a.o.x + a.lat.x * a.yaw, a.o.y, a.o.z + a.lat.z * a.yaw); g.rotation.y = a.hd; } else g.rotation.y = a.yaw;
+  a.t.rotation.x = a.pitch; a.x.position.z = -a.ext;
+  if (a.cp && a.cp.cut) { const c = Math.cos(a.pitch), L = (a.len + a.ext) / 2; a.mid.set(a.o.x - Math.sin(a.yaw) * c * L, a.o.y + Math.sin(a.pitch) * L, a.o.z - Math.cos(a.yaw) * c * L); }
+}
+function pipeShow(cp) { cp.U.visible = !cp.cut; for (const a of cp.halves) { a.g.visible = cp.cut; if (!cp.cut) a.mid.copy(cp.mid); armPose(a); } }
+// Kept: [yaw, pitch, length out] an arm, and a fourth number (1: cut) for a pipe's half. A list from before there were lengths has two
+// numbers an arm, its tip measured from the pad's middle: the tip is put where it was. A shorter list holds for the arms it has.
 function armsLoad(v) {
-  if (v === undefined) { try { v = JSON.parse(sessionStorage.getItem('sewerPipes') || 'null'); } catch (e) { v = null; } if (!Array.isArray(v)) v = window.SCF_SAVE ? window.SCF_SAVE.get('sewerPipes') : null; }
-  // (a list kept when there were only the first six still holds for them; the others stand as found)
-  ARMS.forEach((a, i) => { const q = Array.isArray(v) && Array.isArray(v[i]) && isFinite(v[i][0]) && isFinite(v[i][1]) ? v[i] : [a.dy, a.dp]; a.ty = a.yaw = clamp(+q[0], a.y0, a.y1); a.tp = a.pitch = clamp(+q[1], a.p0, a.p1); armPose(a); });
+  let old = false;
+  if (v === undefined) { old = true; try { v = JSON.parse(sessionStorage.getItem('sewerPipes') || 'null'); } catch (e) { v = null; } if (!Array.isArray(v)) v = window.SCF_SAVE ? window.SCF_SAVE.get('sewerPipes') : null; }
+  for (const cp of PIPES) cp.cut = false;
+  if (Array.isArray(v) && v.length === 43) v = v.slice(0, 27);   // (kept before the giant pipes themselves were the pieces: only its 27 arms hold)
+  ARMS.forEach((a, i) => { const q = Array.isArray(v) && Array.isArray(v[i]) && isFinite(v[i][0]) && isFinite(v[i][1]) ? v[i] : [a.dy, a.dp, 0]; let p = +q[1];
+    if (old && q.length === 2 && a.h) p = Math.atan2(a.d3 * Math.sin(p), a.d3 * Math.cos(p) - a.h);
+    a.ty = a.yaw = a.free ? +q[0] : clamp(+q[0], a.y0, a.y1); a.tp = a.pitch = clamp(p, a.p0, a.p1); a.tl = a.ext = clamp(isFinite(q[2]) ? +q[2] : 0, 0, a.E); if (a.cp && q[3]) a.cp.cut = true; armPose(a); });
+  PIPES.forEach(pipeShow);
 }
-function armsSave() { const v = ARMS.map((a) => [Math.round(a.ty * 1000) / 1000, Math.round(a.tp * 1000) / 1000]); try { sessionStorage.setItem('sewerPipes', JSON.stringify(v)); } catch (e) { /* private mode */ } if (window.SCF_SAVE) window.SCF_SAVE.set('sewerPipes', v); }
+function armsSave() {
+  const r3 = (n) => Math.round(n * 1000) / 1000, v = ARMS.map((a) => { const q = [r3(a.ty), r3(a.tp), r3(a.tl)]; if (a.cp) q.push(a.cp.cut ? 1 : 0); return q; });
+  try { sessionStorage.setItem('sewerPipes', JSON.stringify(v)); } catch (e) { /* private mode */ } if (window.SCF_SAVE) window.SCF_SAVE.set('sewerPipes', v);
+}
+const _am2 = new THREE.Matrix4(), _am3 = new THREE.Matrix4(), _amI = new THREE.Matrix4();
+// what stops you follows each part; a part not there now (a whole pipe once cut, its halves before) is folded away to a far point
 function armsFill(list = ARMS) {
-  for (const key of ['solid', 'rails']) { const P = ARMS.geo[key].attributes.position.array;
-    for (const a of list) { a.g.updateMatrix(); const e = a.g.matrix.elements, s = a[key], q = s.pos;
-      for (let i = 0, o = s.vo * 3; i < q.length; i += 3, o += 3) { const x = q[i], y = q[i + 1], z = q[i + 2]; P[o] = e[0] * x + e[4] * y + e[8] * z + e[12]; P[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; P[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14]; } } }
+  for (const a of list) { a.g.updateMatrix(); a.t.updateMatrix(); a.x.updateMatrix(); _am2.multiplyMatrices(a.g.matrix, a.t.matrix); _am3.multiplyMatrices(_am2, a.x.matrix);
+    for (const p of a.parts) { const off = !!a.cp && (p.lv === 3) === a.cp.cut, e = (p.lv === 0 ? a.g.matrix : p.lv === 1 ? _am2 : p.lv === 2 ? _am3 : _amI).elements;
+      for (const key of ['solid', 'rails']) { const P = ARMS.geo[key].attributes.position.array, s = p[key], q = s.pos;
+        if (off) { for (let i = 0, o = s.vo * 3; i < q.length; i += 3, o += 3) { P[o] = 0; P[o + 1] = -9000; P[o + 2] = 0; } }
+        else { for (let i = 0, o = s.vo * 3; i < q.length; i += 3, o += 3) { const x = q[i], y = q[i + 1], z = q[i + 2]; P[o] = e[0] * x + e[4] * y + e[8] * z + e[12]; P[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; P[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14]; } } } } }
 }
 function armsPlace(list) { armsFill(list); ABY.dyn.refit(); ABY.dynRail.refit(); }
 {
   ARMS.geo = {};
-  for (const key of ['solid', 'rails']) { let nv = 0, ni = 0; for (const a of ARMS) { nv += a[key].pos.length / 3; ni += a[key].idx.length; } const pos = new Float32Array(nv * 3), idx = new Uint32Array(ni); let vo = 0, io = 0;
-    for (const a of ARMS) { const s = a[key]; s.vo = vo; for (let i = 0; i < s.idx.length; i++) idx[io + i] = s.idx[i] + vo; io += s.idx.length; vo += s.pos.length / 3; }
+  for (const key of ['solid', 'rails']) { let nv = 0, ni = 0; for (const a of ARMS) for (const p of a.parts) { nv += p[key].pos.length / 3; ni += p[key].idx.length; } const pos = new Float32Array(nv * 3), idx = new Uint32Array(ni); let vo = 0, io = 0;
+    for (const a of ARMS) for (const p of a.parts) { const s = p[key]; s.vo = vo; for (let i = 0; i < s.idx.length; i++) idx[io + i] = s.idx[i] + vo; io += s.idx.length; vo += s.pos.length / 3; }
     const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); cg.setIndex(new THREE.BufferAttribute(idx, 1)); ARMS.geo[key] = cg; }
+  ARMS.own = []; for (const a of ARMS) for (const q of a.parts) ARMS.own.push([q.solid.vo, q.solid.vo + q.solid.pos.length / 3, a.i]);
   armsLoad(); armsFill();
   ABY.dyn = new MeshBVH(ARMS.geo.solid, { maxLeafTris: 8 }); ABY.dynRail = new MeshBVH(ARMS.geo.rails, { maxLeafTris: 8 }); ABY.bvh.push(ABY.dyn);
 }
-// put them as given ([[yaw, pitch] an arm]; null: as they were first found; 'solved': so that they make the way down), and keep that
-function armsSet(v) { armsLoad(v === 'solved' ? ARMS.map((a) => [a.sy, a.sp]) : v); armsPlace(); armsSave(); }
+// put them as given ([[yaw, pitch, length out] an arm]; null: as they were first found; 'solved': so that they make the way down), and keep that
+function armsSet(v) { armsLoad(v === 'solved' ? ARMS.map((a) => [a.sy, a.sp, 0]) : v); armsPlace(); armsSave(); }
 function stepArms(dt) {
   const moved = [], k = 1 - Math.exp(-dt * 9);
-  for (const a of ARMS) { const dy = a.ty - a.yaw, dp = a.tp - a.pitch; if (Math.abs(dy) + Math.abs(dp) < 1e-6) continue;
-    a.yaw += Math.abs(dy) < 3e-4 ? dy : dy * k; a.pitch += Math.abs(dp) < 3e-4 ? dp : dp * k; armPose(a); moved.push(a); }
+  for (const a of ARMS) { const dy = a.ty - a.yaw, dp = a.tp - a.pitch, de = a.tl - a.ext; if (Math.abs(dy) + Math.abs(dp) + Math.abs(de) < 1e-6) continue;
+    a.yaw += Math.abs(dy) < 3e-4 ? dy : dy * k; a.pitch += Math.abs(dp) < 3e-4 ? dp : dp * k; a.ext += Math.abs(de) < 1e-3 ? de : de * k; armPose(a); moved.push(a); }
   if (moved.length) armsPlace(moved);
+}
+// the cut: the pipe becomes its two halves, with a flash and sparks at the place
+function pipeCut(cp) {
+  if (cp.cut) return; cp.cut = true; pipeShow(cp); armsPlace(cp.halves); armsSave();
+  const F = CON.fx; if (!F) return; F.t = 0; F.r = cp.r; F.g.position.copy(cp.mid); F.g.visible = true;
+  const rnd = rng(900 + cp.n), u = new V3(-cp.d.z, 0, cp.d.x), P = F.pts.geometry.attributes.position.array; if (u.lengthSq() < 1e-6) u.set(1, 0, 0); u.normalize(); const w = new V3().crossVectors(cp.d, u);
+  for (let i = 0; i < F.v.length; i += 3) { const a = rnd() * TAU, c = Math.cos(a), s = Math.sin(a), sp = 4 + rnd() * 9, ax = (rnd() - 0.5) * 5;
+    P[i] = (u.x * c + w.x * s) * cp.r; P[i + 1] = (u.y * c + w.y * s) * cp.r; P[i + 2] = (u.z * c + w.z * s) * cp.r;
+    F.v[i] = (u.x * c + w.x * s) * sp + cp.d.x * ax; F.v[i + 1] = (u.y * c + w.y * s) * sp + cp.d.y * ax + 2; F.v[i + 2] = (u.z * c + w.z * s) * sp + cp.d.z * ax; }
+  F.pts.geometry.attributes.position.needsUpdate = true;
 }
 /* ---- the console: a dial, a button, a stick and three levers on the desk; two cameras for the split picture ---- */
 // The camera over the arms starts on its boom and flies where you send it, inside CAMB and not through what is solid.
-const CAMB = { x0: MOUTH.x + 22, x1: MOUTH.x + 164, y0: -24, y1: 236, z0: MOUTH.z - 214, z1: MOUTH.z - 42 };
+const CAMB = { x0: MOUTH.x + AX0 + 6, x1: MOUTH.x + AX1 - 6, y0: ADECK + 4, y1: 240, z0: MOUTH.z + AZN + 6, z1: MOUTH.z - 6 };
 {
   const p = HI.panel, G = new THREE.Group(); G.position.copy(p); AG.add(G);
   const lit = (w, h, d, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: 0x120d08, fog: false, toneMapped: false })); m.position.set(x, y, z); G.add(m); return m; };
-  G.add(hiPart(() => { for (const [x, w, d] of [[-0.95, 0.7, 0.7], [-0.2, 0.46, 0.46], [0.45, 0.52, 0.52], [1.11, 0.66, 0.66]]) aBox(x, 0.012, 0, w, 0.024, d, PAL.steel);
+  G.add(hiPart(() => { for (const [x, w, d] of [[-0.95, 0.7, 0.7], [-0.2, 0.46, 0.46], [0.45, 0.52, 0.52], [1.21, 0.86, 0.66]]) aBox(x, 0.012, 0, w, 0.024, d, PAL.steel);
     aCyl(P3(-0.2, 0.02, 0), P3(-0.2, 0.05, 0), 0.13, 0.12, 16, PAL.iron); aBall(0.45, 0.02, 0, 0.11, PAL.black, 12, 1, 0.5, 1);
-    for (const x of [0.91, 1.11, 1.31]) aBox(x, 0.03, 0, 0.05, 0.02, 0.46, PAL.black);
+    for (const x of [0.91, 1.11, 1.31, 1.51]) aBox(x, 0.03, 0, 0.05, 0.02, 0.46, PAL.black);
     for (let i = 0; i < 12; i++) { const a = i / 12 * 6.2832; aBox(-0.95 + Math.sin(a) * 0.2, 0.027, -Math.cos(a) * 0.2, 0.012, 0.006, 0.04, PAL.pale, -a); } }));
   const dial = hiPart(() => { aCyl(P3(0, 0, 0), P3(0, 0.07, 0), 0.15, 0.13, 16, PAL.iron); aBox(0, 0.078, -0.07, 0.035, 0.02, 0.17, PAL.ochre); }); dial.position.set(-0.95, 0.024, 0); G.add(dial);
   const lamps = []; for (let i = 0; i < 6; i++) { const a = i / 6 * 6.2832; lamps.push(lit(0.055, 0.03, 0.055, -0.95 + Math.sin(a) * 0.28, 0.04, -Math.cos(a) * 0.28)); }
   const btn = lit(0.17, 0.05, 0.17, -0.2, 0.075, 0); btn.geometry = new THREE.CylinderGeometry(0.085, 0.09, 0.05, 16);
   const stick = hiPart(() => { aCyl(P3(0, 0, 0), P3(0, 0.22, 0), 0.02, 0.018, 8, PAL.pale); aBall(0, 0.25, 0, 0.05, PAL.rust, 10); }); stick.position.set(0.45, 0.05, 0); G.add(stick);
   const lever = (x, col) => { const m = hiPart(() => { aBox(0, 0.09, 0, 0.03, 0.2, 0.03, PAL.pale); aBox(0, 0.2, 0, 0.1, 0.055, 0.055, col); }); m.position.set(x, 0.0, 0); G.add(m); return m; };
-  CON.parts = { dial, lamps, btn, stick, ly: lever(0.91, PAL.ochre), lp: lever(1.11, PAL.blue), lc: lever(1.31, PAL.pale) };
-  CON.cam = new THREE.PerspectiveCamera(66, 2, 0.3, 1700); CON.cam.rotation.order = 'YXZ'; CON.cam.position.set(MOUTH.x + HI.cam.x, HI.cam.y, MOUTH.z + HI.cam.z);
+  CON.parts = { dial, lamps, btn, stick, ly: lever(0.91, PAL.ochre), lp: lever(1.11, PAL.blue), lc: lever(1.31, PAL.pale), ll: lever(1.51, PAL.rust) };
+  // the flash and the sparks of a cut
+  { const g = new THREE.Group(), n = 90, pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    const pts = new THREE.Points(pg, new THREE.PointsMaterial({ color: 0xffd28a, size: 0.55, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false })); pts.frustumCulled = false;
+    const flash = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color: 0xfff1cf, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }));
+    g.add(pts, flash); g.visible = false; AG.add(g); CON.fx = { g, pts, flash, v: new Float32Array(n * 3), t: 0, r: 1 }; }
+  CON.cam = new THREE.PerspectiveCamera(66, 2, 0.3, 1700); CON.cam.userData.fovUser = false; CON.cam.updateProjectionMatrix(); CON.cam.rotation.order = 'YXZ'; CON.cam.position.set(MOUTH.x + HI.cam.x, HI.cam.y, MOUTH.z + HI.cam.z);
   { const d = new V3().subVectors(HI.look, HI.cam); CON.cyaw = Math.atan2(-d.x, -d.z); CON.cpit = Math.atan2(d.y, Math.hypot(d.x, d.z)); CON.cam.rotation.set(CON.cpit, CON.cyaw, 0); }
-  CON.pcam = new THREE.PerspectiveCamera(19, 6, 0.05, 60); CON.pcam.position.set(MOUTH.x + p.x + 0.06, p.y + 1.3, MOUTH.z + p.z + 1.05); CON.pcam.lookAt(MOUTH.x + p.x + 0.06, p.y + 0.06, MOUTH.z + p.z - 0.02);
+  CON.pcam = new THREE.PerspectiveCamera(19, 6, 0.05, 60); CON.pcam.userData.fovUser = false; CON.pcam.updateProjectionMatrix(); CON.pcam.position.set(MOUTH.x + p.x + 0.06, p.y + 1.3, MOUTH.z + p.z + 1.05); CON.pcam.lookAt(MOUTH.x + p.x + 0.06, p.y + 0.06, MOUTH.z + p.z - 0.02);
 }
 function conNear() {
   const p = player.pos, c = HI.con, dx = MOUTH.x + c.x - p.x, dz = MOUTH.z + c.z - p.z; if (Math.abs(p.y - c.y) > 0.6 || dx * dx + dz * dz > 1.7 * 1.7) return false;
@@ -2712,32 +2877,33 @@ function camGo(dx, dy, dz) {
 }
 // is the arm in plain sight of the camera
 function conSees(a) {
-  const c = CON.cam, m = _cw.set(MOUTH.x + a.mid.x, a.mid.y + 1.6, MOUTH.z + a.mid.z), d = c.position.distanceTo(m); if (d > 60 || d < 7) return false;
+  const c = CON.cam, m = _cw.set(MOUTH.x + a.mid.x, a.mid.y + a.up, MOUTH.z + a.mid.z), d = c.position.distanceTo(m); if (d > (a.cp ? 60 + a.len : a.lift ? 70 + a.len : 60) || d < 7) return false;
   c.rotation.set(CON.cpit, CON.cyaw, 0); c.updateMatrixWorld(); c.matrixWorldInverse.copy(c.matrixWorld).invert(); _cv.copy(m).project(c); if (Math.abs(_cv.x) > 0.72 || Math.abs(_cv.y) > 0.72 || _cv.z > 1) return false;
   return !abRay(c.position.x - MOUTH.x, c.position.y, c.position.z - MOUTH.z, (m.x - c.position.x) / d, (m.y - c.position.y) / d, (m.z - c.position.z) / d, d - 2.5, THREE.DoubleSide);
 }
 // a place to see it from: off to one side and above, in the clear; the side you are on now is tried first, then the open west and south
 function conView(a) {
-  const c = CON.cam.position, m = a.mid, cur = Math.atan2(c.x - MOUTH.x - m.x, c.z - MOUTH.z - m.z), R = 25, B = CAMB;
-  for (const el of [0.8, 1.15, 0.45]) for (const b of [cur, -1.1, cur + 0.8, cur - 0.8, 0, -2.2, 3.1416, 1.57]) {
-    const dx = Math.sin(b) * Math.cos(el), dy = Math.sin(el), dz = Math.cos(b) * Math.cos(el), x = MOUTH.x + m.x + dx * R, y = m.y + 1.6 + dy * R, z = MOUTH.z + m.z + dz * R;
+  const c = CON.cam.position, m = a.mid, cur = Math.atan2(c.x - MOUTH.x - m.x, c.z - MOUTH.z - m.z), R0 = a.cp ? 30 + a.len * 0.6 : a.lift ? 30 + a.len * 0.7 : 25, B = CAMB;
+  for (const R of a.cp || a.lift ? [R0, R0 * 0.6, R0 * 0.35] : [R0]) for (const el of [0.8, 1.15, 0.45, 0.15]) for (const b of [cur, -1.1, cur + 0.8, cur - 0.8, 0, -2.2, 3.1416, 1.57]) {
+    const dx = Math.sin(b) * Math.cos(el), dy = Math.sin(el), dz = Math.cos(b) * Math.cos(el), x = MOUTH.x + m.x + dx * R, y = m.y + a.up + dy * R, z = MOUTH.z + m.z + dz * R;
     if (x < B.x0 || x > B.x1 || y < B.y0 || y > B.y1 || z < B.z0 || z > B.z1) continue;
-    if (abRay(m.x, m.y + 1.6, m.z, dx, dy, dz, R + 2, THREE.DoubleSide)) continue;
+    if (abRay(m.x, m.y + a.up, m.z, dx, dy, dz, R + 2, THREE.DoubleSide)) continue;
+    if (abInside(x - MOUTH.x, y, z - MOUTH.z)) continue;
     if (!CAMD.some((d) => abRay(x - MOUTH.x, y, z - MOUTH.z, d[0], d[1], d[2], 5, THREE.DoubleSide))) return { x, y, z, yaw: Math.atan2(dx, dz), pit: -el };   // (and nothing close about it)
   }
   return null;
 }
 // the set of arms the camera is looking at, and the arm of it nearest the middle of the picture
 function conStage() { const c = CON.cam.position, cp = Math.cos(CON.cpit); _cv.set(c.x - MOUTH.x - Math.sin(CON.cyaw) * cp * 26, c.y + Math.sin(CON.cpit) * 26, c.z - MOUTH.z - Math.cos(CON.cyaw) * cp * 26); let best = 0, bd = 1e18; HI.stages.forEach((S, i) => { const d = S.c.distanceToSquared(_cv); if (d < bd) { bd = d; best = i; } }); return best; }
-function conMid(st) { const c = CON.cam.position, cp = Math.cos(CON.cpit), fx = -Math.sin(CON.cyaw) * cp, fy = Math.sin(CON.cpit), fz = -Math.cos(CON.cyaw) * cp; let best = -1, bd = 1e18;
-  for (const a of ARMS) { if (a.st !== st) continue; const x = a.mid.x + MOUTH.x - c.x, y = a.mid.y - c.y, z = a.mid.z + MOUTH.z - c.z, t = x * fx + y * fy + z * fz, d = x * x + y * y + z * z - t * t; if (d < bd) { bd = d; best = a.i; } } return best; }
+function conOff(a) { const c = CON.cam.position, cp = Math.cos(CON.cpit), fx = -Math.sin(CON.cyaw) * cp, fy = Math.sin(CON.cpit), fz = -Math.cos(CON.cyaw) * cp, x = a.mid.x + MOUTH.x - c.x, y = a.mid.y - c.y, z = a.mid.z + MOUTH.z - c.z, t = x * fx + y * fy + z * fz; return x * x + y * y + z * z - t * t; }
+function conMid(st) { let best = -1, bd = 1e18; for (const a of ARMS) { if (a.st !== st || armHid(a)) continue; const d = conOff(a); if (d < bd) { bd = d; best = a.i; } } return best; }
 // at the console the things you carry are put away: the item corner is hidden and nothing in it can be used (user 2026-12-14)
 let conHeld = null;
 // (the things' own mouse listeners run before this page's: with the console on, the hands are simply empty, and filled again after)
 function conHands(on) {
   const E = window.Equip; if (!E || !E.scene) return;
   if (on) { conHeld = E.sel(); E.scene({ items: () => [], only: [] }); return; }
-  if (PG.has) E.scene({ items: () => (PG.has ? ['pistol'] : []), only: ['grapple', 'watch', 'gun', 'socket', 'pump', 'rocket', 'fuse'], sel: conHeld || 'pistol' }); else E.scene(null);
+  if (PG.has) E.scene({ items: () => (PG.has ? ['pistol'] : []), only: ['grapple', 'watch', 'gun', 'socket', 'pump', 'rocket', 'ballgun'], sel: conHeld || 'pistol' }); else E.scene(null);
   conHeld = null;
 }
 function conHud(on) { for (const id of ['equip', 'grapple', 'eqsay', 'sizegun', 'scfW']) { const e = document.getElementById(id); if (e) e.style.visibility = on ? 'hidden' : ''; } }
@@ -2749,36 +2915,81 @@ function conInspect() {   // (js/inspect.js comes late: its hooks are wrapped th
 }
 addEventListener('keydown', (e) => { if (CON.on && (e.code === 'KeyI' || /^Digit/.test(e.code))) e.stopImmediatePropagation(); }, true);
 addEventListener('contextmenu', (e) => { if (CON.on) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
-function conEnter() { if (CON.on) return; conInspect(); conHands(true); conHud(true); CON.on = true; CON.grab = false; CON.mx = CON.my = 0; CON.moved = false; CON.fly = null; CON.vel.set(0, 0, 0); player.vel.set(0, 0, 0); if (window.Equip) window.Equip.prompt(null); CON.prompt = false; }
-function conLeave() { if (!CON.on) return; conHands(false); conHud(false); CON.on = false; CON.grab = false; CON.fly = null; armsSave(); }
+function conEnter() { if (CON.on) return; GZ.hide = null; conInspect(); conHands(true); conHud(true); CON.on = true; CON.grab = false; CON.mx = CON.my = 0; CON.moved = false; CON.fly = null; CON.vel.set(0, 0, 0); player.vel.set(0, 0, 0); if (window.Equip) window.Equip.prompt(null); CON.prompt = false; conUi(); }
+function conLeave() { if (!CON.on) return; conHands(false); conHud(false); CON.on = false; CON.grab = false; CON.fly = null; armsSave(); conUi(); }
 // the wheel: the next arm, top to bottom and round again; if you have flown the camera to another set, the arm of that set in the middle of the picture
 function conPick(d) {
-  if (!CON.on || CON.grab) return; const n = ARMS.length; let s = -1;
+  if (!CON.on || CON.grab) return; const O = CON.order, n = O.length; let s = -1;
   if (CON.moved) { const st = conStage(); if (ARMS[CON.sel].st !== st) s = conMid(st); }
-  if (s < 0) s = (CON.sel + (d > 0 ? 1 : n - 1)) % n;
+  if (s < 0) { let k = O.indexOf(CON.sel); do { k = (k + (d > 0 ? 1 : n - 1)) % n; } while (armHid(ARMS[O[k]])); s = O[k]; }
   CON.sel = s; CON.moved = false; CON.fly = null;
   if (!conSees(ARMS[s])) { const v = conView(ARMS[s]), c = CON.cam.position; if (v) { let dy = v.yaw - CON.cyaw; dy -= Math.round(dy / 6.2832) * 6.2832; CON.fly = { t: 0, T: clamp(c.distanceTo(_cv.set(v.x, v.y, v.z)) / 90, 0.7, 1.6), x: c.x, y: c.y, z: c.z, yaw: CON.cyaw, pit: CON.cpit, to: v, dy }; CON.vel.set(0, 0, 0); } }
 }
-function conGrab() { if (!CON.on) return; CON.grab = !CON.grab; CON.btn = 1; if (!CON.grab) armsSave(); }
-function conTurn(dyaw, dpitch) { if (!CON.on || !CON.grab) return; const a = ARMS[CON.sel]; a.ty = clamp(a.ty + (a.kind === 'slide' ? -dyaw * 5 : dyaw), a.y0, a.y1); a.tp = clamp(a.tp + dpitch, a.p0, a.p1); }
+// Enter: a long pipe still whole is cut (and the half nearer the middle of the picture picked); anything else is taken, or let go
+function conGrab() {
+  if (!CON.on) return; const a = ARMS[CON.sel]; CON.btn = 1;
+  if (a.cp && !a.cp.cut) { pipeCut(a.cp); const [A, B] = a.cp.halves; CON.sel = conOff(B) < conOff(A) ? B.i : A.i; return; }
+  CON.grab = !CON.grab; if (!CON.grab) armsSave();
+}
+// a walk, a pipe and a pipe's half turn right round, with no stop; all tip within their limits
+function conTurn(dyaw, dpitch) {
+  if (!CON.on || !CON.grab) return; const a = ARMS[CON.sel];
+  if (a.kind === 'lift') { a.ty = clamp(a.ty + dpitch * 14, a.y0, a.y1); return; }
+  if (a.free) { a.ty += dyaw; if (Math.abs(a.ty) > TAU) { const w = a.ty > 0 ? TAU : -TAU; a.ty -= w; a.yaw -= w; } } else a.ty = clamp(a.ty + (a.kind === 'slide' ? -dyaw * 5 : dyaw), a.y0, a.y1);
+  a.tp = clamp(a.tp + dpitch, a.p0, a.p1);
+}
+// longer or shorter by d metres, for the arms that have a section to slide out
+function conLen(d) { if (!CON.on || !CON.grab) return; const a = ARMS[CON.sel]; if (a.E) a.tl = clamp(a.tl + d, 0, a.E); }
+// The legend at the top left while you are at the console: the shared retro Controls window (js/ctlpanel.js, SCF_CTL: the same one the
+// pod and the moon tug use), the keys for what you are doing now, and the name of the picked arm in its read-out.
+function conUi() {
+  const C = window.SCF_CTL;
+  if (!CON.on) { if (CON.ui) { CON.ui.remove(); CON.ui = null; } CON.uiKey = ''; return; }
+  if (!C) return;
+  const a = ARMS[CON.sel], whole = !!a.cp && !a.cp.cut, name = armName(a), key = (CON.grab ? 'g' : 'c') + (CON.tex ? 't' : '') + (whole ? 'w' : '') + (a.E ? 'x' : '') + a.kind;
+  if (key !== CON.uiKey || !CON.ui) {
+    CON.uiKey = key; const rows = [];
+    if (CON.grab) { const tw = a.kind === 'draw' ? 'Tip' : a.kind === 'slide' ? 'Slide' : a.kind === 'lift' ? 'Raise' : 'Turn'; rows.push({ k: a.kind === 'lift' ? 'W S' : 'W A S D', t: tw }, { k: a.kind === 'lift' ? '↑ ↓' : '← ↑ ↓ →', t: tw }, { k: 'Mouse', t: tw }); if (a.E) rows.push({ k: 'Wheel', t: 'Length' }, { k: 'R F', t: 'Length' }); rows.push({ sep: true }, { k: 'LMB', t: 'Release' }, { k: 'RMB', t: 'Release' }, { k: 'Enter', t: 'Release' }, { k: 'X', t: 'Textures', led: !!CON.tex }, { k: 'E', t: 'Leave' }); }
+    else rows.push({ k: 'Mouse', t: 'Look' }, { k: 'W A S D', t: 'Move' }, { k: 'Space', t: 'Up' }, { k: 'C', t: 'Down' }, { k: 'Shift', t: 'Fast' }, { sep: true }, { k: 'Wheel', t: 'Select part' }, { k: 'LMB', t: whole ? 'Cut' : 'Take part' }, { k: 'RMB', t: whole ? 'Cut' : 'Take part' }, { k: 'Enter', t: whole ? 'Cut' : 'Take part' }, { k: 'X', t: 'Textures', led: !!CON.tex }, { k: 'E', t: 'Leave' });
+    CON.ui = C.panel('sewer', { title: 'Render Console', pos: 'tl', rows, reads: [{ id: 'part', t: 'Part', v: name }] }); CON.ui.el.id = 'conHelp'; CON.ui.show();
+  }
+  CON.ui.read('part', name);
+}
 function conLook(mx, my) { if (!CON.on || CON.grab) return; CON.cyaw -= mx; CON.cpit = clamp(CON.cpit - my, -1.5, 1.2); CON.moved = true; CON.fly = null; }
 addEventListener('keydown', (e) => {
   if (typing(e) || e.repeat) return;
   if (CON.on) {
     if (e.code === 'Enter' || e.code === 'NumpadEnter') { conGrab(); e.preventDefault(); e.stopImmediatePropagation(); }
     else if (e.code === 'KeyE' || e.code === 'Escape') { conLeave(); e.preventDefault(); e.stopImmediatePropagation(); }
+    else if (e.code === 'KeyX' && !paused()) { CON.tex = !CON.tex; e.stopImmediatePropagation(); }   // (the camera view: white model <-> the sewer as it is; user 2026-12-16)
     return;
   }
   if (e.code === 'KeyE' && !paused() && LIFE.dead < 0 && conNear()) { conEnter(); e.stopImmediatePropagation(); }
 }, true);
-addEventListener('wheel', (e) => { if (!CON.on) return; e.stopImmediatePropagation(); if (Math.abs(e.deltaY) < 4) return; const t = performance.now(); if (t - CON.wheelAt < 140) return; CON.wheelAt = t; conPick(e.deltaY); }, { capture: true, passive: true });
-addEventListener('mousedown', (e) => { if (CON.on || LIFE.dead >= 0) e.stopImmediatePropagation(); }, true);
+addEventListener('wheel', (e) => { if (!CON.on) return; e.stopImmediatePropagation(); if (Math.abs(e.deltaY) < 4) return;
+  if (CON.grab) { const a = ARMS[CON.sel]; conLen(-clamp(e.deltaY / 100, -3, 3) * a.E / 10); return; }   // (taken: the wheel is its length, up for longer)
+  const t = performance.now(); if (t - CON.wheelAt < 140) return; CON.wheelAt = t; conPick(e.deltaY); }, { capture: true, passive: true });
+addEventListener('mousedown', (e) => { if (CON.on && !paused() && (e.button === 2 || (e.button === 0 && locked()))) conGrab(); if (CON.on || LIFE.dead >= 0) e.stopImmediatePropagation(); }, true);   // (the left and the right button take and let go, as Enter does; a click that only takes the pointer does not)
 addEventListener('mousemove', (e) => { if (!CON.on || paused()) return; const mx = e.movementX || 0, my = e.movementY || 0; if (CON.grab) conTurn(-mx * 0.0022, -my * 0.0022); else { const sk = 0.0022 * (window.SCF_SETTINGS ? window.SCF_SETTINGS.get('sens') : 1); conLook(mx * sk, my * sk); } CON.mx += mx; CON.my += my; });
+// Looking about with nothing taken, the piece the middle of the picture is on is the picked one (user 2026-12-16): the one the line of
+// sight meets first, else the one nearest that line within a few degrees. With none there, the last one stays picked.
+function conHover() {
+  const c = CON.cam.position, cp = Math.cos(CON.cpit), fx = -Math.sin(CON.cyaw) * cp, fy = Math.sin(CON.cpit), fz = -Math.cos(CON.cyaw) * cp, ox = c.x - MOUTH.x, oz = c.z - MOUTH.z;
+  _ray.origin.set(ox, c.y, oz); _ray.direction.set(fx, fy, fz); const hd = ABY.dyn.raycastFirst(_ray, THREE.DoubleSide, 0, 600), hs = abRay(ox, c.y, oz, fx, fy, fz, 600, THREE.DoubleSide);
+  if (hd && hs && hd.distance <= hs.distance + 0.02) { const v = ARMS.geo.solid.index.array[hd.faceIndex * 3]; for (const o of ARMS.own) if (v >= o[0] && v < o[1]) { const a = ARMS[o[2]]; if (!armHid(a)) { CON.sel = a.i; return; } break; } }
+  let best = -1, ba = 0.1; for (const a of ARMS) { if (armHid(a)) continue; const x = a.mid.x - ox, y = a.mid.y - c.y, z = a.mid.z - oz, t = x * fx + y * fy + z * fz; if (t < 4 || t > 260) continue; const an = Math.sqrt(Math.max(0, x * x + y * y + z * z - t * t)) / t; if (an < ba) { ba = an; best = a.i; } }
+  if (best >= 0) CON.sel = best;
+}
 function stepCon(dt) {
+  if (CON.on && !CON.grab && !CON.fly && CON.moved) conHover();
+  if (armHid(ARMS[CON.sel])) CON.sel = ARMS[CON.sel].cp.halves[0].i;
+  if (CON.grab && ARMS[CON.sel].cp && !ARMS[CON.sel].cp.cut) CON.grab = false;   // (a pipe put back whole is not held)
   const a = ARMS[CON.sel], Q = CON.parts, C = CON.cam, k = 1 - Math.exp(-dt * 12);
   let kx = 0, ky = 0;
   if (CON.on) { kx = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0); ky = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0); }
-  if (CON.on && CON.grab) conTurn(-kx * 0.7 * dt, ky * 0.45 * dt);
+  if (CON.on && CON.grab) { const fx = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0), fy = (keys.has('ArrowUp') ? 1 : 0) - (keys.has('ArrowDown') ? 1 : 0), wx = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0), wy = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
+    conTurn(-(wx * 0.7 + fx * 0.22) * dt, (wy * 0.45 + fy * 0.15) * dt);   // (the arrows: the same, a third as fast, for the last few degrees; user 2026-12-16)
+    const kl = (keys.has('KeyR') ? 1 : 0) - (keys.has('KeyF') ? 1 : 0); if (kl) conLen(kl * a.E * 0.4 * dt); }
   stepArms(dt);
   // the camera: on its way to an arm just picked, or flown by hand (not while an arm is held)
   if (CON.on) {
@@ -2791,29 +3002,83 @@ function stepCon(dt) {
     C.rotation.set(CON.cpit, CON.cyaw, 0);
   }
   // the selected arm glows: amber while it is only picked, pale green and beating once it is taken; the glow is thicker the further off it is
-  for (const q of ARMS) q.hull.visible = q.tint.visible = CON.on && q === a;
+  for (const q of ARMS) { const on = CON.on && q === a, whole = !!q.cp && !q.cp.cut; for (const p of q.parts) { const v = on && (p.lv === 3) === whole; p.hl[0].visible = p.hl[1].visible = v; } }
   if (CON.on) { const b = 0.75 + 0.25 * Math.sin(time * 7); HULL.uniforms.uW.value = clamp(C.position.distanceTo(_cw.set(MOUTH.x + a.mid.x, a.mid.y, MOUTH.z + a.mid.z)) * 0.0042, 0.075, 0.5);
     if (CON.grab) { HULL.uniforms.uCol.value.setRGB(0.5 * b, 1.5 * b, 1.1 * b); TINT.color.setRGB(0.3, 1.0, 0.75); TINT.opacity = 0.2 + 0.16 * b; } else { HULL.uniforms.uCol.value.setRGB(1.5, 0.8, 0.12); TINT.color.setRGB(1.0, 0.6, 0.13); TINT.opacity = 0.2; } }
   // the desk: the dial follows the wheel and a lamp shows the set, the button goes down while an arm is held, the stick leans with the keys and
   // the mouse, two levers show where the arm stands and the third how high the camera is
-  const want = CON.sel / ARMS.length * 6.2832; let dd = want - CON.dial; dd -= Math.round(dd / 6.2832) * 6.2832; CON.dial += dd * k;
+  const want = CON.order.indexOf(CON.sel) / ARMS.length * 6.2832; let dd = want - CON.dial; dd -= Math.round(dd / 6.2832) * 6.2832; CON.dial += dd * k;
   CON.btn += ((CON.on && CON.grab ? 1 : 0) - CON.btn) * k;
   CON.jx += (clamp(kx + CON.mx * 0.08, -1, 1) - CON.jx) * k; CON.jy += (clamp(ky - CON.my * 0.08, -1, 1) - CON.jy) * k; CON.mx = CON.my = 0;
   Q.dial.rotation.y = -CON.dial; Q.btn.position.y = 0.075 - 0.03 * CON.btn; Q.btn.material.color.setRGB(0.5 + 2.2 * CON.btn, 0.07 + 0.25 * CON.btn, 0.04);
   Q.stick.rotation.set(-CON.jy * 0.5, 0, -CON.jx * 0.5);
-  Q.ly.rotation.x = lerp(-0.7, 0.7, (a.yaw - a.y0) / (a.y1 - a.y0 || 1)); Q.lp.rotation.x = lerp(0.7, -0.7, (a.pitch - a.p0) / (a.p1 - a.p0 || 1)); Q.lc.rotation.x = lerp(0.7, -0.7, (C.position.y - CAMB.y0) / (CAMB.y1 - CAMB.y0));
+  Q.ly.rotation.x = lerp(-0.7, 0.7, a.free ? (((a.yaw - a.sy) / TAU + 0.5) % 1 + 1) % 1 : (a.yaw - a.y0) / (a.y1 - a.y0 || 1)); Q.ll.rotation.x = lerp(0.7, -0.7, a.E ? a.ext / a.E : 0); Q.lp.rotation.x = lerp(0.7, -0.7, (a.pitch - a.p0) / (a.p1 - a.p0 || 1)); Q.lc.rotation.x = lerp(0.7, -0.7, (C.position.y - CAMB.y0) / (CAMB.y1 - CAMB.y0));
   Q.lamps.forEach((m, i) => { if (CON.on && i === a.st) { if (CON.grab) m.material.color.setRGB(0.3, 2.4, 1.2); else m.material.color.setRGB(2.4, 1.3, 0.2); } else m.material.color.setRGB(0.07, 0.05, 0.03); });
+  // a cut's flash and sparks; the legend
+  { const F = CON.fx; if (F.g.visible) { F.t += dt; const P = F.pts.geometry.attributes.position.array; for (let i = 0; i < F.v.length; i += 3) { F.v[i + 1] -= 9 * dt; P[i] += F.v[i] * dt; P[i + 1] += F.v[i + 1] * dt; P[i + 2] += F.v[i + 2] * dt; }
+      F.pts.geometry.attributes.position.needsUpdate = true; F.pts.material.opacity = clamp(1.3 - F.t / 0.7, 0, 1); F.flash.scale.setScalar(F.r * (1.3 + 5 * F.t)); F.flash.material.opacity = clamp(1 - F.t / 0.25, 0, 1); F.flash.visible = F.t < 0.25; if (F.t > 0.9) F.g.visible = false; } }
+  if (CON.on) conUi();
   // E over the console while you stand at it
   const near = !CON.on && LIFE.dead < 0 && conNear();
   if (window.Equip && (near || CON.prompt)) { if (near) { _cv.set(MOUTH.x + HI.panel.x, HI.panel.y + 0.25, MOUTH.z + HI.panel.z).project(camera); window.Equip.prompt((_cv.x * 0.5 + 0.5) * innerWidth, (-_cv.y * 0.5 + 0.5) * innerHeight); } else window.Equip.prompt(null); CON.prompt = near; }
 }
 // the split picture: the camera over most of the screen, the desk in a strip along the bottom
+/* ---- the console's picture: a white model of the place, and on the picked piece a box of orange lines; taken, it shows its three axes (user 2026-12-15) ---- */
+// The camera's part of the split picture is drawn with one clay material for everything solid (lights, haze, water and glows are left
+// out of it), then the box and the axes over it (layer 1, never seen by the walking camera). The desk below is drawn as it is.
+const CLAYBG = new THREE.Color(0.78, 0.8, 0.82);
+const CLAY = (() => { const S = 128, d = new Uint8Array(S * S * 4);
+  for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const x = (i + 0.5) / S * 2 - 1, y = (j + 0.5) / S * 2 - 1, r2 = Math.min(1, x * x + y * y), z = Math.sqrt(1 - r2), l = clamp(0.5 + 0.5 * (x * -0.35 + y * 0.6 + z * 0.72), 0, 1), v = Math.round(255 * (0.36 + 0.64 * l * l)), o = (j * S + i) * 4; d[o] = v; d[o + 1] = v; d[o + 2] = Math.min(255, v + 3); d[o + 3] = 255; }
+  const t = new THREE.DataTexture(d, S, S, THREE.RGBAFormat); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
+  const m = new THREE.MeshMatcapMaterial({ matcap: t, side: THREE.DoubleSide, toneMapped: false, fog: false });
+  m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.78, 0.8, 0.82), 1.0 - exp(-length(vViewPosition) * 0.0028));\n#include <tonemapping_fragment>'); };
+  return m; })();
+const GZ = { g: new THREE.Group(), box: [], ax: null, ring: null, hide: null, was: [] };
+{
+  const flat = (c, o = 1) => new THREE.MeshBasicMaterial({ color: c, depthTest: false, depthWrite: false, transparent: true, opacity: o, fog: false, toneMapped: false, side: THREE.DoubleSide });
+  const mk = (geo, mat, order) => { const m = new THREE.Mesh(geo, mat); m.renderOrder = order; m.frustumCulled = false; m.layers.set(1); return m; };
+  const edge = new THREE.BoxGeometry(1, 1, 1), om = flat(0xff9a2e);
+  for (let i = 0; i < 12; i++) { const m = mk(edge, om, 50); GZ.box.push(m); GZ.g.add(m); }
+  GZ.ax = new THREE.Group(); GZ.g.add(GZ.ax);
+  const shaft = new THREE.CylinderGeometry(0.013, 0.013, 0.8, 8); shaft.translate(0, 0.4, 0); const tip = new THREE.ConeGeometry(0.055, 0.2, 14); tip.translate(0, 0.9, 0); const sq = new THREE.PlaneGeometry(0.17, 0.17);
+  for (const [c, rx, rz] of [[0xe5484d, 0, -Math.PI / 2], [0x5fd23a, 0, 0], [0x3f8cff, Math.PI / 2, 0]]) { const m = flat(c), a = new THREE.Group(); a.rotation.set(rx, 0, rz); a.add(mk(shaft, m, 52), mk(tip, m, 52)); GZ.ax.add(a); }
+  for (const [c, px, py, pz, rx, ry] of [[0x3f8cff, 0.3, 0.3, 0, 0, 0], [0xe5484d, 0, 0.3, 0.3, 0, Math.PI / 2], [0x5fd23a, 0.3, 0, 0.3, Math.PI / 2, 0]]) { const m = mk(sq, flat(c, 0.55), 51); m.position.set(px, py, pz); m.rotation.set(rx, ry, 0); GZ.ax.add(m); }
+  GZ.ring = new THREE.Group(); GZ.ring.add(mk(new THREE.RingGeometry(0.1, 0.122, 28), flat(0xffffff), 53), mk(new THREE.CircleGeometry(0.1, 28), flat(0xffffff, 0.22), 53), mk(new THREE.CircleGeometry(0.022, 12), flat(0xffffff), 54)); GZ.g.add(GZ.ring);
+  GZ.g.visible = false; scene.add(GZ.g);
+  CON.fx.g.traverse((o) => o.layers.enable(1));
+}
+// the picked piece's box, in the frame of its moving part: { node, x0, x1, y0, y1, z0, z1 }
+function gzBox(a) {
+  if (a.cp && !a.cp.cut) { const h = a.cp.halves[0], r = a.cp.r * 1.2, L = h.o.distanceTo(a.cp.halves[1].o); return { node: h.t, x0: -r, x1: r, y0: -r, y1: r, z0: -L, z1: 0 }; }
+  const p = a.parts.find((q) => q.lv === 1) || a.parts[0];
+  if (!p.bb) { const b = [1e9, -1e9, 1e9, -1e9, 1e9, -1e9]; for (const key of ['solid', 'rails']) { const q = p[key].pos; for (let i = 0; i < q.length; i += 3) for (let k = 0; k < 3; k++) { const v = q[i + k]; if (v < b[k * 2]) b[k * 2] = v; if (v > b[k * 2 + 1]) b[k * 2 + 1] = v; } } p.bb = b; }
+  const b = p.bb; return { node: p.lv === 1 ? a.t : a.g, x0: b[0], x1: b[1], y0: b[2], y1: b[3], z0: b[4] - (a.E ? a.ext : 0), z1: b[5] };
+}
+const _gq = new THREE.Quaternion(), _gs = new V3(), _gc = new V3(), _ge = new V3();
+function gzPlace() {
+  const a = ARMS[CON.sel], B = gzBox(a), cam = CON.cam; B.node.updateWorldMatrix(true, false); B.node.matrixWorld.decompose(_gc, _gq, _gs);
+  const cx = (B.x0 + B.x1) / 2, cy = (B.y0 + B.y1) / 2, cz = (B.z0 + B.z1) / 2, sx = B.x1 - B.x0, sy = B.y1 - B.y0, sz = B.z1 - B.z0;
+  _gc.set(cx, cy, cz).applyMatrix4(B.node.matrixWorld); GZ.g.position.copy(_gc); GZ.g.quaternion.copy(_gq); GZ.g.updateMatrixWorld(true);
+  const d = cam.position.distanceTo(_gc), t = clamp(d * 0.0026, 0.03, 1.2); let n = 0;
+  for (const [ax, u, v] of [[0, 1, 2], [1, 0, 2], [2, 0, 1]]) for (const su of [-1, 1]) for (const sv of [-1, 1]) { const m = GZ.box[n++], S = [sx, sy, sz]; _ge.set(0, 0, 0); _ge.setComponent(u, su * S[u] / 2); _ge.setComponent(v, sv * S[v] / 2); m.position.copy(_ge); _ge.set(t, t, t); _ge.setComponent(ax, S[ax] + t); m.scale.copy(_ge); }
+  GZ.ax.visible = GZ.ring.visible = CON.grab; const k = d * 0.16; GZ.ax.scale.setScalar(k); GZ.ring.scale.setScalar(k); GZ.ring.quaternion.copy(_gq).invert().multiply(cam.quaternion);
+}
 function conRender() {
-  renderer.getSize(_cs); const w = _cs.x, h = _cs.y, hb = Math.round(h * 0.26), gap = 4, keep = dome.position.clone(), dv = dust.visible;
+  renderer.getSize(_cs); const w = _cs.x, h = _cs.y, hb = Math.round(h * 0.26), gap = 4, keep = dome.position.clone(), dv = dust.visible, bg = scene.background;
+  if (!GZ.hide) { GZ.hide = [dome]; scene.traverse((o) => { if (o === GZ.g || o.parent === GZ.g || o.layers.mask === 2) return; const m = o.material; if (o.isPoints || o.isLine || o.isSprite || (o.isMesh && m && !Array.isArray(m) && (m === HULL || m.transparent || m.blending === THREE.AdditiveBlending))) GZ.hide.push(o); }); }
   renderer.setScissorTest(false); renderer.setViewport(0, 0, w, h); renderer.setClearColor(0x000000, 1); renderer.clear();
   renderer.setScissorTest(true); dust.visible = false;
   CON.cam.aspect = w / (h - hb - gap); CON.cam.updateProjectionMatrix(); dome.position.copy(CON.cam.position);
-  renderer.setViewport(0, hb + gap, w, h - hb - gap); renderer.setScissor(0, hb + gap, w, h - hb - gap); renderer.render(scene, CON.cam);
+  renderer.setViewport(0, hb + gap, w, h - hb - gap); renderer.setScissor(0, hb + gap, w, h - hb - gap);
+  // the white model
+  if (CON.tex) renderer.render(scene, CON.cam);   // (X: the sewer as it is)
+  else {
+    GZ.was.length = 0; for (const o of GZ.hide) { GZ.was.push(o.visible); o.visible = false; }
+    scene.overrideMaterial = CLAY; scene.background = CLAYBG; renderer.render(scene, CON.cam); scene.overrideMaterial = null; scene.background = bg;
+    for (let i = 0; i < GZ.hide.length; i++) GZ.hide[i].visible = GZ.was[i];
+  }
+  // the box and the axes over it
+  gzPlace(); GZ.g.visible = true; CON.cam.layers.set(1); scene.background = null; renderer.autoClear = false; renderer.clearDepth(); renderer.render(scene, CON.cam); renderer.autoClear = true; scene.background = bg; CON.cam.layers.set(0); GZ.g.visible = false;
   CON.pcam.aspect = w / hb; CON.pcam.updateProjectionMatrix(); dome.position.copy(CON.pcam.position);
   renderer.setViewport(0, 0, w, hb); renderer.setScissor(0, 0, w, hb); renderer.render(scene, CON.pcam);
   renderer.setScissorTest(false); renderer.setViewport(0, 0, w, h); dome.position.copy(keep); dust.visible = dv;
@@ -2951,7 +3216,7 @@ let detTris = 0;
 }
 
 /* ---- far lamps: points of light on the machines, some of them red and winking ---- */
-const PXK = () => renderer.getDrawingBufferSize(new THREE.Vector2()).y / (2 * Math.tan(camera.fov * Math.PI / 360));
+const PXK = () => renderer.getDrawingBufferSize(new THREE.Vector2()).y / (2 * Math.tan((camera.fovEff || camera.fov) * Math.PI / 360));
 const lightMat = new THREE.ShaderMaterial({
   uniforms: { uTime: abyssU.uTime, uPx: { value: 500 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: `attribute vec3 aCol; attribute vec2 aSz; uniform float uPx, uTime; varying vec3 vC; ${HAZE}
@@ -2965,6 +3230,11 @@ const lightMat = new THREE.ShaderMaterial({
   for (let i = 0; i < n; i++) { const k = ALIGHTS[i * 5 + 3]; pos.set([ALIGHTS[i * 5], ALIGHTS[i * 5 + 1], ALIGHTS[i * 5 + 2]], i * 3); col.set(K[k], i * 3); sz[i * 2] = ALIGHTS[i * 5 + 4]; sz[i * 2 + 1] = (k === 2 ? -1 : 1) * (0.05 + rnd()); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aCol', new THREE.BufferAttribute(col, 3)); g.setAttribute('aSz', new THREE.BufferAttribute(sz, 2));
   const pts = new THREE.Points(g, lightMat); pts.frustumCulled = false; AG.add(pts);
+  // the lights of a platform that rides up and down go with it
+  for (const a of ARMS) { const Q = a.lift && a.lift.lights; if (!Q || !Q.length) continue; const m = Q.length / 5, lp = new Float32Array(m * 3), lc = new Float32Array(m * 3), ls = new Float32Array(m * 2);
+    for (let i = 0; i < m; i++) { const k = Q[i * 5 + 3]; lp.set([Q[i * 5], Q[i * 5 + 1], Q[i * 5 + 2]], i * 3); lc.set(K[k], i * 3); ls[i * 2] = Q[i * 5 + 4]; ls[i * 2 + 1] = (k === 2 ? -1 : 1) * (0.05 + rnd()); }
+    const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(lp, 3)); lg.setAttribute('aCol', new THREE.BufferAttribute(lc, 3)); lg.setAttribute('aSz', new THREE.BufferAttribute(ls, 2));
+    const q = new THREE.Points(lg, lightMat); q.frustumCulled = false; a.g.add(q); }
 }
 
 /* ---- the shafts of light under the skylights: cones of haze, added to what is behind them ---- */
@@ -3008,7 +3278,76 @@ const dustMat = new THREE.ShaderMaterial({
       vA = (1.0 - smoothstep(8.0, 14.0, d)) * smoothstep(0.3, 1.5, d); gl_PointSize = clamp(0.022 * uPx / max(0.2, d), 1.0, 5.0); gl_Position = projectionMatrix * mv; }`,
   fragmentShader: 'varying float vA; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vec3(0.62, 0.68, 0.74), (1.0 - smoothstep(0.3, 1.0, r)) * vA * 0.5); }',
 });
+/* ---- the pit's water (user 2026-12-16): the valve on the east rim lets it in, it fills the pit fast, and you dive to the small door at the
+   bottom: a lift, up to the tower's roof (towertop.html: the freight lift, the cable car to the Spire). Kept in the save (sewerPitWater). ---- */
+const PFOG = new THREE.Color(0x0a2a30);
+const PITW = { open: false, y: PITF, top: ADECK - 0.6, T: 14, ride: -1, gone: false, near: false, pr: null, snd: 0, mesh: null, wheel: null, door: null };
+const PTINT = { on: false, el: document.createElement('div') }; PTINT.el.style.cssText = 'position:fixed;inset:0;background:rgba(8,62,74,.34);opacity:0;pointer-events:none;z-index:3;transition:opacity .25s'; document.body.appendChild(PTINT.el);   // (under the pit's water: the view goes teal)
+const pitIn = (x, z) => (x > PIT.x0 && x < PIT.x1 && z > PIT.z0 && z < PIT.z1) || (x > PIT.x0 - 7.2 && x <= PIT.x0 && Math.abs(z - PITD.z) < 1.5);   // (the pit, and the small door's way through its wall)
+const pitWet = (x, y, z) => PITW.y > PITF + 0.05 && pitIn(x, z) && y + 0.9 < PITW.y;
+{ const g = new THREE.PlaneGeometry(PIT.x1 - PIT.x0, PIT.z1 - PIT.z0); g.rotateX(-Math.PI / 2);
+  const m = new THREE.ShaderMaterial({ uniforms: { uTime: abyssU.uTime }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    vertexShader: 'varying vec2 vP; void main() { vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform float uTime; varying vec2 vP;
+      void main() { float w = sin(vP.x * 0.9 + uTime * 1.3) * sin(vP.y * 0.7 - uTime * 1.1) + 0.6 * sin((vP.x + vP.y) * 1.9 + uTime * 2.3) + 0.4 * sin((vP.x - vP.y) * 3.1 - uTime * 1.7);
+        float hl = smoothstep(1.1, 1.9, w); gl_FragColor = vec4(mix(vec3(0.015, 0.06, 0.07), vec3(0.34, 0.5, 0.52), hl * 0.55) + 0.02 * w, gl_FrontFacing ? 0.88 : 0.55); }` });
+  PITW.mesh = new THREE.Mesh(g, m); PITW.mesh.position.set((PIT.x0 + PIT.x1) / 2, PITF, (PIT.z0 + PIT.z1) / 2); PITW.mesh.visible = false; PITW.mesh.renderOrder = 4; AG.add(PITW.mesh);
+  PITW.wheel = aPart(() => { aTorus(P3(0, 0, 0), P3(0, 1, 0), 0.44, 0.05, [0.5, 0.09, 0.06], 24); aBox(0, 0, 0, 0.86, 0.05, 0.07, [0.5, 0.09, 0.06]); aBox(0, 0, 0, 0.07, 0.05, 0.86, [0.5, 0.09, 0.06]); aCyl(P3(0, -0.14, 0), P3(0, 0.06, 0), 0.07, 0.07, 10, PAL.iron); });
+  PITW.wheel.position.set(PITV.x, ADECK + 1.16, PITV.z); AG.add(PITW.wheel);
+  PITW.door = aPart(() => { aBox(0, PITD.h / 2, 0, 0.07, PITD.h, 2 * PITD.hw, PAL.iron); for (const k of [0.5, 1.1, 1.7]) aBox(0.04, k, 0, 0.02, 0.06, 2 * PITD.hw - 0.2, PAL.ochre); });   // (a shutter, down out of the wall over the car's mouth)
+  PITW.door.position.set(PIT.x0 - 3.9, PITF + PITD.h, PITD.z); AG.add(PITW.door);
+  if (window.SCF_SAVE && window.SCF_SAVE.get('sewerPitWater')) { PITW.open = true; PITW.y = PITW.top; } }
+function pitOpen() { if (PITW.open) return; PITW.open = true; if (window.SCF_SAVE) window.SCF_SAVE.set('sewerPitWater', true); noiseHit(0.4, 900, 200, 0.5); toneHit(0.2, 180, 90, 0.5); }
+function stepPit(dt) {
+  const W = PITW, x = player.pos.x - MOUTH.x, y = player.pos.y, z = player.pos.z - MOUTH.z, live = ABY.on && !CON.on && LIFE.dead < 0;
+  W.near = live && !W.open && Math.hypot(x - PITV.x, z - PITV.z) < 2.4 && Math.abs(y - ADECK) < 1.5;
+  if (window.SCF_CTL) { if (!W.pr && W.near) W.pr = window.SCF_CTL.prompt('sewerValve'); if (W.pr) { if (W.near) W.pr.show('E', 'Valve'); else W.pr.hide(); } }
+  if (W.open && W.y < W.top) { W.y = Math.min(W.top, W.y + (W.top - PITF) / W.T * dt); W.wheel.rotation.y += dt * 5; W.snd -= dt; if (W.snd <= 0) { W.snd = 0.35; noiseHit(0.22, 500, 120, 0.5); } }
+  W.mesh.visible = W.y > PITF + 0.02; W.mesh.position.y = W.y;
+  // through the small door: the car shuts, hums, and goes up
+  if (W.ride < 0 && live && y < PITF + 1.5 && x < PIT.x0 - 4.5 && Math.abs(z - PITD.z) < 1.2) { W.ride = 0; if (window.SCF_WATCH && window.SCF_WATCH.cancel) window.SCF_WATCH.cancel(); }
+  if (W.ride >= 0) {
+    W.ride += dt; const t = W.ride, k = 1 - Math.exp(-dt * 5); player.vel.set(0, 0, 0);
+    player.pos.x += (MOUTH.x + PITD.x - player.pos.x) * k; player.pos.z += (MOUTH.z + PITD.z - player.pos.z) * k; player.pos.y = player.eyeY = PITF; player.onGround = true;
+    W.door.position.y = PITF + PITD.h * (1 - ease(clamp(t / 0.9, 0, 1)));
+    if (t > 1.2) { ABY.dip = 0.012 * Math.sin(t * 41) + 0.008 * Math.sin(t * 17); W.snd -= dt; if (W.snd <= 0) { W.snd = 0.4; toneHit(0.1, 52, 64, 0.6); } }
+    if (t > 3.2) { VEIL.style.background = '#000'; VEIL.style.opacity = clamp((t - 3.2) / 0.8, 0, 1).toFixed(3); }
+    if (t > 4.1 && !W.gone) { W.gone = true; const u = 'towertop.html'; if (window.scfGo) window.scfGo(u, { bg: '#000' }); else location.href = u; }
+  }
+}
+addEventListener('keydown', (e) => { if (e.code === 'KeyE' && !e.repeat && PITW.near && !paused()) { pitOpen(); e.stopImmediatePropagation(); } }, true);
 const dust = (() => { const n = 700, pos = new Float32Array(n * 3), rnd = rng(99); for (let i = 0; i < n * 3; i++) pos[i] = rnd() * 28; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); const p = new THREE.Points(g, dustMat); p.frustumCulled = false; p.visible = false; scene.add(p); return p; })();
+// the light gate's middle is not a flat white disc but a round tunnel seen in depth (user 2026-12-16): each pixel's ray is followed into a
+// tube behind the frame: ribbed walls near the mouth, rings of light running inwards, all of it lost in white far in
+const gateDeep = (() => { const c = HI.door, R = 3.09, g = new THREE.CircleGeometry(R, 48); g.rotateY(Math.PI / 2);
+  const m = new THREE.ShaderMaterial({ uniforms: { uTime: abyssU.uTime, uC: { value: new V3(MOUTH.x + c.x + 0.13, c.y, MOUTH.z + c.z) }, uR: { value: R } }, toneMapped: false,
+    vertexShader: 'varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: `uniform float uTime, uR; uniform vec3 uC; varying vec3 vW;
+      void main() { vec3 d = normalize(vW - cameraPosition); vec2 q = vW.yz - uC.yz, e = d.yz; float L = 46.0, s = L;
+        float a = dot(e, e), b = dot(q, e), cc = dot(q, q) - uR * uR;
+        if (a > 1e-6) { float t = (-b + sqrt(max(0.0, b * b - a * cc))) / a; s = min(L, max(0.0, -d.x * t)); }
+        float k = s / L, ang = atan(q.y + e.y * (s / max(1e-4, -d.x)), q.x + e.x * (s / max(1e-4, -d.x)));
+        float rib = smoothstep(0.42, 0.5, abs(fract(s / 2.6) - 0.5)), seam = smoothstep(0.46, 0.5, abs(fract(ang * 1.9099) - 0.5));
+        float run = pow(0.5 + 0.5 * sin(s * 0.9 + uTime * 2.6), 6.0);   // (rings of light running inwards)
+        vec3 wall = vec3(0.50, 0.46, 0.40) * (1.0 - 0.45 * rib) * (1.0 - 0.25 * seam) * (0.55 + 0.45 * exp(-s * 0.08));
+        vec3 col = mix(wall, vec3(4.6, 4.2, 3.5), smoothstep(0.02, 0.85, k) * smoothstep(0.02, 0.85, k)) + vec3(1.6, 1.4, 1.0) * run * (0.25 + k);
+        if (s >= L - 0.01) col = vec3(4.6, 4.2, 3.5);
+        gl_FragColor = vec4(col, 1.0); }` });
+  const o = new THREE.Mesh(g, m); o.position.set(c.x + 0.13, c.y, c.z); AG.add(o); return o; })();
+// the open light gate breathes motes of light: they drift in towards it from the deck and flicker, so it reads as a way in (user 2026-12-16)
+const gateMotes = (() => { const n = 340, pos = new Float32Array(n * 3), sd = new Float32Array(n * 3), rnd = rng(417); for (let i = 0; i < n * 3; i++) sd[i] = rnd();
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aSeed', new THREE.BufferAttribute(sd, 3));
+  const m = new THREE.ShaderMaterial({ uniforms: { uTime: abyssU.uTime, uPx: lightMat.uniforms.uPx }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `uniform float uTime, uPx; attribute vec3 aSeed; varying float vA;
+      void main() { float k = fract(aSeed.x + uTime * (0.07 + 0.09 * aSeed.z)), ang = aSeed.y * 6.2832 + uTime * (0.25 + 0.5 * aSeed.x) * (aSeed.z > 0.5 ? 1.0 : -1.0);
+        float rad = mix(1.6 + 4.2 * aSeed.z, 0.8 + 3.0 * aSeed.z, k), x = mix(6.5, 0.15, k * k);
+        vec3 p = vec3(x, sin(ang) * rad + 0.25 * sin(uTime * 1.3 + aSeed.y * 40.0), cos(ang) * rad);
+        vec4 mv = modelViewMatrix * vec4(p, 1.0); float d = -mv.z;
+        float fl = 0.5 + 0.5 * sin(uTime * (2.0 + 6.0 * aSeed.y) + aSeed.x * 50.0); fl = fl * fl * (0.6 + 0.4 * sin(uTime * 0.9 + aSeed.z * 20.0));
+        vA = fl * smoothstep(0.0, 0.12, k) * (1.0 - smoothstep(0.92, 1.0, k)) * smoothstep(0.2, 0.9, d);
+        gl_PointSize = clamp((0.09 + 0.12 * aSeed.x) * uPx / max(0.3, d), 2.0, 22.0); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: 'varying float vA; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; float c = (1.0 - smoothstep(0.0, 1.0, r)); gl_FragColor = vec4(vec3(1.0, 0.93, 0.78) * (c * c * 1.6 + step(r, 0.25) * 0.8) * vA, 1.0); }' });
+  const o = new THREE.Points(g, m); o.frustumCulled = false; o.position.copy(HI.door); AG.add(o); return o; })();
 
 /* ---- the haze behind everything ---- */
 const dome = new THREE.Mesh(new THREE.SphereGeometry(900, 24, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: false,
@@ -3125,7 +3464,7 @@ function stepAudio() {
 /* ---------------------------------------------------------------- */
 const H = 1.7, EYE = 0.12, R = R0, GRAV = 19, JUMP = 5.2, WALK = 3.6, RUN = 6.0;
 const player = { pos: new V3(-2.1, 0, 1.6), vel: new V3(), yaw: -0.07, pitch: -0.03, onGround: true, eyeY: 0 };
-const zone = { out: false, under: false, see: false };   // out in the abyss / under the shaft's water / the abyss is drawn
+const zone = { out: false, under: false, see: false, pit: false };   // out in the abyss / under the shaft's water / the abyss is drawn
 const where = { reg: -1 };                               // which region you stand in (-1: the main tunnel)
 const AT = (x, z) => [MOUTH.x + x, 0, MOUTH.z + z];
 const SPAWNS = {
@@ -3316,7 +3655,7 @@ function abStep(dt) {
     if (k >= 1) { A.auto = null; player.onGround = true; } put(); player.eyeY = y; return true;
   }
   if (A.lad) {
-    const L = A.lad, kx = 1 - Math.exp(-dt * 12), dir = sy * L.nx + cy * L.nz > -0.25 ? 1 : -1, vy = f * dir * (run ? 5.4 : 3.3);
+    const L = A.lad, kx = 1 - Math.exp(-dt * 12), dir = sy * L.nx + cy * L.nz > -0.25 ? 1 : -1, vy = f * dir * (L.fast ? (run ? 30 : 18) : run ? 5.4 : 3.3);
     x += (L.x - x) * kx; z += (L.z - z) * kx; y += vy * dt; v.set(0, 0, 0); player.onGround = false; A.fallTop = y;
     if (jumpQ > 0) { jumpQ = 0; A.lad = null; A.ladCool = 0.5; v.set(L.nx * 2.6, 2.0, L.nz * 2.6); }
     else if (y >= L.y1 && vy > 0) { A.lad = null; A.ladCool = 0.4; A.auto = { x0: x, y0: L.y1, z0: z, x1: L.tx, y1: L.y1 + 0.03, z1: L.tz, t: 0, T: 0.32 }; }
@@ -3326,6 +3665,20 @@ function abStep(dt) {
   if (!A.ladCool) for (const L of LADDERS) {
     if (y < L.y0 - 0.1 || y > L.y1 + 0.25) continue; const dx = x - L.x, dz = z - L.z; if (dx * dx + dz * dz > 0.25) continue;
     if (player.onGround ? y < L.y0 + 0.6 && -(wx * L.nx + wz * L.nz) > 0.3 : y < L.y1 - 0.3 || v.y <= 0) { A.lad = L; v.set(0, 0, 0); player.onGround = false; A.fallTop = y; y = clamp(y, L.y0, L.y1); put(); player.eyeY = y; return true; }
+  }
+  if (PITW.ride >= 0) { v.set(0, 0, 0); return true; }   // (in the lift car)
+  if (pitWet(x, y, z)) {   // the flooded pit: you swim where you look, Space up, C down; going down is fast (here only; user 2026-12-16)
+    const up = (keys.has('Space') ? 1 : 0) - (keys.has('KeyC') || keys.has('ControlLeft') ? 1 : 0), sn = Math.sin(player.pitch), cs = Math.cos(player.pitch), hs = run ? 6.5 : 4.5, kk = 1 - Math.exp(-dt * 4);
+    let ty = f * sn; ty = (ty < 0 ? ty * 15 : ty * 7) + (up < 0 ? -15 : up * 7); ty = clamp(ty, -15, 7);
+    v.x += ((-sy * f * cs + cy * s) * hs - v.x) * kk; v.z += ((-cy * f * cs - sy * s) * hs - v.z) * kk; v.y += (ty - v.y) * kk;
+    const n = Math.max(1, Math.ceil(Math.hypot(v.x, v.y, v.z) * dt / 0.2)), h = dt / n;
+    for (let i = 0; i < n; i++) {
+      x += v.x * h; y += v.y * h; z += v.z * h;
+      if (y > PITW.y - 1.25) { y = PITW.y - 1.25; if (v.y > 0) v.y = 0; }   // (afloat: your head is out)
+      if (abBody(x, y, z, false)) { x = _seg.start.x; z = _seg.start.z; y = _seg.start.y - STEP - R; const l = _cn.length(); if (l > 1e-6) { _cn.multiplyScalar(1 / l); const vn = v.dot(_cn); if (vn < 0) v.addScaledVector(_cn, -vn); } }
+      const g = abGround(x, y + STEP, z, STEP + 0.05); if (g.ok && v.y <= 0) { y = g.y; v.y = 0; }
+    }
+    player.onGround = false; A.fallTop = y; A.slideT = 0; A.lad = null; put(); player.eyeY = y; return true;
   }
   const sp = run ? RUN : WALK, k = 1 - Math.exp(-dt * (player.onGround ? 14 : wl > 0 ? 2.5 : 0.3));
   v.x += (wx * sp - v.x) * k; v.z += (wz * sp - v.z) * k;
@@ -3358,11 +3711,15 @@ function abStep(dt) {
   return true;
 }
 const GR_SCENE = { THREE, scene, camera };   // for the grapple launcher (js/grapple.js, carried with js/equip.js)
+// and for the ball launcher (js/ballgun.js, found through the grapple's hook): one ball and a chimney thing is gone (user 2026-12-14:
+// everything but a boss dies of one ball). Called late: FOES and hurtFoe are further down.
+GR_SCENE.foes = () => (ENTRY.foes ? FOES.filter((f) => f.dead < 0 && f.g.visible !== false).map((f) => ({ x: f.pos.x, y: f.pos.y, z: f.pos.z, r: FOE.r, boss: false, hit: (q) => { f.hp = Math.min(f.hp, 1e-6); hurtFoe(f, q.x, q.y, q.z); } })) : []);
+GR_SCENE.drinks = true;   // the ball launcher's funnel (held RMB) also takes the chimney things' soot balls (user 2026-12-16), one ammo each
 function walkStep(dt) {
   const p = player.pos;
   if (arrive && !arrive.free) return;
   if (LIFE.dead >= 0 || CON.on) { player.vel.set(0, 0, 0); return; }
-  if (window.SCF_FLY && SCF_FLY(p, player.yaw, player.pitch, dt, player.vel, WALK)) {
+  if (window.SCF_FLY && SCF_FLY(p, player.yaw, player.pitch, dt, player.vel, WALK * 3)) {   // (Admin fly: three times as fast in here, the place is big; user 2026-12-16)
     // the pocket watch carrying you back along your path comes through here too (js/watch.js): that is not noclip, the drift goes on
     if (window.SCF_WATCH && window.SCF_WATCH.rewinding && window.SCF_WATCH.rewinding()) { if (!ride.on) { player.onGround = false; player.eyeY = p.y; ABY.lad = ABY.auto = null; ABY.fallTop = p.y; } return; }
     ride.on = false; ride.under = false; ride.fly = true; player.onGround = false; player.eyeY = p.y; ABY.lad = ABY.auto = null; ABY.chk = true; ABY.fallTop = p.y; return;   // Admin: noclip (it also takes you out of the drift)
@@ -3616,25 +3973,28 @@ function toneHit(vol, f0, f1, dur, type = 'sine') {
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.02);
 }
 const fallDamage = (h) => (h <= DROP.free ? 0 : (h - DROP.free) * DROP.k);
-function hurt(n) {
+function hurt(n, fall) {
   if (LIFE.dead >= 0 || !(n > 0)) return false;
+  if (!fall && window.SCF_STORY && window.SCF_STORY()) n = 1;   // Story difficulty: hits take 1 (falls stay as they are)
   if (window.SCF_INFHP && window.SCF_INFHP()) return false;                    // Admin settings: Unlimited health
   if (window.SCF_WATCH && window.SCF_WATCH.inv && window.SCF_WATCH.inv()) return false;   // the pocket watch is carrying you back
-  LIFE.hp -= n; LIFE.hurtT = 1; noiseHit(0.5, 500, 120, 0.22); toneHit(0.25, 120, 50, 0.2);
-  if (LIFE.hp <= 0) { LIFE.hp = 0; LIFE.dead = 0; LIFE.deaths++; conLeave(); PG.trig = false; }
+  LIFE.hp -= n; LIFE.since = 0; LIFE.hurtT = 1; noiseHit(0.5, 500, 120, 0.22); toneHit(0.25, 120, 50, 0.2);
+  if (LIFE.hp <= 0) { LIFE.hp = 0; LIFE.dead = 0; LIFE.deaths++; LIFE.inAby = ABY.on; conLeave(); PG.trig = false; }
   return true;
 }
 // down on a floor after a fall of h metres (wet: into water)
-function landed(h, wet) { LIFE.lastFall = h; if (!wet) hurt(fallDamage(h)); }
+function landed(h, wet) { LIFE.lastFall = h; if (!wet) hurt(fallDamage(h), true); }
 function respawn() {
   LIFE.dead = -1; LIFE.hp = LIFE.max; LIFE.hurtT = 0; LIFE.wake = 1;
   ride.on = false; ride.phase = ''; ride.under = false; ride.fly = false; ABY.lad = ABY.auto = null; ABY.dip = 0; arrive = null; player.vel.set(0, 0, 0); snapLights = true;
   if (ENTRY.mode === 'shepherd') toArrival();
+  else if (LIFE.inAby) { const y = abFloor(0, 1.5, -1.6); player.pos.set(MOUTH.x, y === null ? 0 : y, MOUTH.z - 1.6); player.yaw = 0; player.pitch = -0.03; player.eyeY = player.pos.y; player.onGround = true; ABY.on = true; ABY.fallTop = player.pos.y; where.reg = ABR.i; }   // (died out in the abyss, having come by the tunnel: back on the landing at its mouth, not at the tunnel's start; user 2026-12-16)
   else { const q = ENTRY.mode === 'pool' ? [-2.45, 1.75] : [-2.1, 1.6]; ABY.on = false; player.pos.set(q[0], 0, q[1]); player.yaw = -0.07; player.pitch = -0.03; settle(q[0], q[1]); player.pos.y = player.eyeY = ground(); player.onGround = true; where.reg = -1; }
   if (window.SCF_WATCH && window.SCF_WATCH.cancel) window.SCF_WATCH.cancel();
 }
 function stepLife(dt) {
   if (LIFE.dead >= 0) { LIFE.dead += dt; if (LIFE.dead >= DEAD_T) respawn(); }
+  LIFE.since = (LIFE.since || 0) + dt; if (LIFE.dead < 0 && window.SCF_STORY_REGEN) LIFE.hp = window.SCF_STORY_REGEN(LIFE.hp, LIFE.max, LIFE.since, dt);   // Story difficulty: health comes back
   LIFE.hurtT = Math.max(0, LIFE.hurtT - dt * 1.8); LIFE.wake = Math.max(0, LIFE.wake - dt * 1.3);
 }
 function drawLife(dt) {
@@ -3698,6 +4058,7 @@ function stepShots(dt) {
   if (!(dt > 0)) return; const p = player.pos;
   for (let i = SHOTS.length - 1; i >= 0; i--) {
     const s = SHOTS[i], px = s.x, py = s.y, pz = s.z; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt; s.t += dt; let end = 0;
+    if (window.SCF_BALLGUN && window.SCF_BALLGUN.drink(s, 0xff6a20)) { SHOTS.splice(i, 1); continue; }   // sucked into the ball launcher
     // you: the ball's last step against your body (a line from shin to head)
     if (LIFE.dead < 0) for (let k = 0; k <= 2 && !end; k++) { const x = lerp(px, s.x, k / 2), y = lerp(py, s.y, k / 2), z = lerp(pz, s.z, k / 2); if (Math.hypot(x - p.x, y - clamp(y, p.y + 0.25, p.y + 1.65), z - p.z) < 0.72) end = 1; }
     if (!end && zone.see && abRay(px - MOUTH.x, py, pz - MOUTH.z, s.vx / FOE.speed, s.vy / FOE.speed, s.vz / FOE.speed, FOE.speed * dt + 0.15, THREE.DoubleSide)) end = 2;
@@ -3732,19 +4093,19 @@ function stepFoes(dt) {
 /* ---- the pistol (the Black Tower's: js/towercombat.js, js/towergun.js): yours if you came with it (sessionStorage scfGun) ---- */
 // A slot in the item bar beside what you carry (js/equip.js Equip.scene). In hand: hold the left button to fire, straight down the middle
 // of the view. No magazine, as in the tower. GUN.dmg a round, through Admin's SCF_DMG.
-const GUN = { dmg: 2, gap: 0.1, far: 160 }, PG = { has: false, trig: false, cool: 0, kick: 0, rec: 0, flashT: 0, shots: 0, vm: null, xh: null, hm: null };
+const GUN = { dmg: 2, gap: 0.1, far: 160 }, PG = { has: false, trig: false, ads: 0, adsHeld: false, cool: 0, kick: 0, rec: 0, flashT: 0, shots: 0, vm: null, xh: null, hm: null };
 const gunHeld = () => PG.has && (!window.Equip || !window.Equip.scene || window.Equip.sel() === 'pistol');
 function gunSync() {
   if (PG.has === ENTRY.gun) return; PG.has = ENTRY.gun;
   if (window.Equip && window.Equip.scene) {
     if (PG.has) { window.Equip.define('pistol', { name: 'Pistol', icon: '<path d="M4 11h29v8H17l-2 3"/><path d="M8 19l-3 14h7l3-11"/><path d="M33 13h4" opacity=".6"/><path d="M14 22c0 3 2 4 4 4" opacity=".6"/>' });
-      window.Equip.scene({ items: () => (PG.has ? ['pistol'] : []), only: ['grapple', 'watch', 'gun', 'socket', 'pump', 'rocket', 'fuse'], sel: 'pistol' }); }
+      window.Equip.scene({ items: () => (PG.has ? ['pistol'] : []), only: ['grapple', 'watch', 'gun', 'socket', 'pump', 'rocket', 'ballgun'], sel: 'pistol' }); }
     else window.Equip.scene(null);
   }
   if (PG.has && !PG.vm) vmBuild();
 }
 function vmBuild() {
-  const vs = new THREE.Scene(), vc = new THREE.PerspectiveCamera(70, camera.aspect, 0.01, 10), rig = new THREE.Group(); vs.add(vc); vc.add(rig);
+  const vs = new THREE.Scene(), vc = new THREE.PerspectiveCamera(70, camera.aspect, 0.01, 10), rig = new THREE.Group(); vc.userData.fovUser = false; vc.updateProjectionMatrix(); vs.add(vc); vc.add(rig);
   vs.add(new THREE.HemisphereLight(0xc4d2de, 0x30363c, 3.2)); const dl = new THREE.DirectionalLight(0xe6eef6, 5); dl.position.set(-0.5, 1, 0.6); vs.add(dl); { const rl = new THREE.DirectionalLight(0x9fb8d0, 2.5); rl.position.set(1, 0.3, -0.4); vs.add(rl); }
   { const pm = new THREE.PMREMGenerator(renderer), es = new THREE.Scene(), c = mkCanvas(64), x = c.getContext('2d'), gr = x.createLinearGradient(0, 0, 0, 64); gr.addColorStop(0, '#dfe8f0'); gr.addColorStop(0.5, '#56626c'); gr.addColorStop(1, '#16191c'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; es.add(new THREE.Mesh(new THREE.SphereGeometry(5, 32, 16), new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, fog: false }))); vs.environment = pm.fromScene(es, 0.02).texture; pm.dispose(); }
@@ -3777,23 +4138,38 @@ function gunFire() {
   if (foe) { hurtFoe(foe, x, y, z); marker(foe.dead >= 0); } else if (best < GUN.far) burst(x - _gd.x * 0.1, y - _gd.y * 0.1, z - _gd.z * 0.1, 4, 1.6, 0.8);
   return foe;
 }
-addEventListener('mousedown', (e) => { if (e.button === 0 && locked() && !paused()) PG.trig = true; });
-addEventListener('mouseup', (e) => { if (e.button === 0) PG.trig = false; }); addEventListener('blur', () => { PG.trig = false; });
+addEventListener('mousedown', (e) => { if (e.button === 0 && locked() && !paused()) PG.trig = true; if (e.button === 2 && locked() && !paused() && gunHeld()) PG.adsHeld = true; });
+addEventListener('mouseup', (e) => { if (e.button === 0) PG.trig = false; if (e.button === 2) PG.adsHeld = false; }); addEventListener('blur', () => { PG.trig = false; PG.adsHeld = false; });
+// aiming down the sights (user 2026-12-16): right mouse held pulls the pistol up to the eye and pushes the view in, a little further than the tower used to
+const ADS = { pose: { x: 0, y: -0.0217, z: -0.125, rx: 0, ry: 0 }, zoom: 1.6, t: 0.13, fov0: 72, vfov: 56 };
 const gunFree = () => gunHeld() && LIFE.dead < 0 && !CON.on && !ride.on && !(arrive && !arrive.free);
 function stepGun(dt) {
   gunSync(); PG.cool = Math.max(0, PG.cool - dt); PG.kick *= Math.exp(-dt * 16); PG.rec *= Math.exp(-dt * 8); PG.flashT = Math.max(0, PG.flashT - dt);
   if (PG.trig && PG.cool <= 0 && gunFree()) gunFire();
-  if (PG.xh) PG.xh.style.display = gunFree() ? 'block' : 'none';
+  PG.ads += ((PG.adsHeld && gunFree() ? 1 : 0) - PG.ads) * Math.min(1, dt / (ADS.t * 0.45)); if (PG.ads < 0.002) PG.ads = 0; if (PG.ads > 0.998) PG.ads = 1;
+  { const f = 2 * Math.atan(Math.tan(ADS.fov0 * Math.PI / 360) / (1 + (ADS.zoom - 1) * PG.ads)) * 180 / Math.PI; if (Math.abs(camera.fov - f) > 0.01) { camera.fov = f; camera.updateProjectionMatrix(); } }
+  if (PG.xh) { PG.xh.style.display = gunFree() ? 'block' : 'none'; PG.xh.style.opacity = String(Math.max(0, 1 - PG.ads * 2.2)); }
 }
 function gunRender() {
   const V = PG.vm; if (!V || !gunFree()) return;
   if (V.vc.aspect !== camera.aspect) { V.vc.aspect = camera.aspect; V.vc.updateProjectionMatrix(); }
-  const k = PG.kick, sw = Math.sin(bob.t) * 0.002;
-  V.rig.position.set(0.070 + sw, -0.060 + Math.abs(sw) * 0.6 + k * 0.004, -0.190 + k * 0.022); V.rig.rotation.set(0.04 + k * 0.11, 0.06, 0); V.flash.visible = PG.flashT > 0;
+  const a = PG.ads, L = (p, q) => p + (q - p) * a, k = PG.kick * (1 - 0.5 * a), sw = Math.sin(bob.t) * 0.002 * (1 - 0.8 * a), P0 = ADS.pose;
+  { const f = L(70, ADS.vfov); if (Math.abs(V.vc.fov - f) > 0.01) { V.vc.fov = f; V.vc.updateProjectionMatrix(); } }
+  V.rig.position.set(L(0.070, P0.x) + sw, L(-0.060, P0.y) + Math.abs(sw) * 0.6 + k * 0.004, L(-0.190, P0.z) + k * 0.022); V.rig.rotation.set(L(0.04, P0.rx) + k * 0.11, L(0.06, P0.ry), 0); V.flash.visible = PG.flashT > 0;
   renderer.autoClear = false; renderer.clearDepth(); renderer.render(V.vs, V.vc); renderer.autoClear = true;
 }
 // everything of the game that moves on its own, once a frame (tests call it too)
-function stepGame(dt) { stepLife(dt); stepGun(dt); stepFoes(dt); stepCon(dt); }
+// into the open light gate on the high deck: back to the Shepherd's chamber, from behind its round door (towerdeep.js fromSewer)
+const GATE_BACK = { t: -1 };
+function stepGate(dt) {
+  if (GATE_BACK.t >= 0) { GATE_BACK.t += dt; VEIL.style.background = '#fff'; VEIL.style.opacity = clamp(GATE_BACK.t / 0.5, 0, 1).toFixed(3); player.vel.set(0, 0, 0); return; }
+  if (!ABY.on || CON.on || LIFE.dead >= 0) return;
+  const c = HI.door, x = player.pos.x - MOUTH.x, z = player.pos.z - MOUTH.z;
+  if (x > c.x + 1.1 || x < c.x - 1 || Math.abs(z - c.z) > 2.4 || Math.abs(player.pos.y - HI.arr.y) > 2.5) return;
+  GATE_BACK.t = 0; if (window.SCF_WATCH && window.SCF_WATCH.cancel) window.SCF_WATCH.cancel();
+  setTimeout(() => { const u = 'blacktower.html?fromsewer#nointro'; if (window.scfGo) window.scfGo(u, { bg: '#fff' }); else location.href = u; }, 550);
+}
+function stepGame(dt) { stepLife(dt); stepGun(dt); stepFoes(dt); stepCon(dt); stepGate(dt); stepPit(dt); }
 
 /* ---------------------------------------------------------------- */
 /* the frame                                                         */
@@ -3852,7 +4228,9 @@ function frame() {
   if (LIFE.dead >= 0) { const k = ease(clamp(LIFE.dead / 0.9, 0, 1)); camera.position.y -= 1.25 * k; camera.rotation.x += 0.22 * k; camera.rotation.z += 0.95 * k; }
   if (arrive && busy) { camera.position.set(WELL.x, -8.2, WELL.z); camera.rotation.set(1.42, -0.07, 0); zone.under = true; }
   // under water the murk closes in
-  if (zone.under) { scene.fog.color.copy(UFOG); scene.fog.density = 0.3; } else if (ride.on && ride.phase === 'drift') rideFog(ride.s, scene.fog); else if (scene.fog.density !== 0.026) { scene.fog.color.copy(FOG); scene.fog.density = 0.026; }
+  zone.pit = PITW.y > PITF + 0.05 && camera.position.y < PITW.y && pitIn(camera.position.x - MOUTH.x, camera.position.z - MOUTH.z);
+  if (PTINT.on !== zone.pit) { PTINT.on = zone.pit; PTINT.el.style.opacity = zone.pit ? '1' : '0'; }
+  if (zone.under) { scene.fog.color.copy(UFOG); scene.fog.density = 0.3; } else if (zone.pit) { scene.fog.color.copy(PFOG); scene.fog.density = 0.05; } else if (ride.on && ride.phase === 'drift') rideFog(ride.s, scene.fog); else if (scene.fog.density !== 0.026) { scene.fog.color.copy(FOG); scene.fog.density = 0.026; }
   dome.position.copy(camera.position);
   stepLights(dt); stepAbFx(dt); stepAudio(); drawFx(); stepRideFx(dt);
   if (frames < 4) renderer.shadowMap.needsUpdate = true;
@@ -3862,8 +4240,8 @@ if (window.SCF_LOADING && window.SCF_LOADING.hold) window.SCF_LOADING.hold(() =>
 requestAnimationFrame(frame);
 window.__sw = { player, keys, scene, camera, renderer, LAMPS, SPAWNS, SITES, POOL, settle, floorAt, ground, walkStep, edge, branches, regions, regionsAt, ROUTE, MOUTH, GP, VP, WELL, zone, M, AG,
   paths: { R1, P2, D2, N3, W3, FP }, ends: { D2: D2_FALL, W3: W3_BARS }, get arrive() { return arrive; }, get tris() { return abyssTris; },
-  ABY, PIT, PITF, LADDERS, WAYS, CHUNKS, LSITES, VENTS, TOWERS, abRay, abInside, abFloor, abHas, get detTris() { return detTris; },
-  HI, ENTRY, LIFE, DROP, FOE, FOES, SHOTS, SOOT, GUN, PG, CON, ARMS, HPB, hurt, respawn, fallDamage, stepGame, gunFire, gunHeld, armsSet, conEnter, conLeave, conPick, conGrab, conTurn, conNear, conLook, conSees, conView, camGo, CAMB, toArrival, spawn,
+  ABY, PIT, PITF, PITW, PITV, PITD, pitOpen, LADDERS, WAYS, CHUNKS, LSITES, VENTS, TOWERS, abRay, abInside, abFloor, abHas, get detTris() { return detTris; },
+  HI, ENTRY, LIFE, DROP, FOE, FOES, SHOTS, SOOT, GUN, PG, CON, ARMS, HPB, hurt, respawn, fallDamage, stepGame, gunFire, gunHeld, armsSet, APIPES, CUTS, PIPES, DECKN, LIFTS, abRay, armLit, armHid, armName, pipeCut, conLen, conUi, conEnter, conLeave, conPick, conGrab, conTurn, conNear, conLook, conSees, conView, camGo, CAMB, toArrival, spawn,
   ride, rideJoin, rideAt, rideMargin, RF, RIDE: { L: RL, RS, SLIDES, TK, STAIR, OUT, FALL, ROUTE2, RCH, speed: R_SPEED, umax: R_UMAX } };
 // picking up where you left off (js/sewerresume.js asks settle and floorAt): out in the abyss a place is on some level, so its height is kept in mind
 try { const t = window.SCF_RESUME && window.SCF_RESUME.take(['sewer']); if (t && t.rec && isFinite(t.rec.y)) ABY.hint = { x: t.rec.x, y: t.rec.y, z: t.rec.z }; } catch (e) { /* no note */ }

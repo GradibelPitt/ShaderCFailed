@@ -25,6 +25,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import './bloomguard.js';   // (a NaN pixel in the picture can no longer bloom into a black square over the view)
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { buildPistol, buildHands, GUN } from './towergun.js';
@@ -419,7 +420,8 @@ css.textContent = `
 #fbBoss .mark{position:absolute;top:-3px;bottom:-3px;width:3px;margin-left:-1px;background:#0a0404;box-shadow:0 0 0 1px rgba(255,230,220,.35)}
 #fbSlots{right:28px;bottom:24px;display:flex;gap:8px;align-items:flex-end}
 #fbSlots .s{position:relative;width:52px;height:52px;display:flex;align-items:center;justify-content:center;border:1px solid rgba(255,230,220,.12);background:rgba(10,8,10,.35);transition:border-color .15s;color:#e8dcd8}
-#fbSlots .gun:not(.on) svg,#fbSlots .ts:not(.on):not(.act) svg{opacity:.45}
+#fbSlots .gun:not(.on) svg,#fbSlots .ts:not(.on):not(.act) svg,#fbSlots .bg:not(.on) svg{opacity:.45}
+#fbSlots .bg .bn{position:absolute;right:3px;top:2px;font:600 11px/1 'SCF Pixel',Tahoma,Arial,sans-serif;color:#000080;pointer-events:none}
 #fbSlots .s.on{border-color:rgba(255,230,220,.6)}
 #fbSlots svg{display:block;overflow:visible}
 #fbSlots .ts{color:#9fe0ff}
@@ -475,7 +477,7 @@ document.head.appendChild(css);
 const el = (id, html) => { const d = document.createElement('div'); d.id = id; d.className = 'fb-hud'; d.innerHTML = html || ''; document.body.appendChild(d); return d; };
 const HUD = {
   boss: el('fbBoss', '<div class="nm">THE KERNEL<small class="ph">PHASE I</small></div><div class="bar"><div class="lag"></div><div class="fill"></div><div class="mark" style="left:33.333%"></div><div class="mark" style="left:66.667%"></div></div>'),
-  slots: el('fbSlots', '<div class="s gun"><b class="key">1</b><b class="cdn"></b><svg width="16" height="34" viewBox="0 0 16 34"><path d="M8 1C11.5 4 12.5 8 12.5 12H3.5C3.5 8 4.5 4 8 1Z" fill="currentColor" opacity=".95"/><rect x="3" y="13" width="10" height="16" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="2" y="29.5" width="12" height="3" rx=".6" fill="currentColor"/></svg></div><div class="s ts"><b class="key">R</b><b class="cdn"></b><svg width="38" height="42" viewBox="0 0 38 42"><circle cx="19" cy="3.2" r="2.4" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="17.2" y="5.4" width="3.6" height="3.4" rx=".6" fill="currentColor"/><circle cx="19" cy="24" r="14.5" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="2.2"/><circle class="prog" cx="19" cy="24" r="14.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" pathLength="100" stroke-dasharray="100 100" transform="rotate(-90 19 24)"/><g stroke="currentColor" stroke-width="1.2" opacity=".7"><line x1="19" y1="12.5" x2="19" y2="14.6"/><line x1="30.5" y1="24" x2="28.4" y2="24"/><line x1="19" y1="35.5" x2="19" y2="33.4"/><line x1="7.5" y1="24" x2="9.6" y2="24"/></g><line class="hand" x1="19" y1="24" x2="19" y2="15.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><line x1="19" y1="24" x2="24" y2="26.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="19" cy="24" r="1.4" fill="currentColor"/></svg></div><div class="s gd"><b class="key">Q</b><b class="cdn"></b><svg width="30" height="34" viewBox="0 0 30 34"><path d="M15 2.5L26 6.5V15.5C26 23 21 28.5 15 31.5C9 28.5 4 23 4 15.5V6.5Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><path d="M15 8V25" stroke="currentColor" stroke-width="1.6" opacity=".6"/></svg></div><div class="s rw"><b class="key">E</b><b class="cdn"></b><svg width="34" height="34" viewBox="0 0 34 34"><path d="M8.2 11.5A11 11 0 1 1 6 18.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M8.8 4.8v7.2h7.2" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 12.5l8 5-8 5z" fill="currentColor"/></svg><i class="bar"></i></div><div class="s bl"><b class="key">RMB</b><b class="cdn"></b><svg width="38" height="34" viewBox="0 0 38 34"><path d="M5 9l8 8-8 8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" opacity=".4"/><path d="M14 9l8 8-8 8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" opacity=".7"/><path d="M23 9l8 8-8 8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" opacity="1"/></svg><i class="bar"></i></div>'),   // icons only: a cartridge (it never runs dry), a pocket watch (its ring the time left or the recharge), three arrows for the blink (right click) and a player's replay sign for the recall (E), their bars the recharge
+  slots: el('fbSlots', '<div class="s gun"><b class="key">1</b><b class="cdn"></b><svg width="16" height="34" viewBox="0 0 16 34"><path d="M8 1C11.5 4 12.5 8 12.5 12H3.5C3.5 8 4.5 4 8 1Z" fill="currentColor" opacity=".95"/><rect x="3" y="13" width="10" height="16" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="2" y="29.5" width="12" height="3" rx=".6" fill="currentColor"/></svg></div><div class="s ts"><b class="key">R</b><b class="cdn"></b><svg width="38" height="42" viewBox="0 0 38 42"><circle cx="19" cy="3.2" r="2.4" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="17.2" y="5.4" width="3.6" height="3.4" rx=".6" fill="currentColor"/><circle cx="19" cy="24" r="14.5" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="2.2"/><circle class="prog" cx="19" cy="24" r="14.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" pathLength="100" stroke-dasharray="100 100" transform="rotate(-90 19 24)"/><g stroke="currentColor" stroke-width="1.2" opacity=".7"><line x1="19" y1="12.5" x2="19" y2="14.6"/><line x1="30.5" y1="24" x2="28.4" y2="24"/><line x1="19" y1="35.5" x2="19" y2="33.4"/><line x1="7.5" y1="24" x2="9.6" y2="24"/></g><line class="hand" x1="19" y1="24" x2="19" y2="15.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><line x1="19" y1="24" x2="24" y2="26.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="19" cy="24" r="1.4" fill="currentColor"/></svg></div><div class="s bg"><b class="bn"></b><svg width="36" height="32" viewBox="2 4 36 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8l12 6v8L4 28z"/><path d="M16 18h6c3 0 4 2 4 4v2"/><rect x="22" y="22" width="14" height="11" rx="2"/><path d="M25 22v-4h8v4"/></svg></div><div class="s gd"><b class="key">Q</b><b class="cdn"></b><svg width="30" height="34" viewBox="0 0 30 34"><path d="M15 2.5L26 6.5V15.5C26 23 21 28.5 15 31.5C9 28.5 4 23 4 15.5V6.5Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><path d="M15 8V25" stroke="currentColor" stroke-width="1.6" opacity=".6"/></svg></div><div class="s rw"><b class="key">E</b><b class="cdn"></b><svg width="34" height="34" viewBox="0 0 34 34"><path d="M8.2 11.5A11 11 0 1 1 6 18.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M8.8 4.8v7.2h7.2" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 12.5l8 5-8 5z" fill="currentColor"/></svg><i class="bar"></i></div><div class="s bl"><b class="key">RMB</b><b class="cdn"></b><svg width="38" height="34" viewBox="0 0 38 34"><path d="M5 9l8 8-8 8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" opacity=".4"/><path d="M14 9l8 8-8 8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" opacity=".7"/><path d="M23 9l8 8-8 8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" opacity="1"/></svg><i class="bar"></i></div>'),   // icons only: a cartridge (it never runs dry), a pocket watch (its ring the time left or the recharge), three arrows for the blink (right click) and a player's replay sign for the recall (E), their bars the recharge
   flash: el('fbFlash', ''),
   lit: el('fbLit', ''),
   vhs: el('fbVHS', '<div class="scan"></div><div class="trk"></div><div class="lbl"><span class="tri">&#9664;&#9664;</span> REWIND</div><div class="tc">TAPE -00:00:03.00</div><div class="play">PLAY</div>'),
@@ -497,6 +499,7 @@ function hudTick(dt) {
   Q(HUD.boss, '.fill').style.transform = `scaleX(${B.hp / BAL.bossHP})`; { const lock = B.state === 'transition' || cloneLock() || B.hidden || !!PLANE || (B.planes < PLANE_ORDER.length && B.hp <= BAL.bossHP * (PLANE_AT(B.planes) - 0.03) + 0.5); HUD.boss.classList.toggle('lock', lock); }
   { const ph = Q(HUD.boss, '.ph'), t = 'PHASE ' + ['I', 'II', 'III'][B.phase - 1]; if (ph.textContent !== t) ph.textContent = t; } Q(HUD.boss, '.lag').style.transform = `scaleX(${B.hpShown / BAL.bossHP})`;
   const gs = Q(HUD.slots, '.gun'), ts = Q(HUD.slots, '.ts'); gs.classList.toggle('on', S.slot === 0); ts.classList.toggle('on', S.slot === 1);
+  { const bg = Q(HUD.slots, '.bg'), has = hasBallgun(); bg.style.display = has ? '' : 'none'; if (has) { bg.classList.toggle('on', S.slot === 2); const n = window.SCF_BALLGUN ? String(window.SCF_BALLGUN.ammo()) : '0'; const c = Q(bg, '.bn'); if (c.textContent !== n) c.textContent = n; } }   // the ball launcher: how many balls in it
   ts.style.display = hasWatch() ? '' : 'none'; Q(HUD.slots, '.rw').style.display = hasWatch() ? '' : 'none';
   { const act = S.ts > 0, cool = !act && S.tsCD > 0, k = act ? S.ts / BAL.tsDur : cool ? 1 - S.tsCD / BAL.tsCD : 1;
     ts.classList.toggle('act', act); ts.classList.toggle('cool', cool);
@@ -507,7 +510,7 @@ function hudTick(dt) {
       cdn(ts, act ? S.ts : cool ? S.tsCD : 0); cdn(Q(HUD.slots, '.bl'), (S.blinkN ?? BLINKP.max) <= 0 ? S.blinkCD || 0 : 0); cdn(Q(HUD.slots, '.rw'), S.recallCD || 0); cdn(Q(HUD.slots, '.gd'), S.shield ? 0 : S.shieldCD || 0); }
     { const rw = Q(HUD.slots, '.rw'), kr = 1 - (S.recallCD || 0) / RECALL.cd; rw.classList.toggle('cool', kr < 1); Q(rw, '.bar').style.transform = `scaleX(${kr.toFixed(3)})`; }
     Q(ts, '.prog').setAttribute('stroke-dasharray', `${(k * 100).toFixed(1)} 100`);
-    Q(ts, '.hand').setAttribute('transform', `rotate(${act ? ((1 - k) * 360).toFixed(1) : (performance.now() / 1000 * 6 % 360).toFixed(1)} 19 24)`); }
+    { const W = HUD.wclk || (HUD.wclk = { t: 0, at: 0 }), now = performance.now() / 1000; if (W.at && !act) W.t += Math.min(0.1, now - W.at); W.at = now; Q(ts, '.hand').setAttribute('transform', `rotate(${Math.floor(W.t) % 60 * 6} 19 24)`); } }   // (ticks; stands still while time is stopped, user 2026-12-16)
   if (hmT > 0) { hmT -= dt; if (hmT <= 0) HUD.hm.style.opacity = '0'; }
   if (S.msgT > 0) { S.msgT -= dt; if (S.msgT <= 0) HUD.msg.style.opacity = '0'; }
   if (S.subT > 0) { S.subT -= dt; if (S.subT <= 0) HUD.sub.style.opacity = '0'; }
@@ -517,7 +520,7 @@ function hudTick(dt) {
 }
 
 /* ================= in your hands: the machine gun (js/phyrexgun.js), and the time-stop device ================= */
-const VM = { scene: new THREE.Scene(), cam: new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.01, 10), rig: new THREE.Group(), ready: false, shells: [] };
+const VM = { scene: new THREE.Scene(), cam: (() => { const c = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.01, 10); c.userData.fovUser = false; return c; })(), rig: new THREE.Group(), ready: false, shells: [] };
 VM.scene.add(VM.cam); VM.cam.add(VM.rig);
 const VL = { hemi: new THREE.HemisphereLight(0x5a6c90, 0x1a0806, 0.6), key: new THREE.DirectionalLight(0xff4a30, 1.2), sky: new THREE.DirectionalLight(0xa8c0ff, 0.5), muz: new THREE.PointLight(0xffb070, 0, 1.6, 2), dev: new THREE.PointLight(0x80d8ff, 0, 0.8, 2) };
 for (const k in VL) VM.scene.add(VL[k]); VL.muz.position.set(0.08, -0.05, -0.42); VM.cam.add(VL.muz); VL.dev.position.set(0.09, -0.04, -0.2); VM.cam.add(VL.dev);
@@ -590,6 +593,7 @@ function vmTick(dt, t) {
   y -= low * 0.22; rx -= low * 0.9;
   if (VM.ready) VM.gun.visible = S.slot === 0;
   DEV.g.visible = S.slot === 1;
+  ballView(S.slot === 2, low, swayX, swayY, bob, bk);
   if (S.slot === 1) { DEV.g.position.set(0.09 + swayX * 0.6, -0.075 - swayY * 0.4 - low * 0.2 - Math.abs(Math.cos(bob * 0.5)) * 0.006 * bk, -0.2); DEV.g.rotation.set(0.35 - low * 0.8 - VM.run * 0.4, -0.35 + swayX * 1.5, 0.15 - swayX); }
   DEV.tick(dt, t);
   { const hsp = Math.hypot(P.vel.x, P.vel.z); if (S.slot === 0) PG.show(); else PG.hide();
@@ -1354,6 +1358,39 @@ function planeTick(dt) {
 /* ================= firing ================= */
 const raySphere = (o, dir, c, r) => { const oc = o.clone().sub(c), b = oc.dot(dir), cc = oc.lengthSq() - r * r, h = b * b - cc; if (h < 0) return -1; const t = -b - Math.sqrt(h); return t > 0 ? t : (-b + Math.sqrt(h) > 0 ? 0 : -1); };
 function rayCylOut(o, d, R) { const a = d.x * d.x + d.z * d.z, b = 2 * (o.x * d.x + o.z * d.z), c = o.x * o.x + o.z * o.z - R * R, h = b * b - 4 * a * c; if (h < 0 || a < 1e-9) return Infinity; const t = (-b - Math.sqrt(h)) / (2 * a); return t > 0 ? t : Infinity; }
+// The ball launcher (js/ballgun.js, user 2026-12-14: usable here, with more damage; the wheel takes it out if you carry it). Slot 2.
+// A ball is BALL_MUL rounds of the machine gun on THE KERNEL (the plane marks still hold, as for the gun); a drone or a false copy dies of one.
+const BALL_MUL = 10;
+const hasBallgun = () => { try { const v = window.SCF_SAVE; if (!v) return false; const it = v.get('items'); return !!(v.get('allItems') || (Array.isArray(it) && it.includes('ballgun'))); } catch (e) { return false; } };
+let BGV = null;
+function ballView(on, low, swayX, swayY, bob, bk) {   // held low on the right, funnel ahead, like the watch is held
+  if (!BGV) { if (!on || !window.SCF_BALLGUN) return; BGV = new THREE.Group(); const m = window.SCF_BALLGUN.model(THREE); BGV.add(m); BGV.scale.setScalar(0.34); m.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; } }); VM.rig.add(BGV); }
+  BGV.visible = on; if (!on) return;
+  if (window.SCF_BALLGUN.anim) window.SCF_BALLGUN.anim(BGV);
+  const kick = window.SCF_BALLGUN.kick ? window.SCF_BALLGUN.kick() : 0;
+  BGV.position.set(0.1 + swayX * 0.6, -0.1 - swayY * 0.4 - low * 0.2 - Math.abs(Math.cos(bob * 0.5)) * 0.006 * bk, -0.17 + kick * 0.03);
+  BGV.rotation.set(0.06 - low * 0.8 - VM.run * 0.4 + kick * 0.12, 0.2 + swayX * 1.5, 0.04 - swayX);
+}
+const BALLW = { THREE, scene, camera,
+  busy: () => S.mode !== 'fight' || S.dead >= 0 || S.bossTS > 0 || S.swap >= 0 || S.slot !== 2 || paused(),
+  strike(o, d, len) {   // what a ball on its way meets first: the floor, THE KERNEL, its wings, a false copy, a drone, an anchor
+    let best = len + 1, hit = null; const MUL = PHYREX.dmgMul * BALL_MUL;
+    if (d.y < -1e-4) best = Math.min(best, -o.y / d.y);
+    if (!PLANE && BOSS.visible && !B.hidden) { const h = BS.ray(o, d, best); if (h) { best = h.t; hit = { kind: 'boss', part: h.part, idx: h.idx, dmg: h.part === 'core' ? BAL.dmgCore : BAL.dmgShell }; } }
+    for (const f of CLONE.sets) if (f.alive && f.vis && f.dieT == null && B.clone && B.clone.leg === 'hold') { const t = raySphere(o, d, B.clone.slots[f.slot], 9); if (t >= 0 && t < best) { best = t; hit = { kind: 'clone', f }; } }
+    for (const te of (BOSS.visible ? WINGS : [])) { if (!te.g.visible) continue; const t = BS.rayWing(te, o, d, best, K); if (t >= 0 && t < best) { best = t; hit = { kind: 'boss', part: 'tent', idx: te.c.i, dmg: te.low > 0.8 ? BAL.dmgTentDown : BAL.dmgTentAir }; } }
+    for (const dr of drones) if (dr.dead < 0) { const t = raySphere(o, d, dr.g.position, 0.7); if (t >= 0 && t < best) { best = t; hit = { kind: 'drone', dr }; } }
+    for (const a of anchors) if (!a.dead) { const t = raySphere(o, d, a.g.position, 1.3 * (a.k || 1)); if (t >= 0 && t < best) { best = t; hit = { kind: 'anchor', a }; } }
+    if (best > len) return null;
+    if (!hit) return { t: best, wall: true };
+    return { t: best, boss: hit.kind === 'boss' || hit.kind === 'anchor', hit(p) {
+      if (hit.kind === 'clone') { hit.f.kick = 1; hit.f.hitP = p.clone(); hit.f.hp = 0; if (hit.f.dieT == null) { hit.f.dieT = 0; SND.roar(p, false); } SPK.emit(p, 16, 6); hitmark(false); }
+      else if (hit.kind === 'drone') { hit.dr.hp = 0; SPK.emit(p, 14, 4); hitmark(false); killDrone(hit.dr); }
+      else if (hit.kind === 'anchor') hurtAnchor(hit.a, p);
+      else if (B.clone && B.clone.leg === 'hold') { B.clone.realHP -= (window.SCF_DMG ? SCF_DMG(BAL.dmgBody * MUL, B.clone.realHP) : BAL.dmgBody * MUL); if (B.clone.realHP <= 0) B.clone.found = true; hitmark(hit.part === 'core'); SPK.emit(p, 14, 5); SND.ping(p, false); }
+      else { hurtBoss(hit.dmg * MUL, p, hit.part); if (hit.idx != null) BS.flash(hit.idx, 0.5); }
+    } };
+  } };
 function fire(shot) {   // one round from the machine gun: a ray (spread already in it) from js/phyrexgun.js
   S.shake = Math.max(S.shake, 0.18);
   const o = shot.origin, d = shot.dir, MUL = shot.dmgMul;
@@ -1495,7 +1532,7 @@ function litTick(dt) {
   const show = S.ts > 0 && !PLANE && S.mode === 'fight'; HUD.lit.style.opacity = show ? '1' : '0';
   if (show) { const t = `HEAL ${litBest()} / 9 <small>light one whole side of it</small>`; if (HUD.lit.innerHTML !== t) HUD.lit.innerHTML = t; }
 }
-function swapTo(slot) { if (slot === 1 && !hasWatch()) return; if (slot === S.slot && S.swap < 0) return; if (PG.reloading || S.heal >= 0) return; PG.fireUp(); PG.aimUp(); S.swapTo = slot; S.swap = 0; SND.swap(); }
+function swapTo(slot) { if (slot === 1 && !hasWatch()) return; if (slot === 2 && !hasBallgun()) return; if (slot === S.slot && S.swap < 0) return; if (PG.reloading || S.heal >= 0) return; PG.fireUp(); PG.aimUp(); S.swapTo = slot; S.swap = 0; SND.swap(); }
 
 
 // Q: a bubble of light around you that takes the next hit whole. A sphere around your body (seen whole from behind in third person,
@@ -1777,7 +1814,7 @@ canvas.addEventListener('mousedown', (e) => {
   if (S.bossTS > 0) { if (e.button === 0 && S.slot === 1 && !paused()) useTimeStop(); return; }   // held in its time stop: only your own time stop (the watch in hand)
   if (e.button === 2) { if (!paused() && S.mode === 'fight') blinkTo(); return; }   // right button: the blink (no aiming down the sights in this fight)
   if (e.button !== 0 || paused() || !locked() || S.mode !== 'fight') return;
-  if (S.slot === 0) PG.fireDown(); else useTimeStop();
+  if (S.slot === 0) PG.fireDown(); else if (S.slot === 1) useTimeStop();   // (slot 2, the ball launcher: js/ballgun.js has the click)
 });
 HUD.title.addEventListener('mousedown', () => { start(); try { canvas.requestPointerLock(); } catch (e) {} });
 addEventListener('mouseup', (e) => { dragging = false; if (e.button === 0) PG.fireUp(); if (e.button === 2) PG.aimUp(); });
@@ -1790,7 +1827,7 @@ addEventListener('mousemove', (e) => {
   P.yaw -= (e.movementX || 0) * sk; P.pitch = clamp(P.pitch - (e.movementY || 0) * sk, -1.5, 1.5);
 });
 let wheelT = 0;
-addEventListener('wheel', (e) => { if (paused() || S.mode !== 'fight' || S.bossTS > 0 || Math.abs(e.deltaY) < 1) return; const now = performance.now(); if (now - wheelT < 180) return; wheelT = now; swapTo(1 - (S.swap >= 0 ? S.swapTo : S.slot)); }, { passive: true });
+addEventListener('wheel', (e) => { if (paused() || S.mode !== 'fight' || S.bossTS > 0 || Math.abs(e.deltaY) < 1) return; const now = performance.now(); if (now - wheelT < 180) return; wheelT = now; const have = [0].concat(hasWatch() ? [1] : [], hasBallgun() ? [2] : []), cur = Math.max(0, have.indexOf(S.swap >= 0 ? S.swapTo : S.slot)); swapTo(have[(cur + (e.deltaY > 0 ? 1 : -1) + have.length) % have.length]); }, { passive: true });   // (the gun, the watch, the ball launcher: what you have of them)
 addEventListener('keydown', (e) => {
   keys[e.code] = true; AU.init(); if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) { S.jumpBuf = 0.15; if (!P.ground && !(S.bossTS > 0)) S.djReq = true; } }
   if (paused() || e.repeat) return;
@@ -1800,7 +1837,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; dragging = false; PG.fireUp(); PG.aimUp(); });
-if (window.SCF_G) window.SCF_G.setPages(() => [{ t: 'The Kernel', html: '<p>A cube of red light in a black frame. It comes apart to strike, and what it keeps inside shows.</p><p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to move, <kbd>Shift</kbd> to sprint, <kbd>Space</kbd> to jump (shockwaves and floor sweeps can be jumped).</p><p>Hold left click to fire the machine gun (it never runs dry). Shut, only its shell can be hit, for little. When it comes apart to attack, shoot the core between the cubes.</p><p><kbd>R</kbd>: time stop at once (even while its own time stop holds you: yours takes it over) (or switch to the watch with the mouse wheel and left click): everything but you stands still for 5 s; then 15 s to recharge, counted from when it ends.</p><p>Right click to blink to where you are looking on the floor (up to 20 m; up to 3 held, one back every 3 s). <kbd>E</kbd> to go back to where you were 3 s ago, untouchable on the way (every 7 s; your health stays as it is). <kbd>F</kbd> to look at yourself from behind (third person), <kbd>F</kbd> again for first person. <kbd>Q</kbd>: a shield around you that takes the next hit whole, from any side (it stays up until something hits it; then 8 s to raise it again). Press <kbd>Space</kbd> again in the air for a second jump. To heal: in your time stop, shoot the small cubes until one whole side of it is lit pale blue (+45).</p><p>Red X on the floor: two laser beams about to sweep; jump them or dodge through. Red rings: a cube or a spike about to land. A cube sweeping the floor drags a beam: jump it. Dragged into another plane: break the seven anchors to get back (look up: three float high in the sky), and its core is left open.</p>' }]);
+if (window.SCF_G) window.SCF_G.setPages(() => [{ book: 'finalboss/kernel' }]);   // words: source/book/12_finalboss/text.js
 
 /* ================= every frame ================= */
 canvas.style.display = 'block';
@@ -1855,6 +1892,7 @@ function frame(now) {
   camera.updateMatrixWorld();
   if (!pz) vmTick(rdt, grade.uniforms.uTime.value);
   hudTick(rdt);
+  if (window.SCF_BALLGUN) { window.SCF_BALLGUN.hand = () => S.slot === 2 && hasBallgun(); window.SCF_BALLGUN.noBadge = true; window.SCF_BALLGUN.here(BALLW); }   // (the ball launcher, js/ballgun.js)
   composer.render();
 }
 requestAnimationFrame(frame);

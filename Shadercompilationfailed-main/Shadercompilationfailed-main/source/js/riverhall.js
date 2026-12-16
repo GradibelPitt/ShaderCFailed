@@ -290,7 +290,7 @@ export function buildRiverHall(ctx) {
   // The white door at the back of the right-hand bay. E opens it (it stays open: SCF_SAVE riverDoor). Behind it a plain corridor runs on,
   // darker and darker; some way down it, in the dark, it is the corridor behind the exit door at the top of the cinema's hall (js/store.js),
   // and you walk out of that one toward the hall. (DC: the corridor, in this hall's own coordinates; w is how far in from the door.)
-  const DC = { x: NICHES[1].x1, z0: NICHES[1].zc - 0.5, z1: NICHES[1].zc + 0.5, zc: NICHES[1].zc, y: NICHES[1].floor, L: 9, W0: 8 };
+  const DC = { x: NICHES[1].x1, z0: NICHES[1].zc - 0.5, z1: NICHES[1].zc + 0.5, zc: NICHES[1].zc, y: NICHES[1].floor, L: 40, W0: 16 };
   const door = { open: !!(window.SCF_SAVE && window.SCF_SAVE.get('riverDoor')), t: 0, pivot: null };
   door.t = door.open ? 1 : 0;
   {

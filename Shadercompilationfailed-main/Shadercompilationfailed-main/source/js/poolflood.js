@@ -130,7 +130,7 @@ export function makePoolFlood(o) {
     // the slots: a short dark socket behind each hole, a coloured rim round it
     const sock = new THREE.MeshBasicMaterial({ color: 0x020606, side: THREE.BackSide }), face = Math.atan2(FX, FZ);
     for (const s of slots) {
-      const cyl = new THREE.CylinderGeometry(SLOTR, SLOTR * 0.8, 0.07, 24, 1, false); cyl.rotateX(Math.PI / 2);
+      const cyl = new THREE.CylinderGeometry(SLOTR * 0.8, SLOTR + 0.004, 0.07, 24, 1, false); cyl.rotateX(Math.PI / 2);   // wide end at the hole, narrowing away from it (was the other way round: void showed round the hole's edge)
       const m = new THREE.Mesh(cyl, sock); m.position.set(...W(RM.u1 + 0.035, SLOTY, s.v)); m.rotation.y = face; scene.add(m);
       const hex = SLOT_HEX[s.c];
       s.base = new THREE.Color(hex); { const hsl = {}; s.base.getHSL(hsl); s.base.setHSL(hsl.h, 1, 0.5); } s.base.r /= 0.55; s.base.g /= 0.98; s.base.b /= 1.02;   // (always seen under water, where the picture loses red: js/playroom.js grade)
@@ -198,6 +198,23 @@ export function makePoolFlood(o) {
     const cp = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.34), chalkM); cp.position.set(-0.2, 0.06, 0.002); g.add(cp);   // (the group faces -z: its -x is the hall's +x, beside the lever)
     LV.chalk = cp;
     g.visible = false;
+    // once the lever is up and not yet pulled (user 2026-12-15): it glows and a warm spot picks it out of the dimmed hall, so it is easy to find.
+    // The spot is made now at 0 (a light added later would make every material recompile); LV.k (0..1) is that state, eased, js/playroom.js dims its lamps by it
+    LV.gripM = grip.material; LV.plateM = plate.material = steel.clone(); hub.material = LV.plateM;
+    const hl = new THREE.SpotLight(0xffc98a, 0, 5, 0.42, 0.7, 2); hl.position.set(LV.x, LV.y + 1.6, LV.z - 1.1); hl.target.position.set(LV.x - 0.08, LV.y, LV.z); scene.add(hl); scene.add(hl.target); LV.hl = hl;
+    const hcv = document.createElement('canvas'); hcv.width = hcv.height = 128; const hx = hcv.getContext('2d'), hgr = hx.createRadialGradient(64, 64, 0, 64, 64, 64);
+    hgr.addColorStop(0, 'rgba(255,214,160,1)'); hgr.addColorStop(0.35, 'rgba(255,170,110,0.45)'); hgr.addColorStop(1, 'rgba(255,140,90,0)'); hx.fillStyle = hgr; hx.fillRect(0, 0, 128, 128);
+    const halo = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.0), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(hcv), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+    halo.position.set(0, 0.06, 0.001); halo.userData.noGlitch = true; halo.visible = false; g.add(halo); LV.halo = halo;
+    LV.k = 0;
+  }
+  function leverGlow(dt) {
+    const want = LV.group.visible && !LV.pulled && FL.state === 0 ? 1 : 0;
+    LV.k += (want - LV.k) * Math.min(1, dt * (want ? 0.8 : 2.5)); if (Math.abs(want - LV.k) < 0.002) LV.k = want;
+    const k = LV.k, pulse = 0.75 + 0.25 * Math.sin(now * 3.2);
+    LV.gripM.emissive.setRGB(1, 0.18, 0.1); LV.gripM.emissiveIntensity = k * (1.6 + 1.4 * pulse);
+    LV.plateM.emissive.setRGB(1, 0.75, 0.5); LV.plateM.emissiveIntensity = k * 0.12 * pulse;
+    LV.hl.intensity = k * 9; LV.halo.visible = k > 0.01; LV.halo.material.opacity = k * 0.7 * pulse;
   }
 
   /* ---------------------------------------------------------------- */
@@ -262,7 +279,8 @@ export function makePoolFlood(o) {
   /* the rising water                                                  */
   /* ---------------------------------------------------------------- */
   const FL = { state: 0, y: WATER_Y, t: 0, startY: WATER_Y };
-  const WU = { uWLevel: { value: -99 }, uWDen: { value: 0.34 }, uWCol: { value: new THREE.Color(0.02, 0.16, 0.15) }, uWBox: { value: new THREE.Vector4(-RX, RX, Z0, Z2) }, uWT: { value: 0 } };
+  const WU = { uWLevel: { value: -99 }, uWDen: { value: 0.34 }, uWCol: { value: new THREE.Color(0.02, 0.16, 0.15) }, uWBox: { value: new THREE.Vector4(-RX - 0.6, RX + 0.6, Z0 - 0.6, Z2 + 0.3) }, uWT: { value: 0 },
+    uWWet: { value: [0, 1].map((k) => { const r = (o.wet || [])[k]; return r ? new THREE.Vector4(r[0], r[1], r[2], r[3]) : new THREE.Vector4(1e5, -1e5, 1e5, -1e5); }) } };   // the slide tunnels behind the walls fill too (js/playroom.js passes them as o.wet)
   const IMP = []; for (let i = 0; i < NIMP; i++) IMP.push(new THREE.Vector4(0, 0, 0, 0.05));
   const SU = { uT: WU.uWT, uImp: { value: IMP } };
   const lampU = lampXZ.map(([x, z]) => new V3(x, H, z));
@@ -396,6 +414,20 @@ export function makePoolFlood(o) {
       gl_FragColor = vec4(col, (body * 0.42 + rim * 0.35 + spec * 0.6) * vA); }`,
     transparent: true, depthWrite: false,
   });
+  // specks hanging in the water round your eyes once you are under (user 2026-12-16: more real under water): a box of them that wraps with the camera
+  const SN = 1400, snPos = new Float32Array(SN * 3); for (let i = 0; i < SN * 3; i++) snPos[i] = Math.random();
+  const snGeo = new THREE.BufferGeometry(); snGeo.setAttribute('position', new THREE.BufferAttribute(snPos, 3));
+  const snMat = new THREE.ShaderMaterial({
+    uniforms: { uCam: { value: new V3() }, uT: { value: 0 }, uL: WU.uWLevel, uScale: pMat.uniforms.uScale, uOn: { value: 0 } },
+    vertexShader: `uniform vec3 uCam; uniform float uT, uL, uScale; varying float vA;
+    void main(){ const float B = 7.0; vec3 q = position * B + vec3(sin(uT * 0.11 + position.y * 40.0) * 0.4, -uT * 0.018, cos(uT * 0.09 + position.x * 37.0) * 0.4);
+      vec3 w = uCam + mod(q - uCam + B * 0.5, B) - B * 0.5; vec4 mv = viewMatrix * vec4(w, 1.0); float d = -mv.z;
+      vA = smoothstep(0.15, 0.6, d) * (1.0 - smoothstep(2.0, 3.4, d)) * step(w.y, uL - 0.02);
+      gl_PointSize = (0.006 + 0.006 * fract(position.z * 91.7)) * uScale / max(d, 0.05); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform float uOn; varying float vA; void main(){ float r = length(gl_PointCoord - 0.5); if (r > 0.5 || vA <= 0.0) discard; gl_FragColor = vec4(vec3(0.62, 0.86, 0.8), smoothstep(0.5, 0.1, r) * vA * 0.35 * uOn); }`,
+    transparent: true, depthWrite: false,
+  });
+  const snow = new THREE.Points(snGeo, snMat); snow.frustumCulled = false; snow.renderOrder = 4; snow.visible = false; snow.userData.noGlitch = true; scene.add(snow);
   const pts = new THREE.Points(pGeo, pMat); pts.frustumCulled = false; pts.renderOrder = 4; pts.visible = false; scene.add(pts);
   function emit(x, y, z, vx, vy, vz, life, size, floorY, alpha = 1) {
     const i = pNext; pNext = (pNext + 1) % NP; const o3 = i * 3;
@@ -421,7 +453,9 @@ export function makePoolFlood(o) {
     root.traverse((m) => {
       if (!m.isMesh || m === surf || m === shaftTop) return;
       for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
-        if (!mat || patched.has(mat) || !(mat.isMeshStandardMaterial) || mat.transmission > 0) continue;
+        if (!mat || patched.has(mat) || mat.transmission > 0) continue;
+        // lit materials get the caustics too; unlit ones (tunnel insides, vertex-coloured bits, lamp panels) only the water's colour, or they stayed black/bright in it
+        const lit = !!mat.isMeshStandardMaterial; if (!lit && !(mat.isMeshBasicMaterial && mat.blending !== THREE.AdditiveBlending)) continue;
         patched.add(mat);
         const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey;
         mat.onBeforeCompile = (sh, r) => {
@@ -434,24 +468,26 @@ export function makePoolFlood(o) {
               pfw = instanceMatrix * pfw;
               #endif
               vPfWP = (modelMatrix * pfw).xyz; }`);
-          sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vPfWP; uniform float uWLevel, uWDen, uWT; uniform vec3 uWCol; uniform vec4 uWBox;\n${CAUSTIC}`)
+          sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vPfWP; uniform float uWLevel, uWDen, uWT; uniform vec3 uWCol; uniform vec4 uWBox; uniform vec4 uWWet[2];\nbool pfIn(vec4 b, vec3 p) { return p.x > b.x && p.x < b.y && p.z > b.z && p.z < b.w; }\n${CAUSTIC}`)
             .replace('#include <fog_fragment>', `#include <fog_fragment>
-            if (uWLevel > -50.0 && vPfWP.x > uWBox.x && vPfWP.x < uWBox.y && vPfWP.z > uWBox.z && vPfWP.z < uWBox.w + 0.3) {
+            if (uWLevel > -50.0 && (pfIn(uWBox, vPfWP) || pfIn(uWWet[0], vPfWP) || pfIn(uWWet[1], vPfWP))) {
               vec3 cp = cameraPosition, fp = vPfWP; float L = uWLevel, dd = distance(cp, fp), path = 0.0;
               if (cp.y < L) path = fp.y < L ? dd : dd * (L - cp.y) / max(fp.y - cp.y, 1e-4);
               else if (fp.y < L) path = dd * (L - fp.y) / max(cp.y - fp.y, 1e-4);
-              if (fp.y < L) {   // caustics: brighter on what faces up, fading with depth
-                vec3 nW = inverseTransformDirection(normal, viewMatrix);
+              if (${lit ? 'fp.y < L' : 'false'}) {   // caustics: brighter on what faces up, fading with depth
+                vec3 nW = ${lit ? 'inverseTransformDirection(normal, viewMatrix)' : 'vec3(0.0, 1.0, 0.0)'};
                 float dep = L - fp.y, c = caus((fp.xz + nW.xz * 0.2) * 0.55 + fp.y * 0.2, uWT * 0.55) + 0.6 * caus(fp.xz * 0.33 + 0.4, uWT * 0.4 + 1.3);
                 float k = (0.35 + 0.65 * max(nW.y, 0.0)) * exp(-dep * 0.45) * smoothstep(0.0, 0.08, dep);
                 gl_FragColor.rgb *= vec3(0.80, 0.95, 0.93) + vec3(0.6, 1.0, 0.9) * c * 0.75 * k;
               }
-              float a = 1.0 - exp(-uWDen * path);
-              vec3 wc = uWCol * (0.55 + 0.45 * exp(-max(L - fp.y, 0.0) * 0.3));
-              gl_FragColor.rgb = mix(gl_FragColor.rgb, wc, a);
+              // real water: red goes first, then green; the water's own glow is lit from above, darker the deeper the line of sight runs
+              vec3 a = 1.0 - exp(-uWDen * path * vec3(1.0, 0.62, 0.55));
+              float md = max(L - 0.5 * (min(fp.y, L) + min(cp.y, L)), 0.0);
+              vec3 wc = uWCol * (0.5 + 0.6 * exp(-md * 0.32));
+              gl_FragColor.rgb = gl_FragColor.rgb * (1.0 - a) + wc * a;
             }`);
         };
-        mat.customProgramCacheKey = () => (prevKey ? prevKey.call(mat) : '') + '|pfw1';
+        mat.customProgramCacheKey = () => (prevKey ? prevKey.call(mat) : '') + '|pfw2';
         mat.needsUpdate = true;
       }
     });
@@ -641,10 +677,11 @@ export function makePoolFlood(o) {
   let leftAt = -1;
   function update(dt, time) {
     now = time; WU.uWT.value = time; panel.shaftMat.uniforms.uT.value = time;
-    pMat.uniforms.uScale.value = innerHeight * 0.5 / Math.tan(camera.fov * Math.PI / 360) * (o.pixelRatio ? o.pixelRatio() : 1);
+    pMat.uniforms.uScale.value = innerHeight * 0.5 / Math.tan((camera.fovEff || camera.fov) * Math.PI / 360) * (o.pixelRatio ? o.pixelRatio() : 1);
     ctx.shake = Math.max(0, ctx.shake - dt);
     if (ctx.player && ctx.player.mode === 'walk') doorAssist(dt);
     slotsStep(dt);
+    leverGlow(dt);
     if (LV.pulled && LV.t < 1) { LV.t = Math.min(1, LV.t + dt / 0.45); const e = 1 - Math.pow(1 - LV.t, 3); LV.arm.rotation.x = 1.9 * e - Math.sin(e * Math.PI) * 0.1; }
     if (FL.state === 0) return;
     // the panel: cracks out, drops, tumbles into the pool, sinks
@@ -710,6 +747,9 @@ export function makePoolFlood(o) {
     // under the water, nothing shows through the cracks: the water's own colour behind everything
     if (scene.background && scene.background.isColor) { const cy = camera.position.y, inR = Math.abs(camera.position.x) < RX && camera.position.z > Z0 && camera.position.z < Z2;
       if (inR && cy < wl) scene.background.copy(WU.uWCol.value); else scene.background.setRGB(0, 0, 0); }
+    { const c = camera.position, sub = FL.state > 0 && c.y < wl - 0.02 && Math.abs(c.x) < RX + 0.6 && c.z > Z0 - 0.6 && c.z < Z2 + 0.3;
+      snMat.uniforms.uOn.value += ((sub ? 1 : 0) - snMat.uniforms.uOn.value) * Math.min(1, dt * 3); snow.visible = snMat.uniforms.uOn.value > 0.01;
+      snMat.uniforms.uCam.value.copy(c); snMat.uniforms.uT.value = time; }
     roar(Math.min(0.5, loud) * (FL.state === 2 ? 0.3 : 1));
     stepParticles(dt);
     // the balls float up with it (js/playroom.js wakes the ones under water)

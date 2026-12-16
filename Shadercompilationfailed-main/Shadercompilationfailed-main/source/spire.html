@@ -2,7 +2,7 @@
 <html lang="en" data-level="spire">
 <head>
 <meta charset="utf-8">
-<script src="js/i18n.js"></script><script src="js/i18n_zh.js"></script>
+<script src="js/i18n.js"></script><script src="js/i18n_zh.js"></script><script src="book/book.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ShaderCompilationFailed · The Spire</title>
 <!-- The Spire control room (js/spire.js): reached from the tower roof's cable car (towertop.html). Root login (WAKEUP), the link chair,
@@ -13,6 +13,7 @@
   #c{position:fixed;inset:0;width:100%;height:100%;outline:none;cursor:pointer;background:#000}
   #err{position:fixed;left:12px;bottom:12px;max-width:80vw;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#f99;white-space:pre-wrap;display:none;z-index:5}
   #dot{position:fixed;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:rgba(235,240,255,.45);pointer-events:none;z-index:6}
+  #dot{display:none!important}   /* no crosshair outside combat (user 2026-12-14) */
   #ep{position:fixed;left:50%;top:calc(50% + 34px);transform:translateX(-50%);display:none;pointer-events:none;z-index:7;
     font:600 15px/1 system-ui,'Segoe UI',sans-serif;color:#e8ecf2;text-shadow:0 1px 3px #000;white-space:nowrap}
   #ep b{display:inline-block;min-width:22px;padding:4px 6px;margin-right:8px;text-align:center;border-radius:5px;background:rgba(232,236,242,.92);color:#111}
@@ -29,7 +30,7 @@
 <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
 <script type="importmap">
 {"imports":{
-  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three":"./js/three_fov.js",
   "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
 }}
 </script>
@@ -50,6 +51,7 @@
   window.addEventListener('error', function (e) { window.__showErr(e.message || (e.target && e.target.src) || 'error'); }, true);
   window.addEventListener('unhandledrejection', function (e) { window.__showErr(e.reason && e.reason.message || e.reason); });
 </script>
+<script src="js/settings.js"></script>
 <script src="js/mouse.js"></script>
 <script src="js/save.js"></script>
 <script src="js/resume.js"></script>

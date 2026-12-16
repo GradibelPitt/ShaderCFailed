@@ -18,8 +18,10 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import './bloomguard.js';   // (a NaN pixel in the picture can no longer bloom into a black square over the view)
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { MeshBVH } from 'three-mesh-bvh';
+import { warmShaders } from './shaderwarm.js';   // shaders and textures up to the GPU a few at a time (no freeze on level 1's ladder)
 
 /* ------------------------------------------------------------------ */
 /* constants                                                           */
@@ -908,7 +910,6 @@ function tryEnterTunnel() {
     if (s < -0.75 || s > 0.05 || Math.abs(u) > 0.5) continue;
     const face = fx * a.ix + fz * a.iz;
     if (!((keys.KeyW && !keys.KeyS && face > 0.45) || (keys.KeyS && !keys.KeyW && face < -0.45))) continue;
-    { const S = sceneOf(k); if (S && S.ready() && !S.failed()) { handOver(k, s, u); return true; } }
     const uc = clamp(u, -0.3, 0.3), tx = a.mx + a.ix * 0.32 - a.iz * uc, tz = a.mz + a.iz * 0.32 + a.ix * uc;
     player.mantle = { t: 0, dur: 0.5, from: p.clone(), to: new V3(tx, TUN_FLOOR_F + 0.005, tz) };
     player.vel.set(0, 0, 0); player.crouch = false; return true;
@@ -928,13 +929,89 @@ let away = null;   // the scene that has the screen, while one does
 // d metres past the hand-over point, u metres to the side, y above the tunnel floor, heading and speed relative to the way in.
 function handOver(k, s, u) {
   const S = sceneOf(k), a = TUNF[k], v = player.vel;
-  const st = { port: 0, d: clamp(s - HAND_IN, 0, 0.5), u, y: Math.max(0, player.pos.y - TUN_FLOOR_F), yaw: player.yaw - a.yawIn, pitch: player.pitch,
+  const st = { port: 0, seen: !!(PEEK.P[k] && PEEK.P[k].mesh.visible), d: clamp(s - HAND_IN, 0, 0.5), u, y: Math.max(0, player.pos.y - TUN_FLOOR_F), yaw: player.yaw - a.yawIn, pitch: player.pitch,
     vs: v.x * a.ix + v.z * a.iz, vu: v.x * -a.iz + v.z * a.ix, vy: v.y, h: player.h, crouch: player.crouch, bob: player.bob, small, scale: scaleK, held: Object.keys(keys).filter((c) => keys[c]) };
   if (!S.start()(st)) return;
   away = S; for (const c in keys) keys[c] = false;
   try { if (AC && AC.state === 'running') AC.suspend(); } catch (e) {}
   if (music && music.el) { try { music.el.pause(); } catch (e) {} }
 }
+/* ------------------------------------------------------------------ */
+/* the ENTER holes as windows (user 2026-12-16)                        */
+/* ------------------------------------------------------------------ */
+// Look into either hole and, at the hand-over point (HAND_IN in), you already see where it leads: the bounce house's crawl tube or the store's
+// back corridor and the room at its end, drawn live from your eye by that scene (window.__bouncePeek / __storePeek) into its own hidden
+// canvas, copied in here as a texture. Both sides describe the eye the same way (the tunnel's frame: origin on the floor at the hand-over
+// point, x the way in, z to the side), so walking through changes nothing in the picture. Their picture is finished (tone mapped, graded):
+// it is turned back into scene light here (ACES undone) so that this room's own grading does not burn it twice.
+const PEEK = (() => {
+  const W2 = 0.58, DEP = 0.6, Y0 = TUN_FLOOR_F - 0.05, Y1 = H - 1.9, SC = 0.6;
+  const inM = new THREE.Matrix3().fromArray([0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777]).invert();
+  const outM = new THREE.Matrix3().fromArray([1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602]).invert();
+  const UP = new V3(0, 1, 0), _f = new V3(), _s = new V3(), _T = new THREE.Matrix4(), _L = new THREE.Matrix4(), _pm = new THREE.Matrix4(), _fr = new THREE.Frustum(), _pl = new THREE.Plane(), _cv = new THREE.Vector4(), _q = new THREE.Vector4(), _proj = new THREE.Matrix4();
+  const P = TUNF.map((a, k) => {
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { tMap: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uIn: { value: inM }, uOut: { value: outM }, uExp: { value: renderer.toneMappingExposure } },
+      vertexShader: `void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `uniform sampler2D tMap; uniform vec2 uRes; uniform mat3 uIn, uOut; uniform float uExp;
+      void main(){
+        vec3 y = clamp(texture2D(tMap, gl_FragCoord.xy / uRes).rgb, 0.0, 1.0);
+        vec3 v = clamp(uOut * y, 0.0, 0.975);
+        vec3 A = 1.0 - 0.983729 * v, B = 0.0245786 - 0.4329510 * v, C = -(0.000090537 + 0.238081 * v);
+        vec3 r = (-B + sqrt(max(B * B - 4.0 * A * C, 0.0))) / (2.0 * A);
+        gl_FragColor = vec4(max(uIn * r, 0.0) * 0.6 / uExp, 1.0);
+      }`,
+      side: THREE.BackSide,
+    });
+    const along = Math.abs(a.ix) > 0.5;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(along ? DEP : 2 * W2, Y1 - Y0, along ? 2 * W2 : DEP), mat);
+    mesh.position.set(a.mx + a.ix * (HAND_IN + DEP / 2), (Y0 + Y1) / 2, a.mz + a.iz * (HAND_IN + DEP / 2)); mesh.visible = false; stage.add(mesh); mesh.updateMatrixWorld();
+    const box = new THREE.Box3().setFromObject(mesh);
+    _f.set(a.ix, 0, a.iz); _s.crossVectors(_f, UP);
+    const T = new THREE.Matrix4().makeBasis(_f, UP, _s).setPosition(a.mx + a.ix * HAND_IN, TUN_FLOOR_F, a.mz + a.iz * HAND_IN), Ti = T.clone().invert();
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(new V3(a.ix, 0, a.iz), new V3(a.mx + a.ix * HAND_IN, 0, a.mz + a.iz * HAND_IN));
+    return { a, k, mat, mesh, box, Ti, plane, tex: null, tw: 0, th: 0 };
+  });
+  function sees(q) {
+    const { a, box } = q, c = camera.position;
+    if (!_fr.intersectsBox(box)) return false;
+    const s = (c.x - a.mx) * a.ix + (c.z - a.mz) * a.iz, u = (c.x - a.mx) * -a.iz + (c.z - a.mz) * a.ix;
+    if (s > HAND_IN) return false;
+    if (s >= -0.05) return Math.abs(u) < 0.75 && c.y > Y0 - 0.2 && c.y < Y1 + 0.3;
+    if (Math.abs(c.x) > RX || c.z < Z0 || c.z > Z2) return false;            // anywhere else, walls in between
+    let u0 = 1e9, u1 = -1e9, y0 = 1e9, y1 = -1e9;                            // the window seen through the wall plane: in the hole?
+    for (const uu of [-W2, W2]) for (const yy of [Y0, Y1]) {
+      const t = -s / (HAND_IN - s), pu = u + (uu - u) * t, py = c.y + (yy - c.y) * t;
+      u0 = Math.min(u0, pu); u1 = Math.max(u1, pu); y0 = Math.min(y0, py); y1 = Math.max(y1, py);
+    }
+    return u1 > -0.56 && u0 < 0.56 && y1 > TUN_FLOOR_F - 0.05 && y0 < H - 1.94 + 0.05;
+  }
+  function oblique(plane) {   // the projection, with its near plane on the hand-over point: nothing on this side of it is drawn over there
+    _proj.copy(camera.projectionMatrix);
+    _pl.copy(plane).applyMatrix4(camera.matrixWorldInverse); if (_pl.constant > -0.03) return _proj;
+    _cv.set(_pl.normal.x, _pl.normal.y, _pl.normal.z, _pl.constant);
+    const e = _proj.elements; _q.set((Math.sign(_cv.x) + e[8]) / e[0], (Math.sign(_cv.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]);
+    _cv.multiplyScalar(2 / _cv.dot(_q)); e[2] = _cv.x; e[6] = _cv.y; e[10] = _cv.z + 1; e[14] = _cv.w;
+    return _proj;
+  }
+  return {
+    P,
+    render() {
+      for (const q of P) q.mesh.visible = false;
+      _fr.setFromProjectionMatrix(_pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      const rw = composer.renderTarget1.width, rh = composer.renderTarget1.height, w = Math.max(16, Math.round(rw * SC)), h = Math.max(16, Math.round(rh * SC));
+      for (const q of P) {
+        const S = sceneOf(q.k), fn = q.k === BOUNCE_HOLE ? window.__bouncePeek : window.__storePeek;
+        if (!S || !fn || !S.ready() || S.failed() || !sees(q)) continue;
+        _L.multiplyMatrices(q.Ti, camera.matrixWorld);
+        let cv = null; try { cv = fn(0, _L.elements, oblique(q.plane).elements, w, h); } catch (e) { cv = null; }
+        if (!cv) continue;
+        if (!q.tex || q.tw !== w || q.th !== h) { if (q.tex) q.tex.dispose(); q.tex = new THREE.Texture(cv); q.tex.colorSpace = THREE.SRGBColorSpace; q.tex.generateMipmaps = false; q.tex.minFilter = q.tex.magFilter = THREE.LinearFilter; q.tw = w; q.th = h; q.mat.uniforms.tMap.value = q.tex; }
+        q.tex.needsUpdate = true; q.mat.uniforms.uRes.value.set(rw, rh); q.mesh.visible = true;
+      }
+    },
+  };
+})();
 // Back out through a corridor: the same tunnel again, a little short of the hand-over point, walking toward the hole.
 function returnTo(k, st) {
   if (!away) return; away = null;
@@ -1028,6 +1105,31 @@ function tryMountLadder() {
   player.mode = 'ladder'; p.y = Math.max(p.y, LAD.bot); player.crouch = false; return true;
 }
 const GR_SCENE = { THREE, scene: stage, camera };   // for the grapple launcher (js/grapple.js)
+// and the ball launcher (js/ballgun.js): the balls overhead (kept in the playroom's own space: turned, (x, y, z) -> (-x, H - y, z)), the walls
+const BGFX = new THREE.Group(); stage.add(BGFX); GR_SCENE.fx = BGFX;
+const _bgRay = new THREE.Ray();
+GR_SCENE.ray = (o, d, far) => { _bgRay.origin.copy(o); _bgRay.direction.copy(d); const h = bvh.raycastFirst(_bgRay, THREE.DoubleSide, 0, far); return h ? h.distance : Infinity; };
+GR_SCENE.balls = {
+  near(o, d, maxD, cosA, skip) {
+    let best = -1, bd = maxD;
+    for (let i = 0; i < NB; i++) {
+      if (bgone[i] || i === held || (skip && skip.has(i))) continue; const k = i * 3, x = -bp[k] - o[0], y = H - bp[k + 1] - o[1], z = bp[k + 2] - o[2], L = Math.hypot(x, y, z);
+      if (L > bd || L < 0.05) continue; if ((x * d[0] + y * d[1] + z * d[2]) / L < cosA) continue; best = i; bd = L;
+    }
+    return best;
+  },
+  at: (i) => [-bp[i * 3], H - bp[i * 3 + 1], bp[i * 3 + 2]],
+  colour: (i) => { const a = ballMesh.instanceColor.array, c = new THREE.Color(a[i * 3], a[i * 3 + 1], a[i * 3 + 2]); return c.getHex(); },
+  spare(busy) { for (let i = 0; i < NB; i++) if (bgone[i] && !(busy && busy.has(i))) return i; return -1; },
+  land(i, p, v) {   // a fired ball (user 2026-12-16): back in the room where it hit, falling, to be picked up or sucked up again (world -> this pool's own frame)
+    if (!bgone[i]) return; bgone[i] = 0; const o = i * 3; bp[o] = -p[0]; bp[o + 1] = H - p[1]; bp[o + 2] = p[2]; bv[o] = -v[0]; bv[o + 1] = -v[1]; bv[o + 2] = v[2];
+    bsleep[i] = 0; bcalm[i] = 0; ballMaxV2 = Math.max(ballMaxV2, v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); goneSave(); syncBalls();
+  },
+  take(i) {   // gone for good; the balls round it come loose
+    if (held === i) held = -1; const x = bp[i * 3], y = bp[i * 3 + 1], z = bp[i * 3 + 2]; goneHide(i); goneSave(); syncBalls();
+    for (let j = 0; j < NB; j++) if (bsleep[j] && Math.abs(bp[j * 3] - x) < 0.3 && Math.abs(bp[j * 3 + 2] - z) < 0.3 && bp[j * 3 + 1] > y - 0.1) wake(j);
+  },
+};
 function updatePlayer(dt) {
   if (player.frozen) return;
   { const kt = small ? 0.42 : 1; if (scaleK !== kt) setScale(Math.abs(kt - scaleK) < dt * 1.6 ? kt : scaleK + Math.sign(kt - scaleK) * dt * 1.6); }   // the size gun: ease to the new size
@@ -1124,9 +1226,15 @@ ballMesh.castShadow = true; ballMesh.receiveShadow = true; ballMesh.frustumCulle
   } }
   ballMesh.instanceColor.needsUpdate = true;
 }
+// the ball launcher (js/ballgun.js) takes balls away for good: SCF_SAVE ballGone.flip = their numbers (the playroom's own pit is .pool).
+// A gone ball sits far off, asleep, out of the way of everything here.
+const bgone = new Uint8Array(NB);
+function goneHide(i) { bgone[i] = 1; const o = i * 3; bp[o] = 0; bp[o + 1] = -60; bp[o + 2] = 0; bv[o] = bv[o + 1] = bv[o + 2] = 0; bsleep[i] = 1; }
+function goneSave() { const S = window.SCF_SAVE; if (!S) return; const g = S.get('ballGone'), o = g && typeof g === 'object' ? Object.assign({}, g) : {}; const a = []; for (let i = 0; i < NB; i++) if (bgone[i]) a.push(i); o.flip = a; S.set('ballGone', o); }
+{ const g = window.SCF_SAVE && window.SCF_SAVE.get('ballGone'), a = g && Array.isArray(g.flip) ? g.flip : []; for (const i of a) if (i >= 0 && i < NB) goneHide(i | 0); }
 let ballsAwake = NB, ballMaxV2 = 0, thrown = -1, thrownT = 0;
 const BG = 8, THROW = 15;   // light plastic balls, strong throw: reaches the slide hole from anywhere in the pit
-function wake(i) { bsleep[i] = 0; bcalm[i] = 0; }
+function wake(i) { if (bgone[i]) return; bsleep[i] = 0; bcalm[i] = 0; }
 const bIn = new Uint8Array(NB), bOut = new Uint8Array(NB), bcol = new Float32Array(ballMesh.instanceColor.array);
 function tintBall(i, f) { const a = ballMesh.instanceColor.array, o = i * 3; a[o] = bcol[o] * f; a[o + 1] = bcol[o + 1] * f; a[o + 2] = bcol[o + 2] * f; ballMesh.instanceColor.needsUpdate = true; }
 const _ppFar = new V3(0, -99, 0);
@@ -1503,9 +1611,9 @@ composer.addPass(new RenderPass(stage, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.38, 0.75, 0.92); composer.addPass(bloom);
 composer.addPass(new OutputPass());
 const grade = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uUnder: { value: 0 }, uFade: { value: 0 }, uDark: { value: 0 }, uGray: { value: 0 }, uHappy: { value: 1 }, uNoise: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uUnder: { value: 0 }, uFade: { value: 0 }, uDark: { value: 0 }, uGray: { value: 0 }, uHappy: { value: 1 }, uNoise: { value: 0 }, uDeep: { value: 0 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, uUnder, uFade, uDark, uGray, uHappy, uNoise; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, uUnder, uFade, uDark, uGray, uHappy, uNoise, uDeep; varying vec2 vUv;
   float hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
   void main(){
     vec2 uv = vUv;
@@ -1525,6 +1633,7 @@ const grade = new ShaderPass({
     float n = hash(gl_FragCoord.xy + fract(uTime * 7.31) * vec2(613.0, 271.0)) - 0.5;
     col += n * (0.05 + 0.13 * uNoise);
     col += (hash(floor(gl_FragCoord.xy / 3.0) + floor(uTime * 24.0)) - 0.5) * 0.06 * uNoise;   // coarse crawling static
+    col = mix(col, vec3(0.03, 0.20, 0.21), uDeep * 0.55);   // near the top of the ladder: tinted the deep green of level 1's water, the pool still showing through, never black (user 2026-12-16)
     col *= 1.0 - uFade;
     gl_FragColor = vec4(max(col, 0.0), 1.0);
   }`,
@@ -1551,6 +1660,7 @@ function placeCamera(time) {
   camera.updateMatrixWorld();
 }
 placeCamera(0);
+await warmShaders(renderer, stage, camera);   // first, a few at a time: the picture below then draws without stalling level 1's ladder
 {
   const cubeRT = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
   const cubeCam = new THREE.CubeCamera(0.1, 60, cubeRT); cubeCam.position.set(0.4, 1.6, -0.2); stage.add(cubeCam);
@@ -1562,6 +1672,7 @@ placeCamera(0);
   for (const p of panels) p.visible = true;
   stage.remove(cubeCam);
 }
+await warmShaders(renderer, stage, camera);   // again, now with the reflection in
 
 
 /* ------------------------------------------------------------------ */
@@ -1578,6 +1689,7 @@ function frame(now) {
   if (keys.ArrowUp) player.pitch = Math.min(1.5, player.pitch + 1.3 * dt); if (keys.ArrowDown) player.pitch = Math.max(-1.5, player.pitch - 1.3 * dt);
   updatePlayer(dt);
   placeCamera(time);
+  if (window.SCF_BALLGUN) window.SCF_BALLGUN.here(GR_SCENE);   // (every frame)
   holdBall(dt);
   const moving = ballsAwake > 0 || held >= 0;
   { // fast balls get more sub-steps so they never skip through a wall
@@ -1591,7 +1703,7 @@ function frame(now) {
   stage.fog.density = 0.6 * under;   // in the water the pool's bottom, up above, is only a glow
   const inTunnel = cp.y < H - 1.9 && (cp.z < Z0 - 0.3 || cp.x < -RX - 0.3) ? 1 : 0;
   wUni.uTime.value = time; flipPt(wUni.uCam.value.copy(cp));
-  grade.uniforms.uTime.value = time; grade.uniforms.uUnder.value = under; intro = Math.max(0, intro - dt / 1.2); grade.uniforms.uFade.value = leaving ? grade.uniforms.uFade.value : Math.max(fade, intro * intro, upFade);
+  grade.uniforms.uTime.value = time; grade.uniforms.uUnder.value = under; intro = Math.max(0, intro - dt / 1.2); grade.uniforms.uFade.value = leaving ? grade.uniforms.uFade.value : Math.max(fade, intro * intro); grade.uniforms.uDeep.value = upFade;
   if (!bookSeen) {
     const f = Math.pow(0.5 + 0.5 * Math.sin(time * 7), 2);
     for (const mt of bookMats) mt.emissiveIntensity = 0.15 + 1.6 * f;
@@ -1605,15 +1717,17 @@ function frame(now) {
   updateDread(dt, now);
   grade.uniforms.uDark.value += (inTunnel - grade.uniforms.uDark.value) * Math.min(1, dt * 3);
   if (moving || ballsAwake > 0 || frameNo < 6) renderer.shadowMap.needsUpdate = true;
+  PEEK.render();
   composer.render();
 }
 // Level 1 calls this deep under the water. held: the keys level 1 knows are down (so a held S keeps climbing down).
 window.__poolStart = (held) => {
   if (poolOn) return; poolOn = true;
   for (const k in keys) keys[k] = false;
+  intro = 0;   // down level 1's ladder: the pool is there at once, no fade up from black (user 2026-12-16: black reads as a freeze)
   if (poolLeft) {   // back down a second time: on the ladder near its top again, in the water, coming out of the green
     player.mode = 'ladder'; player.pos.set(LAD.x, LAD.top - 0.02, LAD.z + 0.17); player.vel.set(0, 0, 0); player.pitch = -0.35; player.yaw = 0;
-    player.crouch = false; player.swim = false; player.mantle = null; blink = null; fade = 0; intro = 1; upFade = 0; last = -1; initAudio();
+    player.crouch = false; player.swim = false; player.mantle = null; blink = null; fade = 0; intro = 0; upFade = 0; last = -1; initAudio();
   }
   for (const c of held || []) keys[c] = true;
   canvas.style.display = 'block'; document.getElementById('dot').style.display = 'block';
@@ -1644,7 +1758,7 @@ function leavePool() {
   canvas.style.display = 'none'; document.getElementById('dot').style.display = 'none'; epEl.style.display = 'none';
   if (window.__poolReturn) window.__poolReturn(held);
 }
-window.__pool = { player, camera, keys, get away() { return !!away; } };   // a handle for testing from the console, like level 1's window.__cp
+window.__pool = { player, camera, keys, get away() { return !!away; }, peek: PEEK };   // a handle for testing from the console, like level 1's window.__cp
 window.__poolReady = true;
 // and now, behind all this, build the two places the ENTER holes lead to: the bounce house, then the store
 import('./bounce.js').catch((e) => { window.__bounceFailed = true; console.error('bounce house failed to load', e); })

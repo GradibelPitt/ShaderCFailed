@@ -470,7 +470,7 @@ void main(){
     const dz = P.pos.z - ZE, near = !hasGrapple() && !CAR.on ? clamp(1 - dz / 6, 0, 1) * (dz > -1 ? 1 : 0) : 0;
     const carNear = !hasGrapple() && CAR.on ? clamp(1 - dz / 60, 0, 1) * 0.6 : 0;
     const bumped = performance.now() - LW.bumpT < 120;
-    if (bumped) { if (LW.frost < 0.9) { blip('wall'); say('You need the grapple launcher to go on. Win the projection booth at the cinema: it lies backstage, behind the screen.', 5); } LW.frost = 1; }
+    if (bumped) { if (LW.frost < 0.9) { blip('wall'); say('You need the cursor to go on. Win the projection booth at the cinema: it lies backstage, behind the screen.', 5); } LW.frost = 1; }
     LW.frost = Math.max(near * 0.6, carNear, LW.frost - dt * 0.6);
     frostEl.style.opacity = LW.frost.toFixed(3);
     lwMat.uniforms.uNear.value = clamp(1 - Math.abs(dz) / 30, 0, 1);
@@ -479,7 +479,7 @@ void main(){
     LW.passT = Math.max(0, LW.passT - dt * 1.5); lwMat.uniforms.uPass.value = LW.passT;
     // at the platform's far end, over the gantry: say how to get down (once each time you come to the edge)
     const atEdge = !CAR.on && P.pos.y > -1 && P.pos.z < ZE && P.pos.x < XLP + 5;
-    if (atEdge && !LW.edgeSaid) { LW.edgeSaid = true; say(hasGrapple() ? 'A gantry hangs below. Aim at it and fire the grapple to get down.' : 'A gantry hangs below. You need the grapple launcher to get down.', 5); }
+    if (atEdge && !LW.edgeSaid) { LW.edgeSaid = true; say(hasGrapple() ? 'A gantry hangs below. Aim at it and fire the cursor to get down.' : 'A gantry hangs below. You need the cursor to get down.', 5); }
     if (!atEdge && P.pos.x > XLP + 12) LW.edgeSaid = false;
     // the gantry: remember where you last stood; fall off and you are put back there
     if (P.ground && P.pos.y < -4 && onDeckXZ(P.pos)) { safe = P.pos.clone(); if (!deckSeen) { deckSeen = true; if (window.SCF_PROG) window.SCF_PROG.mark('moon.gantry'); } }

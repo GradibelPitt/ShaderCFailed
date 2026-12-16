@@ -8,7 +8,7 @@
 // At the bottom a field slows you down. In the broadcast room a wall of screens lists patients, every one of them BROADCASTING, yours too:
 //   S-0417  STAMP 71%  BROADCASTING
 // Four fuses (E). With the last your line reads SIGNAL LOST and the room goes red (the space outside stays as it is).
-// The last fuse stays in your hand (item 'fuse', Relay fuse). The door opens: a short platform, the red Moon, and nothing. Walk off it,
+// The last fuse is pulled (it is not kept as an item: user 2026-12-16). The door opens: a short platform, the red Moon, and nothing. Walk off it,
 // fall into white, and you are back in the grey stair void (level2.html#level-2).
 // Kept in the save: the breach, through js/save.js SCF_BREACH.set('sat') (save key breachSat; the Moon is red from then on),
 // relayFuse (true once you have the fuse). Always first person.
@@ -26,6 +26,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import './bloomguard.js';   // (a NaN pixel in the picture can no longer bloom into a black square over the view)
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createHPBar } from './hpbar.js';
 
@@ -238,7 +239,7 @@ function drawCollarScreen(open) {
     const px = 9, ox = 60, oy = 50;
     CURSOR_ROWS.forEach((r, y) => { for (let x = 0; x < r.length; x++) { if (r[x] === '.') continue; g.fillStyle = r[x] === 'B' ? '#000' : '#f2f2ee'; g.fillRect(ox + x * px, oy + y * px, px, px); } });
     g.strokeStyle = '#ff3b2a'; g.lineWidth = 10; g.beginPath(); g.arc(ox + 54, oy + 86, 92, 0, Math.PI * 2); g.moveTo(ox + 54 - 65, oy + 86 + 65); g.lineTo(ox + 54 + 65, oy + 86 - 65); g.stroke();
-    g.fillStyle = '#ff5a40'; g.font = 'bold 42px monospace'; g.fillText(fl ? 'MISSING' : 'GRAPPLE', 258, 140); g.fillText(fl ? 'ITEM' : 'IS MISSING', 258, 192);
+    g.fillStyle = '#ff5a40'; g.font = 'bold 42px monospace'; g.fillText(fl ? 'MISSING' : 'CURSOR', 258, 140); g.fillText(fl ? 'ITEM' : 'IS MISSING', 258, 192);
     g.fillStyle = 'rgba(0,0,0,.25)'; for (let y = 0; y < 320; y += 3) g.fillRect(0, y, 512, 1);
     t.needsUpdate = true; return;
   }
@@ -650,9 +651,6 @@ pause.textContent = 'CLICK TO CONTINUE'; document.body.appendChild(pause);
 const obj = (t, s) => { try { if (window.SCF_OBJ) window.SCF_OBJ(t, s); } catch (e) {} };
 const say = (t, s) => { try { if (window.Equip) window.Equip.say(t, s); } catch (e) {} };
 
-/* ---------------- the fuse you keep ---------------- */
-const FUSE_ICON = '<rect x="13" y="9" width="14" height="22" rx="3"/><path d="M15 9V5h10v4M15 31v4h10v-4"/><path d="M21 13l-3 7h5l-3 7"/>';
-if (window.Equip) window.Equip.define('fuse', { name: 'Relay fuse', icon: FUSE_ICON });
 // the grapple launcher is how you get down here. It is not handed out here (user, 2026-12-14): without it the hatch stays shut, the screen
 // says so, and a Tips box points to the cinema (it is on the BACKSTAGE workbench). With it, it is put in your hand.
 function grappleReady() {
@@ -765,9 +763,16 @@ function watchDial() {
   g.font = '11px Georgia,serif'; g.fillText('S-0417', 128, 168);
   g.strokeStyle = '#2a2318'; g.beginPath(); g.arc(128, 92, 14, 0, 7); g.lineWidth = 1; g.stroke();   // the little seconds dial
   const hand = (a, len, w) => { g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); g.moveTo(128, 128); g.lineTo(128 + Math.sin(a) * len, 128 - Math.cos(a) * len); g.stroke(); };
-  hand((4 + 17 / 60) / 12 * Math.PI * 2, 52, 5); hand(17 / 60 * Math.PI * 2, 82, 3);   // stopped at 4:17
   g.fillStyle = '#2a2318'; g.beginPath(); g.arc(128, 128, 6, 0, 7); g.fill();
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+function watchHands(T, W, R, z) {   // real hands (user 2026-12-16): they run on from 4:17, the second hand ticking, and stand still while time is stopped (js/watch.js)
+  const C = window.SCF_WCLK || (window.SCF_WCLK = { t: (4 * 60 + 17) * 60, at: 0, step() { const now = performance.now() / 1000; if (this.at && now > this.at && !(window.SCF_WATCH && window.SCF_WATCH.frozen && window.SCF_WATCH.frozen())) this.t += Math.min(0.1, now - this.at); this.at = now; return this.t; } });
+  const ink = new T.MeshStandardMaterial({ color: 0x2a2318, roughness: 0.5, metalness: 0.2 }), red = new T.MeshStandardMaterial({ color: 0x9a1c12, roughness: 0.5 });
+  const mk = (len, w, m, back) => { const p = new T.Group(); p.position.z = z; const h = new T.Mesh(new T.BoxGeometry(w, len + back, 0.0006), m); h.position.y = (len - back) / 2; p.add(h); W.add(p); return p; };
+  const hr = mk(R * 0.41, R * 0.05, ink, R * 0.06), mn = mk(R * 0.64, R * 0.032, ink, R * 0.08), sc = mk(R * 0.78, R * 0.012, red, R * 0.16);
+  const cap = new T.Mesh(new T.CylinderGeometry(R * 0.055, R * 0.055, 0.0014, 16), ink); cap.rotation.x = Math.PI / 2; cap.position.z = z + 0.0005; W.add(cap);
+  cap.onBeforeRender = () => { const t = C.step(), TAU = Math.PI * 2; sc.rotation.z = -(Math.floor(t) % 60) / 60 * TAU; mn.rotation.z = -(t / 60 % 60) / 60 * TAU; hr.rotation.z = -(t / 3600 % 12) / 12 * TAU; };
 }
 const watch = { g: new THREE.Group(), stand: null, taken: false, insp: null };
 {
@@ -776,7 +781,7 @@ const watch = { g: new THREE.Group(), stand: null, taken: false, insp: null };
   const caseM = new THREE.Mesh(new THREE.CylinderGeometry(R0, R0, 0.016, 48), gold); caseM.rotation.x = Math.PI / 2; W.add(caseM);
   const bezel = new THREE.Mesh(new THREE.TorusGeometry(R0 - 0.002, 0.0045, 10, 48), gold); bezel.position.z = 0.008; W.add(bezel);
   const back = bezel.clone(); back.position.z = -0.008; W.add(back);
-  const face = new THREE.Mesh(new THREE.CircleGeometry(R0 - 0.005, 48), new THREE.MeshStandardMaterial({ map: watchDial(), roughness: 0.5, metalness: 0, emissive: 0x332c20, emissiveIntensity: 0.25 })); face.position.z = 0.0085; W.add(face);
+  const face = new THREE.Mesh(new THREE.CircleGeometry(R0 - 0.005, 48), new THREE.MeshStandardMaterial({ map: watchDial(), roughness: 0.5, metalness: 0, emissive: 0x332c20, emissiveIntensity: 0.25 })); face.position.z = 0.0085; W.add(face); watchHands(THREE, W, R0 - 0.005, 0.0093);
   const glass = new THREE.Mesh(new THREE.SphereGeometry(R0 - 0.004, 32, 8, 0, Math.PI * 2, 0, 0.5), new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.12, roughness: 0.02, metalness: 0.3, depthWrite: false }));
   glass.rotation.x = Math.PI / 2; glass.scale.set(1, 0.45, 1); W.add(glass);
   const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.014, 12), gold); stem.position.y = R0 + 0.006; W.add(stem);
@@ -800,7 +805,7 @@ const watch = { g: new THREE.Group(), stand: null, taken: false, insp: null };
 const inspEl = document.createElement('div');
 inspEl.style.cssText = "position:fixed;left:50%;bottom:9%;transform:translateX(-50%);z-index:9;width:min(620px,86vw);text-align:center;pointer-events:none;user-select:none;color:#e8dcd8;text-shadow:0 0 6px rgba(0,0,0,.9);opacity:0;transition:opacity .3s";
 inspEl.innerHTML = "<div style=\"font:400 22px/1 'Times New Roman',Georgia,serif;letter-spacing:.24em;text-transform:uppercase\">Pocket watch</div>"
-  + "<div style=\"margin:10px 0 14px;font:400 14px/1.5 'Segoe UI',system-ui,sans-serif;letter-spacing:.06em;opacity:.85\">Gold, still warm. It ticks, but the hands do not move: they stay on 4:17.</div>"
+  + "<div style=\"margin:10px 0 14px;font:400 14px/1.5 'Segoe UI',system-ui,sans-serif;letter-spacing:.06em;opacity:.85\">Gold, still warm. It ticks, and its hands run on from 4:17.</div>"
   + "<div style=\"display:flex;gap:22px;justify-content:center;font:400 12px/1 'Segoe UI',system-ui,sans-serif;letter-spacing:.1em\"><span><kbd style=\"display:inline-block;margin-right:7px;padding:3px 6px;border:1px solid rgba(255,230,220,.6);background:rgba(10,8,10,.55);color:#fff;font:600 11px/1 'Segoe UI',system-ui,sans-serif\">E</kbd>Take</span><span style=\"opacity:.55\">Move the mouse to turn it</span></div>";
 document.body.appendChild(inspEl);
 let tickT = 0;
@@ -917,7 +922,8 @@ function damage(d, n) {
   S.inv = 0.7; S.hurt = 1;
   if (n) { S.v.x += n.x * 5; S.v.z += n.z * 5; if (n.y < -0.5) S.v.y = Math.min(S.v.y, -3); }
   if (window.SCF_INFHP && window.SCF_INFHP()) return;
-  S.hp -= d; if (S.hp <= 0) { S.hp = 0; die(); }
+  if (window.SCF_STORY && window.SCF_STORY()) d = 5;   // Story difficulty: a knock or a fall takes 5
+  S.hp -= d; S.since = 0; if (S.hp <= 0) { S.hp = 0; die(); }
 }
 function collideObs() {
   const c = centre();
@@ -1026,11 +1032,10 @@ function pullFuse(f) {
   setRed(S.pulled / 4);
   const left = 4 - S.pulled;
   if (left > 0) { obj('Pull the fuses', left + ' left'); return; }
-  // the last one: the line goes, the room goes red, the door opens; the fuse stays in your hand
+  // the last one: the line goes, the room goes red, the door opens (the fuse is not an item any more, user 2026-12-16)
   S.done = true; snd('alarm');
   try { const B = BREACH(); if (B) B.set('sat'); else SAVE.set('breachSat', true); } catch (e) { SAVE.set('breachSat', true); }
   SAVE.set('relayFuse', true);
-  if (window.Equip) { window.Equip.define('fuse', { name: 'Relay fuse', icon: FUSE_ICON }); window.Equip.add('fuse', { from: f.fuse, camera }); }
   try { window.SCF_OBJ && window.SCF_OBJ.done(); } catch (e) {}
   setTimeout(() => { snd('door'); room.opening = true; }, 1600);
   setTimeout(() => obj('Get in the pod'), 3200);
@@ -1064,6 +1069,7 @@ function step(dt) {
   if (!(window.SCF_WATCH && window.SCF_WATCH.frozen())) obClock += dt;
   for (const ob of OBS) if (ob.tick) ob.tick(obClock);
   for (const L of LASERS) L.tick(obClock);
+  S.since = (S.since || 0) + dt; if (S.dead <= 0 && window.SCF_STORY_REGEN) S.hp = window.SCF_STORY_REGEN(S.hp, 100, S.since, dt);   // Story difficulty: health comes back
   S.inv = Math.max(0, S.inv - dt); S.hurt = Math.max(0, S.hurt - dt * 1.8); S.glitch = Math.max(0, S.glitch - dt * 1.6);
   watchTick(dt);
   if (window.SCF_WATCH && window.SCF_WATCH.frame(dt)) return;   // (being carried back by the watch: no walking, no falling)

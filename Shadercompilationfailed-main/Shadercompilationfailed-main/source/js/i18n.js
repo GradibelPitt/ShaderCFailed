@@ -26,13 +26,21 @@
     for (var i = 0; i < R.length; i++) { var r = R[i][0]; r.lastIndex = 0; var m = r.exec(core); if (m) { var f = R[i][1]; return typeof f === 'function' ? f(m, T) : core.replace(r, f); } }
     return null;
   }
-  function line(l) { var m = /^(\s*)([\s\S]*?)(\s*)$/.exec(l); if (!m[2]) return l; var v = look(m[2]); return v == null ? l : m[1] + v + m[3]; }
+  // several sentences in one string (an objective body made of hints): translate each one, all or nothing
+  function sents(core) {
+    if (lang !== 'zh') return null;
+    var ps = core.split(/(?<=[.?!])\s+(?=\S)/); if (ps.length < 2) return null;
+    for (var i = 0; i < ps.length; i++) { var v = look(ps[i]); if (v == null) return null; ps[i] = v; }
+    return ps.join('');
+  }
+  function look2(core) { var v = look(core); return v != null ? v : sents(core); }
+  function line(l) { var m = /^(\s*)([\s\S]*?)(\s*)$/.exec(l); if (!m[2]) return l; var v = look2(m[2]); return v == null ? l : m[1] + v + m[3]; }
   function T(s) {
     if (typeof s !== 'string' || !s || (!DICT[lang].size && !RX[lang].length)) return s;
     var c = cache.get(s); if (c !== undefined) return c;
     var r = s, m = /^(\s*)([\s\S]*?)(\s*)$/.exec(s);
     if (m[2] && /[A-Za-z㐀-鿿]/.test(m[2])) {
-      var v = look(m[2]);
+      var v = look2(m[2]);
       if (v != null) r = m[1] + v + m[3];
       else if (m[2].indexOf('\n') >= 0) { var ls = m[2].split('\n'), ch = false; for (var i = 0; i < ls.length; i++) { var t = line(ls[i]); if (t !== ls[i]) { ch = true; ls[i] = t; } } if (ch) r = m[1] + ls.join('\n') + m[3]; }
     }

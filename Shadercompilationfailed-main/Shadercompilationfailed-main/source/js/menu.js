@@ -50,6 +50,12 @@ const MENU={
 #menu .ach i{flex:none;width:30px;height:30px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#fff6b0,#f1b62e 55%,#b07a10);box-shadow:inset 0 0 0 1px rgba(255,255,255,.6),0 1px 2px rgba(0,0,0,.3)}
 #menu .ach.lock i{background:radial-gradient(circle at 35% 35%,#f4f4f0,#c9c7ba 60%,#9a988c);filter:grayscale(1)}
 #menu .ach b{display:block;font-size:14px}#menu .ach span{color:#555;font-size:12.5px}#menu .ach.lock b{color:#8a897f}#menu .ach.lock span{color:#a7a69c}
+#menu .set{display:grid;grid-template-columns:auto 1fr 52px;align-items:center;gap:9px 12px;font-size:14px}#menu .set label{white-space:nowrap}#menu .set .v{text-align:right;color:#333;font-size:13px}
+#menu .set input[type=range]{width:100%;accent-color:#316ac5}#menu .set input.ck{justify-self:start;width:16px;height:16px;margin:0;accent-color:#316ac5}
+#menu .seg{grid-column:2/4;display:flex;gap:8px}#menu .seg button.xp{justify-content:center;padding:5px 10px}#menu .seg button.xp.on{background:linear-gradient(#cfe0fb,#b6cff5);border-color:#003c74;font-weight:700}
+#menu .keys{max-height:min(34vh,290px)}#menu .krow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 10px;border-bottom:1px solid #f0efe8;font-size:13.5px}#menu .krow:last-child{border-bottom:0}
+#menu .krow button.xp{width:auto;min-width:86px;justify-content:center;padding:4px 10px;font:bold 13px Tahoma,sans-serif}#menu .krow.wait button.xp{background:#fff7d6;border-color:#d9b44a;animation:mkb .8s steps(2) infinite}@keyframes mkb{50%{color:transparent}}
+#menu .sech{font-size:12.5px;color:#3b4a5a;margin-top:4px}
 #menu .achsel{display:flex;align-items:center;gap:8px}#menu .achsel .xp{width:auto;flex:none;padding:5px 12px}#menu .achsel .who{flex:1;text-align:center;font-size:13px;color:#333}`;
     document.head.appendChild(st);
     document.body.insertAdjacentHTML('beforeend',`<div id="menu">
@@ -61,13 +67,26 @@ const MENU={
       <button class="xp" id="mCont">Continue</button>
       <button class="xp" id="mLoad">Load Game</button>
       <button class="xp" id="mAch">Achievements</button>
-      <button class="xp" id="mLang"><span data-l="en">English</span>/<span data-l="zh">中文</span></button><style>#mLang{justify-content:center;gap:12px}#mLang span{opacity:.45}#mLang span.on{opacity:1;font-weight:700}</style>
+      <button class="xp" id="mSet">Settings</button>
       <div class="info" id="minfo"></div>
     </div>
     <div class="body" id="machv" hidden>
       <div class="achsel"><button class="xp" id="maPrev">&lt;</button><span class="who" id="maWho"></span><button class="xp" id="maNext">&gt;</button></div>
       <div class="list" id="malist"></div>
       <div class="row2"><button class="xp" id="maBack">Back</button></div>
+    </div>
+    <div class="body" id="mset" hidden>
+      <div class="set">
+        <label>Language</label><div class="seg" id="msLang"><button class="xp" data-l="en">English</button><button class="xp" data-l="zh">中文</button></div>
+        <label>Difficulty</label><div class="seg" id="msDiff"><button class="xp" data-d="normal">Normal</button><button class="xp" data-d="story">Story</button></div>
+        <label for="msS">Mouse sensitivity</label><input type="range" id="msS" min="0.2" max="3" step="0.05"><span class="v" id="msSv"></span>
+        <label for="msF">Field of view</label><input type="range" id="msF" min="60" max="130" step="1"><span class="v" id="msFv"></span>
+        <label for="msV">Volume</label><input type="range" id="msV" min="0" max="1" step="0.01"><span class="v" id="msVv"></span>
+        <label for="msH">Auto-hide tips</label><input type="checkbox" id="msH" class="ck">
+      </div>
+      <div class="sech">Keys</div>
+      <div class="list keys" id="mskeys"></div>
+      <div class="row2"><button class="xp" id="msBack">Back</button><button class="xp" id="msDef">Defaults</button></div>
     </div>
     <div class="body" id="mlist" hidden>
       <div class="list"><table><thead><tr><th>Save</th><th>Where</th><th>Moons</th><th>Last played</th></tr></thead><tbody id="mrows"></tbody></table><div class="empty" id="mempty" hidden>No saves yet.</div></div>
@@ -113,9 +132,34 @@ const MENU={
       $m('maPrev').disabled=$m('maNext').disabled=list.length<2;
       $m('malist').innerHTML=s&&!shown.length?'<div class="empty">No achievements yet.</div>':'';for(const a of shown){const d=document.createElement('div');d.className='ach';d.innerHTML='<i></i><div><b></b><span></span></div>';d.querySelector('b').textContent=a.name;d.querySelector('span').textContent=a.desc;$m('malist').appendChild(d);}};
     $m('mAch').onclick=()=>showAch(true);
-    // language (js/i18n.js): English / 中文, switches the menu at once, kept for every save
-    const paintLang=()=>{for(const sp of document.querySelectorAll('#mLang span'))sp.classList.toggle('on',sp.dataset.l===(window.SCF_LANG?SCF_LANG():'en'));};paintLang();
-    $m('mLang').onclick=()=>{if(window.SCF_SETLANG)SCF_SETLANG(SCF_LANG()==='zh'?'en':'zh');paintLang();blip(660,0.04);};
+    // Settings (js/settings.js, kept for every save): language (js/i18n.js, the menu switches at once), mouse sensitivity, volume, keys.
+    // A key: click its button, then press the new key (Esc: leave it as it was). A key another action had swaps over to that one's old key.
+    const SS=window.SCF_SETTINGS,KK=window.SCF_KEYS;let waitK=null;
+    const paintLang=()=>{for(const b of document.querySelectorAll('#msLang button'))b.classList.toggle('on',b.dataset.l===(window.SCF_LANG?SCF_LANG():'en'));};
+    for(const b of document.querySelectorAll('#msLang button'))b.onclick=()=>{if(window.SCF_SETLANG)SCF_SETLANG(b.dataset.l);paintLang();blip(660,0.04);};
+    const paintDiff=()=>{for(const b of document.querySelectorAll('#msDiff button'))b.classList.toggle('on',b.dataset.d===((SS&&SS.get('diff'))||'normal'));};
+    for(const b of document.querySelectorAll('#msDiff button'))b.onclick=()=>{if(SS)SS.set('diff',b.dataset.d);paintDiff();blip(660,0.04);};   // difficulty for new saves (a save keeps the one it was made with: js/save.js)
+    const showSV=()=>{$m('msSv').textContent=(+$m('msS').value).toFixed(2)+'×';$m('msVv').textContent=Math.round($m('msV').value*100)+'%';$m('msFv').textContent=$m('msF').value+'°';};
+    $m('msF').oninput=()=>{if(SS)SS.set('fov',+$m('msF').value);showSV();};
+    $m('msS').oninput=()=>{if(SS)SS.set('sens',+$m('msS').value);showSV();};
+    $m('msV').oninput=()=>{if(SS)SS.set('vol',+$m('msV').value);showSV();};
+    $m('msV').onchange=()=>blip(660,0.06);
+    $m('msH').onchange=()=>{if(SS)SS.set('autoHide',$m('msH').checked);blip(660,0.04);};   // tips and objectives hide themselves after a while   // hear the new volume
+    const paintKeys=()=>{const box=$m('mskeys');box.innerHTML='';if(!KK)return;
+      for(const a of KK.LIST){const r=document.createElement('div');r.className='krow'+(waitK===a.id?' wait':'');r.innerHTML='<span></span><button class="xp"></button>';
+        r.querySelector('span').textContent=a.name;const b=r.querySelector('button');b.textContent=waitK===a.id?'...':KK.key(a.id);
+        b.onclick=()=>{waitK=waitK===a.id?null:a.id;paintKeys();blip(660,0.04);if(waitK)box.querySelector('.krow.wait button').focus();};box.appendChild(r);}
+      $m('msDef').disabled=!KK.changed();};
+    const showSet=(on)=>{$m('mmain').hidden=on;$m('mset').hidden=!on;$m('mwt').textContent=on?'C:\\SCF\\settings\\':'C:\\SCF\\start.exe';waitK=null;
+      if(!on){refreshMain();focusAt(4);return;}
+      if(SS){$m('msS').value=SS.get('sens');$m('msF').value=SS.get('fov')||90;$m('msV').value=SS.get('vol');$m('msH').checked=SS.get('autoHide')!==false;}showSV();paintLang();paintDiff();paintKeys();$m('msBack').focus();};
+    $m('mSet').onclick=()=>showSet(true);
+    $m('msBack').onclick=()=>showSet(false);
+    $m('msDef').onclick=()=>{if(KK)KK.reset();waitK=null;paintKeys();blip(520,0.1);$m('msBack').focus();};
+    // the next key press, while a key button is waiting, is the new key (read before anything else hears it)
+    window.addEventListener('keydown',(e)=>{if(!waitK)return;e.preventDefault();e.stopImmediatePropagation();if(e.repeat)return;
+      const c=window.SCF_REALCODE?SCF_REALCODE(e):e.code,id=waitK;waitK=null;
+      if(c!=='Escape'&&KK){KK.set(id,c);blip(520,0.08);}paintKeys();const b=[...$m('mskeys').querySelectorAll('button')][KK?KK.LIST.findIndex((a)=>a.id===id):0];if(b)b.focus();},true);
     $m('maBack').onclick=()=>showAch(false);
     $m('maPrev').onclick=()=>{achI--;paintAch();blip(660,0.04);};
     $m('maNext').onclick=()=>{achI++;paintAch();blip(660,0.04);};
@@ -150,6 +194,7 @@ const MENU={
       if(onList&&asking){if(e.code==='Escape'){e.preventDefault();ask(false);}else if(e.code==='Enter'){e.preventDefault();document.activeElement&&document.activeElement.click();}return;}
       if(onList&&e.code==='Delete'&&pick){e.preventDefault();ask(true);return;}
       if(e.code==='Escape'&&onList){showList(false);return;}
+      if(!$m('mset').hidden){if(e.code==='Escape'){showSet(false);return;}if(e.code==='ArrowLeft'||e.code==='ArrowRight')return;}
       if(!$m('machv').hidden){if(e.code==='Escape'){showAch(false);return;}if(e.code==='ArrowLeft'){$m('maPrev').click();return;}if(e.code==='ArrowRight'){$m('maNext').click();return;}}
       if(onList&&(e.code==='ArrowUp'||e.code==='ArrowDown')){const rows=[...$m('mrows').children];if(!rows.length)return;e.preventDefault();
         let i=rows.findIndex((r)=>r.classList.contains('sel'));i=Math.max(0,Math.min(rows.length-1,i+(e.code==='ArrowUp'?-1:1)));rows[i].onclick();rows[i].scrollIntoView({block:'nearest'});return;}

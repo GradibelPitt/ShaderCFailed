@@ -74,6 +74,8 @@
   // the note at the bottom of the screen
   let box = null, tm = 0;
   function note(p, n) {
+    // user 2026-12-14: the count goes up as a Tips box (js/objective.js), where the page has one: 'The Pool  3 / 6'
+    if (window.SCF_OBJ && SCF_OBJ.tip) { SCF_OBJ.tip('Tips', [[null, p.name, n + ' / ' + p.items.length]].concat(n >= p.items.length ? ['All found'] : []), 4000); return; }
     if (!box) {
       const st = document.createElement('style');
       st.textContent = "#prognote{position:fixed;left:50%;bottom:15%;z-index:90;transform:translate(-50%,10px);opacity:0;transition:opacity .4s,transform .4s;pointer-events:none;padding:10px 56px;background:linear-gradient(90deg,transparent,rgba(0,0,0,.38) 25%,rgba(0,0,0,.38) 75%,transparent);color:#e8dcd8;font:400 15px/1.4 'Segoe UI',system-ui,sans-serif;letter-spacing:.12em;text-shadow:0 0 6px rgba(0,0,0,.9);white-space:nowrap}"

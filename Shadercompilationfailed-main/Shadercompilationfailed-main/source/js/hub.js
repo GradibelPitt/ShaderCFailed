@@ -467,13 +467,13 @@ function resumeRoom(r){
   const c=curCell();if(c<0||blockedAt(lvl,c,P.g>0?0:1,P.w)){P.x=x0;P.z=z0;P.g=1;P.w=0;P.yaw=yaw0;P.pitch=0;}
   if(rsNum(r.lc)&&r.lc>=0&&r.lc<lvl.W*lvl.H&&Math.abs(r.lnx|0)+Math.abs(r.lnz|0)===1){ // the moon had been taken: the ladder is down where it was, the ceiling open over it
     const W=lvl.W,lc=r.lc|0,nx=r.lnx|0,nz=r.lnz|0;G.M={c:lc,w:r.lw?1:0,cx:(lc%W+0.5)*CELL,cz:(((lc/W)|0)+0.5)*CELL,nx,nz,lx:-nz,lz:nx,th:Math.atan2(-nz,nx)};
-    G.plucked=true;G.pk=-1;G.hit=true;G.crack=1;G.opening=true;G.open=1;G.hold=1;poolPreload();}
+    G.plucked=true;G.pk=-1;G.hit=true;G.crack=1;G.opening=true;G.open=1;G.hold=1;}
   G.cool=0.6;bakeLight();return true;
 }
 // the ladder (and the black stair it turns into): the same height on it, kept out of the deep water and short of the stair's end
 function resumeLadder(r){
   if(!rsNum(r.cu))return false;
-  rsMaze(r);toLadder(clamp(r.cu,WAT_Y+0.5,UEND-1.5));
+  rsMaze(r);toLadder(clamp(r.cu,WAT_Y+0.5,rocketGone()?LH:UEND-1.5)); // (the stair is gone once the rocket has flown: no further than the landing)
   if(rsNum(r.yaw))P.yaw=r.yaw;if(rsNum(r.pitch))P.pitch=clamp(r.pitch,-1.46,1.46);return true;
 }
 // the stair void: only onto something to stand on, with nothing in the way
@@ -488,7 +488,7 @@ function resumeBoot(){
   if(!window.SCF_RESUME||HB.menu)return;
   const got=SCF_RESUME.take(RS_KEYS);if(!got)return;const k=got.key,r=got.rec;
   if(k==='hub'){if(G.mode!=='hub')enterHub();resumeHub(r);}
-  else if(k==='stairs'){if(G.mode!=='void')enterVoid();resumeVoid(r);}
+  else if(k==='stairs'){if(rocketGone()){if(G.mode!=='hub')enterHub();}else{if(G.mode!=='void')enterVoid();resumeVoid(r);}} // the grey stairs are gone once the rocket has flown: the field instead
   else if(k==='room'&&G.mode==='play')resumeRoom(r);
   else{if(k==='store')SCF_RESUME.arrive('store');hubIn(k,k==='store'?null:r);} // (the store takes its own note, js/store.js, only when told it is an arrival there)
 }

@@ -658,7 +658,7 @@ diffuseColor.rgb *= mix(1.0, 0.55, fwet);`);
     if (time - S_MAIN.t >= S_MAIN.every) { S_MAIN.t = time; PAINT.dial(S_MAIN.tex.userData.g, S_MAIN.w, S_MAIN.h, time, STATE, 0); S_MAIN.tex.needsUpdate = true; }
     V.strip.material.emissiveIntensity = (1.0 + 0.35 * Math.sin(time * 2.1)) * STATE.power;
     V.motes.material.uniforms.uTime.value = time;
-    { const sz = renderer.getDrawingBufferSize(new THREE.Vector2()); V.motes.material.uniforms.uPx.value = sz.y / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)); }
+    { const sz = renderer.getDrawingBufferSize(new THREE.Vector2()); V.motes.material.uniforms.uPx.value = sz.y / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fovEff || camera.fov) / 2)); }
     // the window breathes, very slightly
     const breathe = 0.95 + 0.05 * Math.sin(time * 0.6) + 0.02 * Math.sin(time * 2.3);
     const pw = STATE.power;

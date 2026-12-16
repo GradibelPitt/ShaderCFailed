@@ -701,8 +701,8 @@ export function initDeep(T) {
   const GD = () => COMBAT.gunDmg || 1;   // (the pistol's damage per round: towercombat GUN_DMG)
   function hurtHusk(h, dmg, p) {
     h.hp -= (window.SCF_DMG ? SCF_DMG(dmg, h.hp) : dmg); SND.flesh(p);   // (Admin settings: Damage)
-    for (let i = 0; i < 14; i++) spark(p, new V3(rnd(-2, 2), rnd(-0.5, 2.5), rnd(-2, 2)), [1.3, 0.08, 0.04], rnd(0.4, 0.9), 9.8, 0.5);
-    if (h.hp <= 0) { h.deadFrom = h.st === 'run' ? runPose(h, h.speed) : STAND; h.st = 'dead'; h.t = 0; SND.gurgle(p); for (let i = 0; i < 40; i++) spark(p, new V3(rnd(-3, 3), rnd(0, 3.5), rnd(-3, 3)), [1.4, 0.1, 0.05], rnd(0.5, 1.4), 9.8, 0.8); return 'kill'; }
+    if (h.spr) CRAWL.bits(h, p, false); else for (let i = 0; i < 14; i++) spark(p, new V3(rnd(-2, 2), rnd(-0.5, 2.5), rnd(-2, 2)), [1.3, 0.08, 0.04], rnd(0.4, 0.9), 9.8, 0.5);   // (a drawn sleeper: chunky pixel bits, js/crawlsprite.js)
+    if (h.hp <= 0) { h.deadFrom = h.st === 'run' ? runPose(h, h.speed) : STAND; h.st = 'dead'; h.t = 0; SND.gurgle(p); if (h.spr) CRAWL.bits(h, p, true); else for (let i = 0; i < 40; i++) spark(p, new V3(rnd(-3, 3), rnd(0, 3.5), rnd(-3, 3)), [1.4, 0.1, 0.05], rnd(0.5, 1.4), 9.8, 0.8); return 'kill'; }
     if (h.st === 'run') { h.st = 'stag'; h.t = 0; }
     return 'hit';
   }
@@ -758,9 +758,25 @@ export function initDeep(T) {
     }
     return { g, body, eye, eyeMat, iris, legs, pos: new V3(), yaw: 0, h: 13, hT: 13, st: 'none', t: 0, hp: EYE_HP, hpMax: EYE_HP, act: null, actT: 0, cd: { sweep: 4, stomp: 3, call: 18, pulse: 6 }, down: false, dead: false, snd: null, irisK: 0, beam: null, look: new V3(), tilt: 0, calls: 0, flash: 0, beamHit: false, ring: null, ringR: -1, ringHit: false, mark: null };
   })();
-  const beamMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4.5, 0.6, 0.22), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-  const beamGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.1, 0.1, 0.04), transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false });
-  const BEAM = (() => { const g = new THREE.Group(); deep.add(g); g.visible = false; const core = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 1, 10, 1, true), beamMat); core.geometry.translate(0, 0.5, 0); core.geometry.rotateX(Math.PI / 2); g.add(core); const glowM = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 1, 12, 1, true), beamGlowMat); glowM.geometry.translate(0, 0.5, 0); glowM.geometry.rotateX(Math.PI / 2); g.add(glowM); return { g, core, glowM }; })();
+  // the beam (user 2026-12-16: pixel style, like the sewer): one tube drawn in flat steps of colour across it, a white-hot core, yellow,
+  // orange, red, and a ragged dark-red rim, all broken into square blocks along its length that flicker at a stepped rate
+  const BEAM_R = 0.62;
+  const beamMat = new THREE.ShaderMaterial({ uniforms: { uTime: U.uTime, uLen: { value: 1 } }, transparent: true, depthWrite: false,
+    vertexShader: 'varying vec3 vN, vV; varying float vZ; uniform float uLen; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - w.xyz); vZ = position.z * uLen; gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: `uniform float uTime; varying vec3 vN, vV; varying float vZ;
+      float h1(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      void main(){
+        float c = abs(dot(normalize(vN), vV)); c = 1.0 - sqrt(max(1.0 - c * c, 0.0));   // 1 in the middle of the tube as you see it, 0 at its rim (even steps across)
+        float fr = floor(uTime * 18.0), blk = floor(vZ / 0.3), j = h1(vec2(blk, fr));
+        float q = floor(c * 5.0 + j * 0.9 + 0.45);                         // five steps, their edges jagged block by block
+        if (q < 0.0) discard;
+        vec3 col = q >= 4.0 ? vec3(1.3, 1.2, 0.95) : q >= 3.0 ? vec3(1.0, 0.6, 0.12) : q >= 2.0 ? vec3(0.75, 0.22, 0.04) : q >= 1.0 ? vec3(0.45, 0.05, 0.02) : vec3(0.2, 0.015, 0.015);   // (kept low: the bloom would melt the steps)
+        if (q < 1.0 && h1(vec2(blk * 1.7, fr + 3.0)) < 0.45) discard;      // the rim: only some of its blocks
+        gl_FragColor = vec4(col, 1.0);
+      }` });
+  const BEAM = (() => { const g = new THREE.Group(); deep.add(g); g.visible = false; const core = new THREE.Mesh(new THREE.CylinderGeometry(BEAM_R, BEAM_R, 1, 8, 1, true), beamMat); core.geometry.translate(0, 0.5, 0); core.geometry.rotateX(Math.PI / 2); core.frustumCulled = false; g.add(core); return { g, core }; })();
+  const BEAM_BITS = [[1.1, 0.55, 0.1], [1.3, 1.0, 0.4], [0.06, 0.05, 0.05], [0.13, 0.12, 0.12], [0.9, 0.2, 0.04]];   // the beam's end: hot squares and soot
+  const beamBits = (end, n) => { if (CRAWL) CRAWL.bits({ root: deep, pos: { y: 0 } }, end, false, { n, sp: 4.5, cols: BEAM_BITS, em: 0.25, T: 0.8, sz: 1.8 }); };
   const aimMat = new THREE.LineBasicMaterial({ color: new THREE.Color(4, 0.3, 0.1), transparent: true, opacity: 0.8 });
   const AIM = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new V3(), new V3(0, 0, 1)]), aimMat); AIM.visible = false; AIM.frustumCulled = false; deep.add(AIM);
   const ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 0.8, 0.25), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
@@ -809,6 +825,7 @@ export function initDeep(T) {
   const segDist = (p, a, b) => { const ab = b.clone().sub(a), t = clamp(p.clone().sub(a).dot(ab) / Math.max(ab.lengthSq(), 1e-6), 0, 1); return p.distanceTo(a.clone().addScaledVector(ab, t)); };
   function bossTick(dt, t) {
     if (BOSS.st === 'none') return;
+    if (BOSS.st === 'wait') return;   // (still up in the dome: it used to sink a little here, then jump back up and drop again; user 2026-12-16)
     const B = BOSS, me = new V3(P.pos.x, 0, P.pos.z), toMe = me.clone().sub(new V3(B.pos.x, 0, B.pos.z)), dist = toMe.length();
     B.t += dt; for (const k in B.cd) B.cd[k] -= dt;
     let lead = null;
@@ -818,7 +835,7 @@ export function initDeep(T) {
       for (const lg of B.legs) { lg.foot.lerp(footRest(lg), clamp((B.t - 1.6) / 0.8, 0, 1)); if (B.t < 1.6) lg.foot.copy(bossBody()).add(new V3(Math.sin(B.yaw + lg.a) * 4, -6, Math.cos(B.yaw + lg.a) * 4)); }
       if (k >= 1 && !B.landed) { B.landed = true; SND.impact(bossBody().setY(0)); dust(new V3(B.pos.x, 0, B.pos.z), 160, 12); for (const lg of B.legs) dust(lg.foot, 40, 2); shake(1.6); }
       if (B.t > 3.2 && !B.screamed) { B.screamed = true; SND.scream(bossBody()); B.flash = 1; shake(0.8); }
-      if (B.t > 5.6) { B.st = 'idle'; B.t = 0; bossBar(true); }
+      if (B.t > 5.6) { B.st = 'idle'; B.t = 0; bossBar(true); legTip(); }
     } else if (B.st === 'collapse') {
       const k = clamp(B.t / 1.3, 0, 1); B.h = lerp(B.hFrom, 2.6, k * k);
       if (k >= 1 && !B.landed2) { B.landed2 = true; SND.impact(bossBody().setY(0)); dust(new V3(B.pos.x, 0, B.pos.z), 220, 14); shake(1.8); for (const lg of B.legs) { lg.st = -1; } }
@@ -844,7 +861,7 @@ export function initDeep(T) {
       // what it does next
       if (!B.act && B.st !== 'dead' && S.dead < 0) {
         const huskN = alive().length;
-        if (B.cd.call <= 0 && huskN < 3) startAct('call');
+        if (false && B.cd.call <= 0 && huskN < 3) startAct('call');   // (it no longer calls sleepers out of the pods: no small foes in its chamber; user 2026-12-16)
         else if (!B.down && dist < 9 && B.cd.stomp <= 0) startAct('stomp');
         else if (B.down && B.cd.pulse <= 0) startAct('pulse');
         else if (B.cd.sweep <= 0) startAct('sweep');
@@ -904,11 +921,14 @@ export function initDeep(T) {
       } else {
         const dur = B.down ? 1.9 : 2.2, k = clamp(A.t / dur, 0, 1), q = A.a.clone().lerp(A.b, ease(k));
         const d = q.clone().sub(eyeP).normalize(), tEnd = rayWorld(eyeP, d), end = eyeP.clone().addScaledVector(d, tEnd);
-        BEAM.g.position.copy(eyeP); BEAM.g.lookAt(end); const len = tEnd; BEAM.core.scale.set(1 + Math.random() * 0.4, 1 + Math.random() * 0.4, len); BEAM.glowM.scale.set(0.8 + Math.random() * 0.4, 0.8 + Math.random() * 0.4, len);
-        B.beamEnd = end; sparks(end, 6, 7, new V3(0, 1, 0)); if (Math.random() < 0.5) spark(end, new V3(rnd(-1, 1), rnd(1, 3), rnd(-1, 1)), [3, 0.6, 0.2], rnd(1, 2.5), 2, 0.9);
+        BEAM.g.position.copy(eyeP); BEAM.g.lookAt(end); const len = tEnd; const wob = 1 + 0.12 * Math.floor(Math.random() * 3); BEAM.core.scale.set(wob, wob, len); beamMat.uniforms.uLen.value = len;
+        B.beamEnd = end; if (CRAWL) { if (!A.bitsOn) { A.bitsOn = true; beamBits(end, 30); } beamBits(end, Math.random() < 0.5 ? 3 : 2); } else { sparks(end, 6, 7, new V3(0, 1, 0)); if (Math.random() < 0.5) spark(end, new V3(rnd(-1, 1), rnd(1, 3), rnd(-1, 1)), [3, 0.6, 0.2], rnd(1, 2.5), 2, 0.9); }   // (where it strikes: a burst of square bits, then a steady spray)
         if (B.beamSnd) B.beamSnd.set(0.5, 1 + Math.sin(t * 30) * 0.03, end);
         // you: anywhere from your feet to your head near the beam
-        if (!B.beamHit && S.dead < 0) { const feet = P.pos.clone().setY(P.pos.y + 0.2), headP = P.pos.clone().setY(P.pos.y + 1.6); const dd = Math.min(segDist(feet, eyeP, end), segDist(headP, eyeP, end), segDist(feet.clone().lerp(headP, 0.5), eyeP, end)); if (dd < 0.65) { B.beamHit = true; COMBAT.damage(B.down ? 28 : 32, end); P.vel.addScaledVector(d.clone().setY(0).normalize(), 5); } }
+        if (!B.beamHit && S.dead < 0) { const feet = P.pos.clone().setY(P.pos.y + 0.2), headP = P.pos.clone().setY(P.pos.y + 1.6);   // (a point counts only if no pillar stands between it and the eye, user 2026-12-16)
+          const open = (q) => { const v = q.clone().sub(eyeP), L = v.length(); return rayPillars(eyeP, v.divideScalar(L), L) >= L - 0.02; };
+          const hitAt = (q) => segDist(q, eyeP, end) < 0.65 && open(q);
+          if (hitAt(feet) || hitAt(headP) || hitAt(feet.clone().lerp(headP, 0.5))) { B.beamHit = true; COMBAT.damage(B.down ? 28 : 32, end); P.vel.addScaledVector(d.clone().setY(0).normalize(), 5); } }
         if (k >= 1) { BEAM.g.visible = false; B.act = null; if (B.beamSnd) { B.beamSnd.stop(); B.beamSnd = null; } }
       }
     } else if (A.kind === 'stomp') {
@@ -936,6 +956,7 @@ export function initDeep(T) {
   }
   function hurtBoss(part, p) {
     const B = BOSS;
+    if (D.phase === 'back') return null;
     if (part.leg) { const lg = part.leg; if (lg.dead) return null; lg.hp -= (window.SCF_DMG ? SCF_DMG(GD(), lg.hp) : GD()); lg.hurtT = 0.12; sparks(p, 16, 6); SND.ping(p);
       if (lg.hp <= 0) { lg.dead = true; lg.coreMat.color.copy(KNEE_OFF); SND.boom(lg.knee, false); sparks(lg.knee, 120, 12); B.flash = 1.5; shake(0.8); SND.scream(bossBody());
         if (B.legs.every((l) => l.dead)) { B.st = 'collapse'; B.t = 0; B.hFrom = B.h; B.act = null; BEAM.g.visible = false; AIM.visible = false; MARK.visible = false; if (B.beamSnd) { B.beamSnd.stop(); B.beamSnd = null; } }
@@ -959,16 +980,22 @@ export function initDeep(T) {
     .dp-felled:before{content:'';position:absolute;left:0;right:0;top:50%;height:90px;margin-top:-45px;background:linear-gradient(90deg,transparent,rgba(0,0,0,.55) 30%,rgba(0,0,0,.55) 70%,transparent);z-index:-1}
     .dp-white{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:8;transition:opacity 3s}
     .dp-end{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;z-index:9;opacity:0;transition:opacity 2.5s;font:400 40px/1.3 'Times New Roman',Georgia,serif;letter-spacing:.42em;color:#2a1a16}
+    .dp-sub{position:fixed;left:0;right:0;bottom:22%;padding:10px 0;text-align:center;pointer-events:none;z-index:7;opacity:0;transition:opacity .45s;font:400 20px/1.4 'Segoe UI',sans-serif;letter-spacing:.06em;color:#e8dcd8;text-shadow:0 0 6px #000;background:linear-gradient(90deg,transparent,rgba(10,8,10,.55) 30%,rgba(10,8,10,.55) 70%,transparent)}
     .dp-end small{font-size:14px;letter-spacing:.5em;margin-top:22px;opacity:.7}`;
   document.head.appendChild(css);
   const el = (cls, html) => { const e = document.createElement('div'); e.className = cls; e.innerHTML = html; document.body.appendChild(e); return e; };
   const TITLE = el('dp-title', 'THE DEEP<small>UNDER THE BLACK TOWER</small>');
   const BBAR = el('dp-boss', 'THE SHEPHERD<div class="bar"><b></b><i></i></div>'); const BB_I = BBAR.querySelector('i'), BB_B = BBAR.querySelector('b');
   const FELLED = el('dp-felled', 'SHEPHERD FELLED');
+  const SUB = el('dp-sub', '');
   const WHITE = el('dp-white', ''); const END = el('dp-end', 'END OF THE DEEP<small>TO BE CONTINUED</small>');
   function bossBar(on) { BBAR.style.opacity = on ? '1' : '0'; }
   function bossBarSet() { const B = BOSS, tot = B.legs.reduce((s, l) => s + Math.max(0, l.hp), 0) + Math.max(0, B.hp), max = KNEE_HP * 3 + B.hpMax, k = tot / max; BB_I.style.transform = `scaleX(${k})`; BB_B.style.transform = `scaleX(${k})`; }
-  function felled() { setTimeout(() => { FELLED.style.opacity = '1'; tone(null, 0.25, 1.4, 'sine', 220, 220, 3.5, 0, 0.6); tone(null, 0.18, 1.4, 'sine', 330, 330, 3.5, 0.15, 0.6); tone(null, 0.12, 1.4, 'sine', 440, 440, 3.2, 0.3, 0.6); }, 1800); setTimeout(() => { FELLED.style.opacity = '0'; }, 6800); }
+  // whether the Shepherd is down is kept in the save (user 2026-12-16): once felled it never stands in the chamber again
+  // as the fight begins: a Tips box (js/objective.js), where to shoot first (user 2026-12-16)
+  function legTip() { if (window.SCF_OBJ && window.SCF_OBJ.tip) window.SCF_OBJ.tip('Tips', ['Hit the joints on its legs first to bring the Shepherd down faster.'], 9000); }
+  const shepDown = () => !!(window.SCF_SAVE && window.SCF_SAVE.get('shepherdDown'));
+  function felled() { if (window.SCF_SAVE) window.SCF_SAVE.set('shepherdDown', true); setTimeout(() => { FELLED.style.opacity = '1'; tone(null, 0.25, 1.4, 'sine', 220, 220, 3.5, 0, 0.6); tone(null, 0.18, 1.4, 'sine', 330, 330, 3.5, 0.15, 0.6); tone(null, 0.12, 1.4, 'sine', 440, 440, 3.2, 0.3, 0.6); }, 1800); setTimeout(() => { FELLED.style.opacity = '0'; }, 6800); }
   function shake(k) { S.shake = Math.max(S.shake, k); }
 
   /* ================= where you can go, down there ================= */
@@ -987,12 +1014,13 @@ export function initDeep(T) {
       return [x, z];
     }
     if (!inArena) {   // the passage
-      x = clamp(x, -(4.9 - rad), 4.9 - rad); if (D.phase === 'boss' || D.phase === 'after' || D.phase === 'end') z = Math.min(z, GATE_Z - 6.6); return [x, z];
+      x = clamp(x, -(4.9 - rad), 4.9 - rad); if (D.phase === 'boss' || D.phase === 'after' || D.phase === 'end' || D.phase === 'back') z = Math.min(z, GATE_Z - 6.6); return [x, z];
     }
     const r = new V3(x - ARENA.x, 0, z - ARENA.z); let rl = r.length();
-    const exitOpen = IRIS.open > 0.6 && Math.abs(x - ARENA.x) < 6.5 && z < ARENA.z - 20;
+    const exitOpen = (IRIS.open > 0.6 || (D.phase === 'back' && D.back !== 'startle')) && D.back !== 'startle' && Math.abs(x - ARENA.x) < 6.5 && z < ARENA.z - 20;
     if (rl > ARENA_R - 1.4 - rad && !(z > ARENA.z + 20 && Math.abs(x - ARENA.x) < 4.9) && !exitOpen) { r.multiplyScalar((ARENA_R - 1.4 - rad) / rl); x = ARENA.x + r.x; z = ARENA.z + r.z; }
-    if (D.phase === 'boss' || D.phase === 'after') z = Math.min(z, GATE_Z - 6.6);
+    if (D.phase === 'boss' || D.phase === 'after' || D.phase === 'back') z = Math.min(z, GATE_Z - 6.6);
+    if (D.phase === 'back') z = Math.max(z, ARENA.z - ARENA_R - 1.2);
     for (const pc of PILLARS) { const d = new V3(x - pc.x, 0, z - pc.z), l = d.length(), m = PILLAR_W + 0.55 + rad; if (l < m) { d.multiplyScalar(m / Math.max(l, 1e-3)); x = pc.x + d.x; z = pc.z + d.z; } }
     return [x, z];
   }
@@ -1065,6 +1093,8 @@ export function initDeep(T) {
 
   /* ================= into the deep ================= */
   const GROUND_DEEP = new V3(0, 0, CAR_Z);
+  // user 2026-12-16: if you carry the ball launcher, once you are down in The Deep a tip says its right button takes their shots (js/objective.js)
+  function ballTip() { const E = window.Equip; if (!E || !E.has || !E.has('ballgun') || !window.SCF_OBJ || !window.SCF_OBJ.tip) return; window.SCF_OBJ.tip('Tips', ['With the ball launcher equipped, hold RMB to absorb incoming bullets.'], 9000); }
   function toDeep() {
     if (L.snd) { L.snd.stop(); L.snd = null; }
     D.phase = 'arrive'; D.t = 0; L.st = 'gone';
@@ -1088,11 +1118,11 @@ export function initDeep(T) {
     if (!D.lookSet) { D.lookSet = true; D.look = { p: () => new V3(0, lerp(-2, 6, clamp((tt - 1) / 8, 0, 1)), -60), rate: 1.2, until: 12.5 }; }
     if (k >= 1 && !D.landed) { D.landed = true; SND.clunk(CAR.g.position.clone()); shake(0.6); dust(new V3(0, 0, CAR_Z), 40, 2); }
     if (tt > 13.6 && CAR.open < 1) { if (CAR.open === 0) SND.gate(CAR.g.position.clone().add(new V3(0, 1, -0.7))); carGate(Math.min(1, CAR.open + dt / 1.4)); }
-    if (tt > 14.4) { D.phase = 'hall'; D.lock = false; D.look = null; D.checkpoint = 'hall'; TITLE.style.opacity = '1'; setTimeout(() => { TITLE.style.opacity = '0'; }, 5200); }
+    if (tt > 14.4) { D.phase = 'hall'; D.lock = false; D.look = null; D.checkpoint = 'hall'; TITLE.style.opacity = '1'; setTimeout(() => { TITLE.style.opacity = '0'; }, 5200); setTimeout(ballTip, 6200); }
     const p = CAR.g.localToWorld(L.off.clone()); P.pos.set(p.x, Math.max(0, p.y), p.z); P.vel.set(0, 0, 0); P.ground = true;
   }
   /* ================= past the Shepherd, and the soldiers of the deep (js/deeplevels.js) ================= */
-  const LV = initLevels({ deepMat, rayMat, DU, Kit, SND, tone, burst, spark, sparks, dust, shake, COMBAT, P, camera, keys, footstep: T.footstep, huskRig, HG, HG_ARMOR, pose, runPose, mix, KNEEL, STAND, huskSpheres, raySphere,
+  const LV = initLevels({ deepMat, rayMat, DU, Kit, SND, tone, burst, spark, sparks, dust, shake, COMBAT, P, camera, keys, footstep: T.footstep, huskRig, HG, HG_ARMOR, pose, runPose, mix, KNEEL, STAND, huskSpheres, raySphere, crawlBits: CRAWL && CRAWL.bits,
     attachFx(sc) { for (const p of FXPTS) sc.add(p); },
     finish() { D.fin = true; WHITE.style.opacity = '1'; tone(null, 0.2, 1.6, 'sine', 110, 110, 6, 0, 2);   // the gantry is a freight lift: up, to the roof (towertop.html); ?noroof keeps the old end card
       if (/noroof/.test(location.search)) { setTimeout(() => { END.style.opacity = '1'; }, 3200); return; }
@@ -1227,9 +1257,9 @@ export function initDeep(T) {
         }
         if (b.B.hatches) {   // crawlers out of the hatches at its foot, never more than four about
           b.hatchT -= dt;
-          if (b.hatchT <= 0) { b.hatchT = 3.6; if (LV.foes.alive((f) => f.tag === 'H' + b.bi).length < 4) { const hx = b.B.hatches[b.hatchI++ % b.B.hatches.length]; LV.foes.spawn('crawler', new V3(hx, 0, b.z + SLAB_T + 0.7), { how: 'run', tag: 'H' + b.bi }, HALLW); SND.gate(new V3(hx, 0.8, b.z + 1)); } }
+          if (b.hatchT <= 0) { b.hatchT = 6.0; if (LV.foes.alive((f) => f.tag === 'H' + b.bi).length < 3) { const hx = b.B.hatches[b.hatchI++ % b.B.hatches.length]; LV.foes.spawn('crawler', new V3(hx, 0, b.z + SLAB_T + 0.7), { how: 'run', tag: 'H' + b.bi }, HALLW); SND.gate(new V3(hx, 0.8, b.z + 1)); } }   // (user 2026-12-16: too many; was every 3.6 s, up to four)
         }
-        if (b.cores.every((c) => c.dead)) { b.st = 'blast'; b.t = 0; b.nb = 0; }
+        if (b.cores.every((c) => c.dead)) { b.st = 'blast'; b.t = 0; b.nb = 0; clearSmall(); }
       } else if (b.st === 'blast') {   // a chain of blasts across its face; the turrets go with it
         if (b.t > b.nb * 0.12 && b.t < 1.7) { b.nb++; LV.boom(new V3(rnd(-9.5, 9.5), rnd(1, SLAB_H - 1), b.z + SLAB_T + 0.3), 0.01, 0, HALLW, b.nb % 4 === 1, 0.12); if (b.nb === 2) for (const f of b.turrets) if (f.alive) LV.foes.kill(f, f.pos.clone()); }
         if (b.t > 1.9) { b.st = 'down'; b.t = 0; SND.impact(new V3(0, 4, b.z)); SND.groan(new V3(0, 6, b.z)); if (ac()) b.snd = loop('rumble'); }
@@ -1248,6 +1278,13 @@ export function initDeep(T) {
       }
       if (b.sh) { const cx = b.B.cores[0][0]; b.sh[0].position.x = cx - 0.7 - b.shOpen * 1.5; b.sh[1].position.x = cx + 0.7 + b.shOpen * 1.5; }
     }
+  }
+  // a bulkhead down takes the small fry with it (user 2026-12-16): the sleepers and the soldiers of the waves fall, the hatch crawlers just
+  // go (no blast of their own); the bulkheads' turrets stay
+  function clearSmall() {
+    for (const h of husks) if (h.st !== 'dead' && h.st !== 'pod' && !h.gone) { h.hp = Math.min(h.hp, 1e-6); hurtHusk(h, 1, h.root.position.clone().setY(h.pos.y + 0.8)); }
+    LV.foes.clear((f) => f.alive && f.type === 'crawler' && f.tag && f.tag[0] === 'H');
+    for (const f of LV.foes.alive((f) => f.tag && (f.tag[0] === 'W' || f.tag[0] === 'H') && f.type !== 'crawler')) LV.foes.kill(f, f.pos.clone());
   }
   function hurtCore(b, c, p) {
     if (b.st !== 'on' || (b.sh && b.shOpen < 0.6)) { sparks(p, 10, 5); SND.ping(p); return null; }   // (asleep, or behind its shutters)
@@ -1312,6 +1349,11 @@ export function initDeep(T) {
     if (P.pos.z < ARENA.z + 22 && GATE.open > 0.9) startArena();
   }
   function startArena() {
+    if (shepDown()) {   // (felled before, in this save: the chamber is empty and its round door opens)
+      D.phase = 'after'; D.t = 5.5; D.checkpoint = 'arena'; D.look = null; for (const h of husks) if (!h.gone && h.st !== 'dead') { h.gone = true; deep.remove(h.root); }
+      LV.foes.clear((f) => f.alive && f.tag && (f.tag[0] === 'W' || f.tag[0] === 'H')); for (const w of D.waves) w.st = 'done';
+      bossShow(false); BOSS.st = 'dead'; BOSS.dead = true; bossBar(false); return;
+    }
     D.phase = 'boss'; D.t = 0; D.checkpoint = 'arena';
     // whatever of the hall is still about stays behind the gate as it shuts: gone, and its waves counted done
     for (const h of husks) if (!h.gone && h.st !== 'dead') { h.gone = true; deep.remove(h.root); }
@@ -1329,6 +1371,44 @@ export function initDeep(T) {
     if (BOSS.st === 'idle' && D.lock && !D.lockOff) { D.lockOff = true; D.lock = false; D.look = null; }
     bossTick(fdt, ft); shockTick(fdt); bossBarSet();
     if (BOSS.st === 'dead' && D.phase === 'boss') { D.phase = 'after'; D.t = 0; }
+  }
+  // Back from the sewer's side of the round door (js/sewer.js, user 2026-12-16): you stand in the light behind it and it opens on the
+  // chamber. The Shepherd felled (the save says): the chamber is empty and the door stays open. Not yet felled: it stands there with its
+  // back to you; a few steps in it starts, a line says you are early, the door shuts behind you and the fight is on. Felled, the door opens
+  // again as ever.
+  function fromSewer() {
+    if (L.snd) { L.snd.stop(); L.snd = null; }
+    D.phase = 'back'; D.t = 0; D.bt = 0; L.st = 'gone'; D.lit.fill(0); D.litAt.fill(-1); GATE.open = 0; gateSet(0); D.fade = 0; D.checkpoint = 'arena';
+    for (const w of D.waves) w.st = 'done';
+    P.pos.set(ARENA.x, 0, ARENA.z - ARENA_R - 1.0); P.yaw = Math.PI; P.pitch = 0.1; P.vel.set(0, 0, 0); P.ground = true; D.lock = true; D.look = null;
+    irisSet(0); DU.uExit.value = 0; WHITE.style.transition = 'none'; WHITE.style.opacity = '1'; setTimeout(() => { WHITE.style.transition = 'opacity 3.2s'; WHITE.style.opacity = '0'; }, 700); setTimeout(() => { WHITE.style.transition = ''; }, 4200);
+    if (shepDown()) { D.back = 'gone'; bossShow(false); BOSS.st = 'dead'; BOSS.dead = true; }
+    else { D.back = 'early'; bossReset(false); BOSS.cd = { sweep: 99, stomp: 99, call: 99, pulse: 99 }; D.lit[N_ARCH] = 1; D.litAt[N_ARCH] = 0; }
+    if (!D.drone && ac()) D.drone = loop('drone');
+    pagesDeep();
+  }
+  function backTick(dt, t) {
+    D.t += dt; const door = new V3(ARENA.x, 9, ARENA.z - ARENA_R), inZ = P.pos.z - (ARENA.z - ARENA_R);
+    // the door opens on the chamber
+    if (D.back !== 'startle' && D.t > 0.9 && IRIS.open < 1) {
+      if (!IRIS.snd && ac()) { IRIS.snd = loop('rumble'); SND.horn(door); } if (IRIS.snd) IRIS.snd.set(0.4, 0.4, door);
+      irisSet(Math.min(1, IRIS.open + dt / 3.4)); DU.uExit.value = IRIS.open; shake(0.1);
+      if (IRIS.open >= 1 && IRIS.snd) { IRIS.snd.stop(); IRIS.snd = null; SND.clunk(new V3(ARENA.x, 4, ARENA.z - ARENA_R)); }
+    }
+    if (D.lock && D.back !== 'startle' && IRIS.open > 0.8) D.lock = false;
+    if (D.back === 'gone') { if (inZ > 3 && IRIS.open >= 1) { D.phase = 'after'; D.t = 10; } return; }
+    if (D.back === 'early' && inZ > 7) {   // it had not looked for you from this side
+      D.back = 'startle'; D.bt = 0; if (IRIS.snd) { IRIS.snd.stop(); IRIS.snd = null; }
+      SND.scream(bossBody()); BOSS.flash = 1; shake(0.9); D.look = { p: () => bossBody().add(new V3(0, 1.5, 0)), rate: 3.5, until: 99 };
+      SUB.textContent = window.SCF_T ? window.SCF_T("You're here too early.") : "You're here too early."; SUB.style.opacity = '1'; setTimeout(() => { SUB.style.opacity = '0'; }, 4200);
+    }
+    if (D.back === 'startle') {
+      D.bt += dt; const B = BOSS, want = Math.atan2(P.pos.x - B.pos.x, P.pos.z - B.pos.z);
+      B.yaw += wrapPi(want - B.yaw) * Math.min(1, dt * 7); B.h = 13 + 3.2 * Math.sin(clamp(D.bt / 0.8, 0, 1) * Math.PI);   // (it whips round and rears)
+      if (D.bt > 1.0 && IRIS.open > 0) { irisSet(Math.max(0, IRIS.open - dt / 1.5)); DU.uExit.value = IRIS.open; if (IRIS.open === 0) { SND.impact(door); shake(0.6); } }   // (the door shuts behind you)
+      if (D.bt > 3.4 && IRIS.open === 0) { D.phase = 'boss'; D.t = 3; D.back = null; D.look = null; D.lock = false; D.lockOff = true; B.st = 'idle'; B.t = 0; B.h = 13; B.cd = { sweep: 3.5, stomp: 2, call: 22, pulse: 6 }; bossBar(true); legTip(); return; }
+    }
+    bossTick(0, t);
   }
   function afterTick(dt, t) {
     D.t += dt; bossTick(dt, t);
@@ -1388,6 +1468,7 @@ export function initDeep(T) {
     if (D.phase === 'hall') hallTick(dt, t, fdt, ft);
     else if (D.phase === 'boss') bossPhaseTick(dt, t, fdt, ft);
     else if (D.phase === 'after' || D.phase === 'end') afterTick(dt, t);
+    else if (D.phase === 'back') backTick(dt, t);
     for (const h of husks) if (!h.gone) { huskTick(h, fdt, ft); keepOff(h); }
     if (husks.length > 30) { const dead = husks.filter((h) => h.gone); for (const h of dead) husks.splice(husks.indexOf(h), 1); }
     D.red = Math.max(0, D.red - dt * 0.25); DU.uRed.value = D.red;
@@ -1427,6 +1508,28 @@ export function initDeep(T) {
       if (best < 399) { sparks(p, 7, 3, null); SND.ricochet(p); }
       return null;
     },
+    // the ball launcher (js/ballgun.js, user 2026-12-14): what a ball on its way from o along d (within len) strikes first. Everything but
+    // the Shepherd dies of one ball; the Shepherd, and a bulkhead's cores (machines, not foes), take a pistol round's hit.
+    ball(o, d, len) {
+      if (D.phase === 'levels') return null;
+      let best = Math.min(rayWorld(o, d), len + 1), hit = null;
+      for (const h of husks) { if (h.st === 'dead' || h.st === 'pod' || h.gone) continue; for (const [c, r] of huskSpheres(h)) { const tt = raySphere(o, d, c, r); if (tt >= 0 && tt < best) { best = tt; hit = { h }; } } }
+      { const lh = LV.foes.pick(o, d, best); if (lh) { best = lh.t; hit = { lf: lh }; } }
+      for (const b of BULKS) { if (b.st === 'open') continue; for (const c of b.cores) { if (c.dead) continue; const tt = raySphere(o, d, c.m.getWorldPosition(new V3()), 0.72); if (tt >= 0 && tt < best) { best = tt; hit = { core: c, b }; } } }
+      if (BOSS.g.visible && BOSS.st !== 'dead') {
+        for (const lg of BOSS.legs) { const tt = raySphere(o, d, lg.core.position, 1.05); if (tt >= 0 && tt < best) { best = tt; hit = { boss: { leg: lg } }; } }
+        const ep = BOSS.eye.getWorldPosition(new V3()); { const tt = raySphere(o, d, ep, 1.35); if (tt >= 0 && tt < best) { best = tt; hit = { boss: { eye: true } }; } }
+        { const tt = raySphere(o, d, bossBody(), 4.2); if (tt >= 0 && tt < best - 0.01 && !(hit && hit.boss)) { best = tt; hit = { boss: {} }; } }
+      }
+      if (best > len) return null;
+      if (!hit) return { t: best, wall: true };
+      return { t: best, boss: !!(hit.boss || hit.core), hit(p) {
+        if (hit.h) { hit.h.hp = Math.min(hit.h.hp, 1e-6); hurtHusk(hit.h, GD(), p); }
+        else if (hit.lf) { hit.lf.f.hp = Math.min(hit.lf.f.hp, 1e-6); LV.foes.hurt(hit.lf.f, GD(), p); }
+        else if (hit.core) hurtCore(hit.b, hit.core, p);
+        else hurtBoss(hit.boss, p);
+      } };
+    },
     foe(o, d) {
       if (D.phase === 'levels') return LV.foe(o, d);
       if (LV.foes.foe(o, d)) return true;
@@ -1442,7 +1545,7 @@ export function initDeep(T) {
       for (const h of husks) if (!h.gone && h.st !== 'dead') { h.gone = true; deep.remove(h.root); }
       P.vel.set(0, 0, 0); P.ground = true; P.pitch = 0; D.lock = false; D.look = null;
       if (D.checkpoint === 'arena') {
-        P.pos.set(0, 0, GATE_Z - 8.5); P.yaw = 0; bossReset(false); BOSS.st = 'idle'; bossBar(true); BOSS.cd.sweep = 4; BOSS.cd.stomp = 3; BOSS.cd.call = 20; D.lit[N_ARCH] = 1; D.litAt[N_ARCH] = 0;
+        P.pos.set(0, 0, GATE_Z - 8.5); P.yaw = 0; bossReset(false); BOSS.st = 'idle'; bossBar(true); legTip(); BOSS.cd.sweep = 4; BOSS.cd.stomp = 3; BOSS.cd.call = 20; D.lit[N_ARCH] = 1; D.litAt[N_ARCH] = 0;
         if (BOSS.beamSnd) { BOSS.beamSnd.stop(); BOSS.beamSnd = null; }
       } else {
         const ob = BULKS.filter((b) => b.st === 'open').pop();   // (past the last bulkhead you brought down)
@@ -1456,19 +1559,20 @@ export function initDeep(T) {
   function pagesDeep() {
     if (!window.SCF_G) return;
     window.SCF_G.setPages(() => [
-      { img: 'img/help-deep-hall.jpg', cap: 'the deep', t: 'The Deep', b: '' },
-      { img: 'img/help-deep-shepherd.jpg', cap: 'the shepherd', t: 'The Shepherd', b: '' },
+      { book: 'deep/hall' },
+      { book: 'deep/shepherd' },
     ]);
   }
   HOOK.deep = api;
   // a handle for testing from the console
-  window.__deep = { D, L, BOSS, husks, GATE, IRIS, PODS, api, liftCome, toDeep, startArena, bossReset, CAR, act: startAct, hurt: hurtBoss,
+  window.__deep = { D, L, BOSS, husks, GATE, IRIS, PODS, api, liftCome, toDeep, fromSewer, startArena, bossReset, CAR, act: startAct, hurt: hurtBoss,
     skipHall() { for (const w of D.waves) { w.st = 'done'; } for (const h of husks) { h.hp = 0; if (h.st !== 'dead') { h.st = 'dead'; h.t = 0; } } LV.foes.clear((f) => f.alive && f.tag && f.tag[0] !== 'B'); for (const b of BULKS) { b.st = 'open'; b.g.visible = false; for (const f of b.turrets) { f.alive = false; if (f.g) f.g.visible = false; } } },
     lv: LV, BULKS, HALLW, toRoof, hurtCore,
     roof() { toRoof(); },
     bulkOut(i) { const b = BULKS[i]; b.st = 'on'; b.shOpen = 1; for (const c of b.cores) { c.hp = 1; hurtCore(b, c, c.m.getWorldPosition(new V3())); } },
     kneesOut() { for (const lg of BOSS.legs) { lg.hp = 1; hurtBoss({ leg: lg }, lg.knee.clone()); } },
     put(x, z, yaw) { P.pos.set(x, 0, z); P.yaw = yaw || 0; P.vel.set(0, 0, 0); } };
-  if (/[?&]deep\b/.test(location.search)) setTimeout(() => { if (D.phase === 'tower') toDeep(); }, 0);   // blacktower.html?deep#nointro: straight down, the lift setting down in The Deep (Admin > Jump to)
+  if (/[?&]fromsewer\b/.test(location.search)) setTimeout(() => { if (D.phase === 'tower') fromSewer(); }, 0);   // blacktower.html?fromsewer#nointro: back through the round door from the sewer's side (js/sewer.js)
+  else if (/[?&]deep\b/.test(location.search)) setTimeout(() => { if (D.phase === 'tower') toDeep(); }, 0);   // blacktower.html?deep#nointro: straight down, the lift setting down in The Deep (Admin > Jump to)
   return Object.assign(api, { pre, step, tick, inDeep });
 }

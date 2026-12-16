@@ -419,7 +419,7 @@ function interact() {
   if (grapple.visible && looking(GR_AT)) {
     grapple.visible = false; hasGrapple = true;
     // after the look at it (js/inspect.js) and a breath: the vision; the hint and the objective once it has gone
-    const after = () => { if (window.Equip) window.Equip.say('A grapple launcher. Aim at the taped edges.', 4); if (window.SCF_OBJ) window.SCF_OBJ('Climb to the top'); };
+    const after = () => { if (window.Equip) window.Equip.say('A cursor. Aim at the taped edges.', 4); if (window.SCF_OBJ) window.SCF_OBJ('Climb to the top'); };
     VIS.cb = after; if (VIS.done) visionEnd();
     const taken = () => visionLater(1.6);
     if (window.Equip) { window.Equip.add('grapple', { from: grapple, camera, onTaken: taken }); if (!window.SCF_INSPECT || !window.SCF_INSPECT.busy()) taken(); } else taken();
@@ -527,9 +527,9 @@ function stepDoor(dt) {
 /* ---------------------------------------------------------------- */
 // the G book: photos of what to look for, no instructions (user 2026-12-10)
 if (window.SCF_G && window.SCF_G.setPages) window.SCF_G.setPages(() => [
-  { img: 'img/help-bs-bench.jpg', cap: 'the workbench', t: 'The workbench', b: '' },
-  { img: 'img/help-bs-up.jpg', cap: 'taped edges', t: 'Taped edges', b: '' },
-  { img: 'img/help-bs-door.jpg', cap: 'the door at the top', t: 'The door at the top', b: '' },
+  { book: 'backstage/bench' },
+  { book: 'backstage/up' },
+  { book: 'backstage/door' },
 ]);
 
 /* ---------------------------------------------------------------- */

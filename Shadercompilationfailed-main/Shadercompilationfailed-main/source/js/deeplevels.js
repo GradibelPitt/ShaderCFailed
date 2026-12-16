@@ -193,7 +193,9 @@ export function initLevels(K) {
   function boltsTick(dt) {
     const feet = new V3(P.pos.x, P.pos.y + 0.25, P.pos.z), head = new V3(P.pos.x, P.pos.y + 1.6, P.pos.z);
     for (let i = FX.bolts.length - 1; i >= 0; i--) {
-      const b = FX.bolts[i]; b.life -= dt; const sp = b.v.length(), L = sp * dt, dir = b.v.clone().divideScalar(sp);
+      const b = FX.bolts[i];
+      if (window.SCF_BALLGUN && window.SCF_BALLGUN.drink(b.p)) { FX.scene.remove(b.g); FX.bolts.splice(i, 1); continue; }   // into the ball launcher's funnel (js/ballgun.js)
+      b.life -= dt; const sp = b.v.length(), L = sp * dt, dir = b.v.clone().divideScalar(sp);
       const th = b.W.ray(b.p, dir, L), end = b.p.clone().addScaledVector(dir, Math.min(th, L)); let done = false;
       if (S.dead < 0 && segSeg(b.p, end, feet, head) < 0.38) { COMBAT.damage(b.dmg, b.p.clone()); sparks(end, 6, 3, dir.clone().negate()); done = true; }
       else if (th < L || b.life <= 0) { sparks(end, 8, 4, dir.clone().negate()); if (th < L) SND.ricochet(end); done = true; }
@@ -410,7 +412,8 @@ export function initLevels(K) {
         if (!los) { f.lost += dt; if (f.lost > 0.4) { f.st = 'idle'; f.cool = 0.8; f.beeped = false; f.visMat.color.copy(VISOR.color); } } else f.lost = 0;
         if (f.t >= 2.45) {   // the shot
           const feet = new V3(P.pos.x, P.pos.y + 0.2, P.pos.z), head = new V3(P.pos.x, P.pos.y + 1.65, P.pos.z), d2 = f.aimP.clone().sub(mz).normalize(), t2 = f.W.ray(mz, d2, 160), e2 = mz.clone().addScaledVector(d2, t2);
-          if (S.dead < 0 && segSeg(mz, e2, feet, head) < 0.5) COMBAT.damage(28, mz.clone()); else sparks(e2, 14, 6);
+          const onMe = S.dead < 0 && segSeg(mz, e2, feet, head) < 0.5, ate = onMe && !!window.SCF_BALLGUN && window.SCF_BALLGUN.drink(mz, 0xff3020, 200);   // (the ball launcher's funnel, sucking, toward it: it swallows the shot)
+          if (ate) e2.set(P.pos.x, P.pos.y + 1.2, P.pos.z); else if (onMe) COMBAT.damage(28, mz.clone()); else sparks(e2, 14, 6);
           lineSet(f, mz, e2, 1, true); f.flashT = 0.12; flash(mz, 0.25, 12); SND.boom(mz, false); burst(mz, 0.7, 1.2, 0.25, 'highpass', 2200, 0.8);
           f.st = 'cool'; f.t = 0; f.beeped = false;
         }
@@ -455,13 +458,13 @@ export function initLevels(K) {
     for (let i = 0; i < f.legs.length; i++) f.legs[i].rotation.x = Math.sin(f.ph + i * 2.1) * 0.5 + 0.2;
     const bl = f.st === 'arm' ? (Math.floor(f.t * 14) % 2 ? 12 : 1) : 4 + 2 * Math.sin(t * 9); f.eyeMat.color.setRGB(bl, bl * 0.06, bl * 0.02);
   }
-  function explodeCrawler(f) { if (f.exploded) return; f.exploded = true; f.alive = false; f.st = 'dead'; const p = f.pos.clone().setY(f.pos.y + 0.35); remove(f); boom(p, 3.4, 24, f.W, false); }
+  function explodeCrawler(f) { if (f.exploded) return; f.exploded = true; f.alive = false; f.st = 'dead'; const p = f.pos.clone().setY(f.pos.y + 0.35); remove(f); boom(p, 3.4, 12, f.W, false); }   // (its blast: 24 before, user 2026-12-16 lower)
 
   function hurt(f, dmg, p) {
     if (!f.alive || f.st === 'spawn') return null;
     const metal = f.type === 'turret' || f.type === 'crawler' || ((f.type === 'gunner' || f.type === 'marksman') && dmg < 3);
     f.hp -= (window.SCF_DMG ? SCF_DMG(dmg, f.hp) : dmg); f.hurtT = 0.15; if (f.type !== 'turret' && f.type !== 'crawler') f.seen = 4;   // (Admin settings: Damage)
-    if (metal) { sparks(p, 10, 5); SND.ping(p); } else { SND.flesh(p); for (let i = 0; i < 14; i++) spark(p, new V3(rnd(-2, 2), rnd(-0.5, 2.5), rnd(-2, 2)), [1.3, 0.08, 0.04], rnd(0.4, 0.9), 9.8, 0.5); }
+    if (metal) { sparks(p, 10, 5); SND.ping(p); } else if (f.spr && K.crawlBits) { SND.flesh(p); K.crawlBits(f, p, false); } else { SND.flesh(p); for (let i = 0; i < 14; i++) spark(p, new V3(rnd(-2, 2), rnd(-0.5, 2.5), rnd(-2, 2)), [1.3, 0.08, 0.04], rnd(0.4, 0.9), 9.8, 0.5); }
     if (f.hp <= 0) { kill(f, p); return 'kill'; }
     if (f.type === 'runner' && f.st === 'run') { f.st = 'stag'; f.t = 0; }
     if (f.type === 'brute' && dmg >= 3 && f.st === 'run') { f.st = 'stag'; f.t = 0; }
@@ -476,7 +479,8 @@ export function initLevels(K) {
     f.deadFrom = f.st === 'run' ? runPose(f, f.speed || 2) : STAND; if (f.visMat) f.visMat.color.setRGB(0.1, 0.02, 0.01);
     const g = f.W.groundAt(f.pos.x, f.pos.z, f.pos.y - 0.6);
     f.st = f.pos.y - g > 1.2 ? 'fallD' : 'dead'; f.t = 0; f.vy = 1.5; f.landed = false;
-    if (f.type === 'runner' || f.type === 'brute') { SND.gurgle(p); for (let i = 0; i < 40; i++) spark(p, new V3(rnd(-3, 3), rnd(0, 3.5), rnd(-3, 3)), [1.4, 0.1, 0.05], rnd(0.5, 1.4), 9.8, 0.8); }
+    if ((f.type === 'runner' || f.type === 'brute') && f.spr && K.crawlBits) { SND.gurgle(p); K.crawlBits(f, p, true); }
+    else if (f.type === 'runner' || f.type === 'brute') { SND.gurgle(p); for (let i = 0; i < 40; i++) spark(p, new V3(rnd(-3, 3), rnd(0, 3.5), rnd(-3, 3)), [1.4, 0.1, 0.05], rnd(0.5, 1.4), 9.8, 0.8); }
     else { sparks(p, 30, 7); SND.boom(p, false); }
   }
   // what a shot of yours strikes first, of theirs
@@ -623,7 +627,7 @@ export function initLevels(K) {
   function pages() {
     if (!window.SCF_G) return;
     window.SCF_G.setPages(() => [
-      { img: 'img/help-lv-' + LV.i + '.jpg', cap: LV.def.name.toLowerCase(), t: LV.def.name.charAt(0) + LV.def.name.slice(1).toLowerCase(), b: '' },
+      { book: 'deeplevels/lv-' + LV.i }, { book: 'deeplevels/fights' },   // words + photos: source/book/10_deeplevels/
     ]);
   }
   const liveCount = () => alive((f) => f.type !== 'turret' || !f.optional).length;
