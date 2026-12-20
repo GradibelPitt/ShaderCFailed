@@ -483,6 +483,10 @@ const BOW = wmat({ map: canvasTex(256, 256, (g, w) => {   // its walls: old beig
   for (let i = 0; i < 5; i++) { g.fillStyle = 'rgba(30,26,20,0.35)'; g.fillRect(Math.random() * w, Math.random() * w, 1.5, 1.5); }
 }, true), roughness: 0.92 }, 1.6);
 const BOBASE = wmat({ color: 0x2a2622, roughness: 0.6 }, 1);   // a dark vinyl cove base all round
+// (user 2026-12-17) once its lamp has died (boLampOut) the room is kept nearly black: the foyer's lamps cast no shadows and would light it
+// through its walls, so then its own surfaces take less light (boDark)
+const BO_SURF = [BOW, MC.boFloor, MC.boWall].map((m) => [m, m.color.clone()]);
+function boDark(k) { for (const [m, c] of BO_SURF) m.color.copy(c).multiplyScalar(k); }
 slab(BOX.x0, BOX.x1, BOX.z0, BOX.z1, 0.002, MC.boFloor, false);
 slab(BOX.x0, BOX.x1, BOX.z0, BOX.z1, BOX.c, M.ceil, true, [HATCH2.x, HATCH2.z, HATCH_HW]);
 wallX(BOX.x1, BOX.z0, BOX.z1, BOX.c, BOW, [], 0.15, mbox); wallZ(BOX.z1, BOX.x0, BOX.x1, BOX.c, BOW, [], 0.15, mbox);
@@ -515,10 +519,21 @@ for (let i = 0; i < 16; i++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(
 vbox(BOX.x1 - 0.5, BOX.x1 - 0.08, 0, 1.1, 13.5, 14.5, std({ color: 0x5a5c4e, roughness: 0.6, metalness: 0.4 })); solid(BOX.x1 - 0.5, BOX.x1 - 0.08, 13.5, 14.5, 0, 1.1);   // a filing cabinet
 for (let i = 0; i < 3; i++) vbox(BOX.x1 - 0.51, BOX.x1 - 0.5, 0.12 + i * 0.34, 0.4 + i * 0.34, 13.6, 14.4, std({ color: 0x4a4c40, roughness: 0.5, metalness: 0.4 }));
 vbox(BOX.x0 + 0.1, BOX.x0 + 0.5, 0.05, 0.6, 13.95, 14.45, std({ color: 0x2c2e30, roughness: 0.4, metalness: 0.6 })); solid(BOX.x0 + 0.1, BOX.x0 + 0.5, 13.95, 14.45, 0, 0.6);   // the safe
-{ const c = new THREE.Group(); c.add(new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.04, 24), std({ color: 0xe8e2d0, roughness: 0.5 }))); const rim = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.015, 6, 24), MC.frame); rim.rotation.x = Math.PI / 2; c.add(rim);   // the clock, stopped
+{ const c = new THREE.Group(); const face = std({ color: 0xe8e2d0, roughness: 0.5 }); BO_SURF.push([face, face.color.clone()]); c.add(new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.04, 24), face)); const rim = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.015, 6, 24), MC.frame); rim.rotation.x = Math.PI / 2; c.add(rim);   // the clock, stopped
   for (const [l, a] of [[0.11, 0.6], [0.14, 3.5]]) { const h = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.01, l), MC.frame); h.position.set(Math.sin(a) * l / 2, 0.025, Math.cos(a) * l / 2); h.rotation.y = a; c.add(h); }
   c.rotation.z = Math.PI / 2; c.position.set(BOX.x1 - 0.1, 1.95, 11.4); stage.add(c); }
-const boLamp = { l: new THREE.PointLight(0xffc98a, 3.6, 8, 1.0), bulb: null, f: 1, next: 0 };
+// (user 2026-12-17) the lamp is on until you first walk in through the door: then it flickers twice and dies for good (save key boxLampOut),
+// and the lit vent in the ceiling is all you can see. Coming down the ladder from the duct does not set it off.
+const boLamp = { l: new THREE.PointLight(0xffc98a, 3.6, 8, 1.0), bulb: null, f: 1, next: 0, out: !!(window.SCF_SAVE && window.SCF_SAVE.get('boxLampOut')), dying: -1, wasIn: true };
+if (boLamp.out) boDark(0.3);
+const BO_DIE = [[0.14, 0], [0.22, 1], [0.34, 0], [0.62, 0.9], [0.7, 0.25], [0.78, 0]];   // (t, level) from the moment you step in: off, on, off, on, out
+function boLampState(dt) {
+  const p = player.pos, inside = inR(BOX, p.x, p.z) && player.mode === 'walk' && !inDuctY(p.y);
+  if (!boLamp.out && boLamp.dying < 0 && inside && !boLamp.wasIn) { boLamp.dying = 0; boLamp.out = true; if (window.SCF_SAVE) window.SCF_SAVE.set('boxLampOut', true); }
+  boLamp.wasIn = inR(BOX, p.x, p.z);   // (on the ladder, or anywhere in the room, counts as already in)
+  if (boLamp.dying >= 0) { boLamp.dying += dt; let f = 1; for (const [t, v] of BO_DIE) if (boLamp.dying >= t) f = v; if (boLamp.dying >= BO_DIE[BO_DIE.length - 1][0]) boLamp.dying = -1; boDark(0.3 + 0.7 * f); return f; }
+  return boLamp.out ? 0 : boLamp.f;
+}
 { vbox(-4.6 - 0.004, -4.6 + 0.004, 1.9, BOX.c, 12.0 - 0.004, 12.0 + 0.004, MC.frame); const shade = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.12, 16, 1, true), std({ color: 0x2e4a3a, side: THREE.DoubleSide, roughness: 0.6 })); shade.position.set(-4.6, 1.86, 12.0); stage.add(shade);
   boLamp.bulb = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), std({ color: 0xffffff, emissive: 0xffd09a, emissiveIntensity: 2 })); boLamp.bulb.position.set(-4.6, 1.8, 12.0); stage.add(boLamp.bulb);
   boLamp.l.position.set(-4.6, 1.76, 12.0); stage.add(boLamp.l); }
@@ -785,11 +800,15 @@ function apply(H) {   // grille angle and ladder drop from H.t, H.lt
   H.ladder.visible = H.lt > 0; H.ladder.position.y = H.floorY + (1 - e) * (H.len - 0.05);
 }
 function pulseHatches(t) {   // both vents, at either end of the duct: a faint slow shimmer on the grille, never bright
-  for (const H of hatches) { const k = 0.5 + 0.5 * Math.sin(t * 2.1 + (H.id === 'cinema' ? 1.3 : 0)); const gi = 0.05 + 0.17 * k * k; for (const m of H.glow) m.emissiveIntensity = gi; }
+  for (const H of hatches) { const k = 0.5 + 0.5 * Math.sin(t * 2.1 + (H.id === 'cinema' ? 1.3 : 0)); const gi = H.id === 'cinema' ? 0.7 + 0.15 * k : 0.05 + 0.17 * k * k; for (const m of H.glow) m.emissiveIntensity = gi; }
 }
 const H1 = makeHatch('store', VENT.x, VENT.z, CEIL, 0, [0, -1], 0, 'storeVent');        // climb facing the EXIT wall; at the top, crawl off away from it
 const H2 = makeHatch('cinema', HATCH2.x, HATCH2.z, BOX.c, 0, [0, 1], -Math.PI / 2, 'cinemaVent');  // in the box office; at the top, crawl back east
 H1.into = [VENT.x, VENT.z - 0.36]; H2.into = [HATCH2.x + 0.36, HATCH2.z];
+// (user 2026-12-17) a bright work lamp in the duct just over the box office vent: light spills down through the grille into the dark room
+{ const y1 = DUCT_Y + DUCT_H, b = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), std({ color: 0xffffff, emissive: 0xffe2b0, emissiveIntensity: 3.2 })); b.position.set(HATCH2.x + 0.2, y1 - 0.035, HATCH2.z); stage.add(b);
+  const cage = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.045, 8, 1, true), new THREE.MeshStandardMaterial({ color: 0x2b2b2b, wireframe: true })); cage.position.copy(b.position); stage.add(cage);
+  const l = new THREE.PointLight(0xffdcae, 1.8, 1.1, 1.2); l.position.set(HATCH2.x + 0.1, DUCT_Y + 0.17, HATCH2.z); stage.add(l); }
 
 /* ------------------------------------------------------------------ */
 /* the two things you can take                                         */
@@ -960,12 +979,15 @@ addEventListener('resize', resize);
 /* ------------------------------------------------------------------ */
 let small = !!(window.SCF_SAVE && window.SCF_SAVE.get('small')), scaleK = small ? 0.42 : 1, PR, H_STAND, H_CROUCH, EYE;
 function setScale(k) { scaleK = k; const PS = PS0 * k; PR = Math.min(0.28 * PS, 0.11); H_STAND = 1.7 * PS; H_CROUCH = 0.86 * PS; EYE = 0.1 * PS; }   // (full size, slim enough to pass along a row of seats and to take the booth's steep stair)
-// In the cinema you are full size (1.7 m, over the seat backs), however small you came down the duct; on a ladder, as you were (to fit the duct);
+// In the cinema you are full size (1.5 m since 2026-12-18, was 1.7: still over the seat backs), however small you came down the duct; on a ladder, as you were (to fit the duct);
 // back to that size again walking off down the dark corridor behind the exit door, before it hands you over to the river hall.
-const CINE_K = 1 / PS0;
+// The size gun works in here on its own: cineSmall (0.42 of the cinema size), forgotten once you leave; it does not touch the size you are outside (small / the save).
+const CINE_K = 0.88 / PS0;
+let cineSmall = false;
+const inCinema = () => { const p = player.pos; return p.x < -0.3 && player.mode === 'walk' && !inDuctY(p.y); };
 function sizeTarget() {
-  const base = small ? 0.42 : 1, p = player.pos; if (!(p.x < -0.3 && player.mode === 'walk' && !inDuctY(p.y))) return base;
-  const w = cinemaW(); return w > 0 ? CINE_K + (base - CINE_K) * sstep(2.0, DCW0 - 0.8, w) : CINE_K;
+  const base = small ? 0.42 : 1; if (!inCinema()) return base;
+  const ck = CINE_K * (cineSmall ? 0.42 : 1), w = cinemaW(); return w > 0 ? ck + (base - ck) * sstep(2.0, DCW0 - 0.8, w) : ck;
 }
 setScale(scaleK);
 const player = { pos: new V3(), vel: new V3(), yaw: 0, pitch: 0, h: H_STAND, crouch: false, onGround: false, ground: 0, bob: 0, camY: 0, mode: 'walk', lad: null };
@@ -1000,6 +1022,7 @@ function stepPlayer(dt) {
 }
 const GR_SCENE = { THREE, scene: stage, camera };   // for the grapple launcher (js/grapple.js)
 function updatePlayer(dt) {
+  { const p = player.pos; if (cineSmall && (p.x >= -0.3 || inDuctY(p.y))) cineSmall = false; const lc = on && inCinema(); if (lc !== updatePlayer.lc) { updatePlayer.lc = lc; if (window.SizeGun) window.SizeGun.refresh(); } }   // left the cinema: its size gun state goes
   { const kt = sizeTarget(), rate = Math.max(kt, scaleK) > 1.2 ? 3.2 : 1.6; if (scaleK !== kt) setScale(Math.abs(kt - scaleK) < dt * rate ? kt : scaleK + Math.sign(kt - scaleK) * dt * rate); }
   if (window.SCF_PULL && SCF_PULL(GR_SCENE, player.pos, dt, player.vel, player.h)) { if (player.mode === 'ladder') { player.mode = 'walk'; player.lad = null; } player.onGround = false; player.ground = 0; return; }   // the grapple launcher's line has you (js/grapple.js)
   if (window.SCF_NOCLIP && SCF_NOCLIP()) { if (player.mode === 'ladder') { player.mode = 'walk'; player.lad = null; } SCF_FLY(player.pos, player.yaw, player.pitch, dt, player.vel, 3.0); player.onGround = false; player.ground = 0; player.h = H_STAND; return; }   // Admin settings: Noclip / Free fly
@@ -1055,13 +1078,15 @@ function ductStep() {   // after each step: the duct's walls, and its open vents
   for (const H of hatches) if (H.lt >= 1 && Math.hypot(p.x - H.x, p.z - H.z) < HATCH_HW - PR * 0.5) { mountLadder(H, ladTop(H)); ladLock = !!keys.KeyW; return; }
 }
 window.__storeSize = {
+  local() { return on && inCinema(); },   // in the cinema the size gun changes cineSmall only (js/sizegun.js asks this first)
+  small() { return this.local() ? cineSmall : small; },
   can(toSmall) {
     if (!on) return false; if (toSmall) return true;
-    const p = player.pos, r = 0.28 * PS0 * 0.9, h = 1.7 * PS0; if (ceilAt(p.x, p.z, p.y) - p.y < h + 0.02) return false;   // no growing in the duct
+    const lc = this.local(), p = player.pos, r = Math.min(0.28 * PS0 * (lc ? CINE_K : 1), 0.11) * 0.9, h = 1.7 * PS0 * (lc ? CINE_K : 1); if (ceilAt(p.x, p.z, p.y) - p.y < h + 0.02) return false;   // no growing in the duct
     for (const s of solids) { if (s.y1 <= p.y + 0.02 || s.y0 >= p.y + h) continue; const cx = clamp(p.x, s.x0, s.x1), cz = clamp(p.z, s.z0, s.z1); if ((p.x - cx) * (p.x - cx) + (p.z - cz) * (p.z - cz) < r * r) return false; }
     return true;
   },
-  apply(toSmall) { small = toSmall; },
+  apply(toSmall) { if (this.local()) cineSmall = toSmall; else small = toSmall; },
 };
 if (SOLO && !window.__sizeGunScene) window.__sizeGunScene = window.__storeSize;
 
@@ -1360,7 +1385,7 @@ function frame(now) {
   }
   if (now >= boLamp.next) { const r = Math.random(); boLamp.f = r < 0.25 ? 0.1 + Math.random() * 0.3 : 0.75 + Math.random() * 0.3; boLamp.next = now + (boLamp.f < 0.5 ? 40 + Math.random() * 120 : 300 + Math.random() * 2200); }
   if (cdoor.open && cdoor.t < 1) { cdoor.t = Math.min(1, cdoor.t + dt / 0.8); cdoor.pivot.rotation.y = 1.5 * (1 - Math.pow(1 - cdoor.t, 3)); }
-  boLamp.l.intensity = 3.6 * boLamp.f; boLamp.bulb.material.emissiveIntensity = 2 * boLamp.f;
+  { const f = boLampState(dt); boLamp.l.intensity = 3.6 * f; boLamp.bulb.material.emissiveIntensity = 2 * f; boLamp.bulb.material.color.setHex(f > 0 ? 0xffffff : 0x3a3632); }
   if (player.pos.x < -0.3 && !booth.ownsScreen() && (frame.scrT = (frame.scrT || 0) + dt) > 0.08) { frame.scrT = 0; paintScreen(); scrLight.intensity = SCR_I * (0.85 + Math.random() * 0.3); }
   { const p = player.pos, big = inR(HALL, p.x, p.z) || (inR(CORR, p.x, p.z) && p.z < HALL.z1) || booth.inside(p), fd = big ? 0.016 : p.x < -0.3 && !inDuctY(p.y) ? 0.06 : 0.13;   // the haze: thick in the shop, thinner in the cinema, thin in the big hall
     stage.fog.density += (fd - stage.fog.density) * Math.min(1, dt * 1.5); }

@@ -762,6 +762,44 @@ const mazeMat = new THREE.ShaderMaterial({
   }`,
 });
 const mazePipeMat = mazeMat.clone(); mazePipeMat.uniforms = mazeUni; mazePipeMat.side = THREE.BackSide;
+// motion-sensor lamps in the maze (user 2026-12-17): one in the ceiling of every cell but the gun's dead end, dark until you come near,
+// then they flick on, and go out a while after you have gone; the rest of the maze keeps its dim baked light. uSL[cell] = (lamp x, lamp z, its light, light spilling in from open cells next door)
+const SENS = { n: MZ.NX * MZ.NZ, at: [], nb: [], k: [], on: [], t: [], hold: [], R: 0.62, HOLD: 3, ids: null, dirty: true, off: true };   // off: the ceiling sensor lights are not used for now (user 2026-12-17 asked for a headlamp look instead); true -> false brings them back
+const sensUni = { uSL: { value: Array.from({ length: MZ.NX * MZ.NZ }, () => new THREE.Vector4(0, 0, 0, 0)) }, uSY: { value: MZ.y1 - 0.02 }, uSH: { value: 0 }, uHD: { value: new THREE.Vector3(0, 0, -1) }, uHK: { value: 0 } };
+// the headlamp in the maze (user 2026-12-17): no lamp is worn or seen, only its light, a soft cone thrown from your eyes along your view (uHD), uHK = on 0..1
+const mazeLitMat = new THREE.ShaderMaterial({
+  uniforms: Object.assign({}, mazeUni, sensUni),
+  vertexShader: `attribute vec3 light; attribute float cellId; varying vec3 vW; varying vec3 vN; varying vec3 vC; varying float vCell;
+  void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); vC = light; vCell = cellId; gl_Position = projectionMatrix * viewMatrix * w; }`,
+  fragmentShader: `uniform float uTime; uniform vec3 uCam; uniform vec4 uSL[${MZ.NX * MZ.NZ}]; uniform float uSY; uniform float uSH; uniform vec3 uHD; uniform float uHK; varying vec3 vW; varying vec3 vN; varying vec3 vC; varying float vCell; ${CAUSTIC}
+  void main(){
+    vec3 n = abs(vN);
+    vec2 q = n.y > 0.5 ? vW.xz : (n.x > 0.5 ? vW.zy : vW.xy);
+    vec2 t = q / 0.05, f = fract(t), id = floor(t);
+    float tile = step(0.07, f.x) * step(0.07, f.y);
+    float h = fract(sin(dot(id, vec2(127.1, 311.7))) * 43758.5453);
+    vec3 tc = mix(vec3(0.62, 0.80, 0.76), vec3(0.36, 0.70, 0.68), step(0.88, h)) * (0.88 + 0.22 * h);
+    vec3 base = mix(vec3(0.26, 0.36, 0.34), tc, tile);
+    float c = caus(vW.xz * 0.9 + vW.y * 0.4, uTime * 0.5);
+    vec3 col = base * vC * (1.0 + 1.6 * c);
+    vec4 s = uSL[int(vCell + 0.5)];
+    if (s.z + s.w > 0.001) {
+      vec3 Lp = vec3(s.x, uSY, s.y) - vW; float d = length(Lp);
+      float a = 1.0 / (1.0 + d * d * 9.0), ndl = max(dot(normalize(vN), Lp / max(d, 1e-4)), 0.0);
+      col += base * vec3(1.0, 0.95, 0.84) * (s.z * a * (0.15 + 1.1 * ndl) * 0.75 + s.w * 0.1) * (1.0 + 0.5 * c);
+    }
+    float fog = 1.0 - exp(-distance(uCam, vW) * 1.3);
+    float hs = 0.0;
+    if (uHK > 0.001) {
+      vec3 Hp = vW - uCam; float hd = length(Hp); vec3 Hn = Hp / max(hd, 1e-4);
+      float cs = dot(Hn, uHD), cone = smoothstep(0.80, 0.95, cs) + 0.18 * smoothstep(0.45, 0.80, cs);   // a bright middle and a weak spill round it
+      float ha = 1.0 / (1.0 + hd * hd * 2.2), hl = max(dot(normalize(vN), -Hn), 0.0);
+      col += base * vec3(1.0, 0.96, 0.88) * uHK * cone * ha * (0.2 + 0.8 * hl) * 1.25 * (1.0 + 0.4 * c);
+      hs = uHK * smoothstep(0.7, 0.98, cs);   // the water in the beam catches a little of it
+    }
+    gl_FragColor = vec4(mix(col, vec3(0.004, 0.032, 0.034) + vec3(0.018, 0.042, 0.04) * uSH + vec3(0.02, 0.045, 0.042) * hs, fog), 1.0);
+  }`,
+});
 PF = makePoolFlood({ wet: TUN.map((t) => t.ix ? [Math.min(t.mx, t.mx + t.ix * TLEN) - 0.1, Math.max(t.mx, t.mx + t.ix * TLEN) + 0.1, t.mz - 0.9, t.mz + 0.9] : [t.mx - 0.9, t.mx + 0.9, Math.min(t.mz, t.mz + t.iz * TLEN) - 0.1, Math.max(t.mz, t.mz + t.iz * TLEN) + 0.1]), scene, camera, addCollider, std, RX, H, Z0, Z1, Z2, WATER_Y, PX, PZ0, PZ1, PSTEP, PSHALLOW, PDEEP, CAUSTIC, mazeMat, SAVE: window.SCF_SAVE || { get: () => undefined, set() {} },
   lampXZ: [LAMP1, LAMP2, LAMP3], door: SDOOR, hole: CEIL_HOLE, ceilMat: poolCeilMat, pixelRatio: () => renderer.getPixelRatio(),
   audio: () => (AC ? { AC, out: acOut, rev: acRev } : null),
@@ -809,8 +847,8 @@ let pfFade = 0;
     return [r, g, b];
   };
   // geometry: every face belongs to one cell and faces into it, finely split so the baked light comes out smooth
-  const P = [], N = [], Lc = [], col = [];
-  const tri = (a, b, c, n, cell) => { for (const v of [a, b, c]) { P.push(v[0], v[1], v[2]); N.push(n[0], n[1], n[2]); Lc.push(...lightAt(v[0], v[1], v[2], cell)); } };
+  const P = [], N = [], Lc = [], col = [], Cid = [];
+  const tri = (a, b, c, n, cell) => { for (const v of [a, b, c]) { P.push(v[0], v[1], v[2]); N.push(n[0], n[1], n[2]); Lc.push(...lightAt(v[0], v[1], v[2], cell)); Cid.push(cell); } };
   const quad = (o, u, v, n, cell, seg = 4) => {   // o + s*u + t*v, s,t in [0,1]; wound so its front faces along n
     const at = (s, t) => [o[0] + u[0] * s + v[0] * t, o[1] + u[1] * s + v[1] * t, o[2] + u[2] * s + v[2] * t];
     const cr = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], flip = cr[0] * n[0] + cr[1] * n[1] + cr[2] * n[2] < 0;
@@ -879,8 +917,13 @@ let pfFade = 0;
     quad([bx + WH, y0, bz + WH], [0, 0, T], [0, H2, 0], [-1, 0, 0], b, 1);
   }
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); geo.setAttribute('light', new THREE.Float32BufferAttribute(Lc, 3));
-  add(geo, mazeMat, 0, 0, 0, { cast: false, recv: false });
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); geo.setAttribute('light', new THREE.Float32BufferAttribute(Lc, 3)); geo.setAttribute('cellId', new THREE.Float32BufferAttribute(Cid, 1));
+  add(geo, mazeLitMat, 0, 0, 0, { cast: false, recv: false });
+  // the sensor lamps: only their light, no lamp to be seen (user 2026-12-17: no models on the ceiling); each sits in the ceiling of its cell
+  {
+    for (let c = 0; c < NX * NZ; c++) { SENS.nb[c] = nbrs(c); SENS.k[c] = 0; SENS.on[c] = false; SENS.t[c] = 0; SENS.hold[c] = 0; SENS.at[c] = c === far ? null : [cx(c), cz(c)]; }
+    SENS.ids = []; for (let c = 0; c < NX * NZ; c++) if (SENS.at[c]) SENS.ids.push(c);
+  }
   { const cp = []; for (let k = 0; k < col.length; k += 4) { const [a, b, c, d] = col.slice(k, k + 4); cp.push(...a, ...b, ...c, ...a, ...c, ...d); }
     const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(cp, 3)); addCollider(cg, null); }
   // the pipe from the pool wall to the maze
@@ -931,6 +974,32 @@ let pfFade = 0;
     // the opening is wide enough for you at your usual size, and for the shrunk you
   }
 })();
+// the sensor lamps: the one in the cell you are in, and those of open cells next door once you come within SENS.R of them, flick on;
+// each stays on SENS.HOLD seconds after you are gone, then fades out
+function updateMazeLamps(dt) {
+  if (!SENS.ids) return;
+  const cp = camera.position, { C, NX, NZ, x0, z0 } = MZ, U = sensUni.uSL.value;
+  let here = -1;
+  if (cp.y > MZ.y0 - 0.3 && cp.y < MZ.y1 + 0.3 && cp.x > x0 && cp.x < x0 + NX * C && cp.z > z0 && cp.z < z0 + NZ * C) here = Math.floor((cp.z - z0) / C) * NX + Math.floor((cp.x - x0) / C);
+  const inPipe = here < 0 && cp.z > PZ1 - 0.3 && cp.z <= z0 + 0.05 && Math.abs(cp.x - GR.x) < 0.45 && Math.abs(cp.y - GR.y) < 0.5;   // coming in down the pipe: the first lamp sees you
+  camera.getWorldDirection(sensUni.uHD.value);
+  sensUni.uHK.value += ((here >= 0 || inPipe ? 1 : 0) - sensUni.uHK.value) * Math.min(1, dt * 4);   // the headlamp: on in the maze and the pipe into it
+  if (SENS.off) return;
+  let ch = false;
+  for (let c = 0; c < SENS.n; c++) {
+    const a = SENS.at[c]; if (!a) continue;
+    const see = c === here || (here >= 0 && SENS.nb[here].includes(c) && Math.hypot(cp.x - a[0], cp.z - a[1]) < SENS.R) || (inPipe && c === MZ.IN && Math.hypot(cp.x - a[0], cp.z - a[1]) < SENS.R + 0.25);
+    if (see) { SENS.hold[c] = SENS.HOLD; if (!SENS.on[c]) { SENS.on[c] = true; SENS.t[c] = 0; } } else if (SENS.on[c] && (SENS.hold[c] -= dt) <= 0) SENS.on[c] = false;
+    let k = SENS.k[c];
+    if (SENS.on[c]) { const t = (SENS.t[c] += dt); k = t < 0.06 ? 0.9 : t < 0.14 ? 0.08 : t < 0.2 ? 0.7 : t < 0.27 ? 0.15 : Math.min(1, 0.6 + (t - 0.27) * 3); }   // a click and a stutter, then full
+    else k = Math.max(0, k - dt / 1.2);
+    if (k !== SENS.k[c]) { SENS.k[c] = k; ch = true; }
+  }
+  if (!ch && !SENS.dirty) return;
+  SENS.dirty = false;
+  for (let c = 0; c < SENS.n; c++) { let sp = 0; for (const b of SENS.nb[c]) sp += SENS.k[b]; const a = SENS.at[c]; U[c].set(a ? a[0] : 0, a ? a[1] : 0, SENS.k[c], Math.min(1, sp * 0.5)); }
+  sensUni.uSH.value = here >= 0 ? Math.max(SENS.k[here], U[here].w * 0.5) : 0;
+}
 // under the shaft's mouth and in it: drawn into the middle, the way water rising up a pipe would take you
 function shaftAssist(dt) {
   const p = player.pos; if (!player.swim || !(RH.inShaft(p.x, p.y, p.z) || RH.underShaft(p.x, p.y, p.z))) return;
@@ -1316,7 +1385,7 @@ function roomAt(y, k) {
   _box.makeEmpty(); _box.expandByPoint(_seg.start); _box.expandByPoint(_seg.end); _box.min.addScalar(-_capR); _box.max.addScalar(_capR);
   bvh.shapecast(capTest); return !_capBlocked && !segPierced();
 }
-window.__pr = { player, RH, climbOut, get ptl() { return PTL; } };   // a handle for testing from the console
+window.__pr = { player, RH, climbOut, sens: SENS, get ptl() { return PTL; }, get mirror() { return !!(MIR && MIR.on); }, get pool() { return inPool(); }, get gRead() { return gRead; } };   // pool + gRead: js/levelobj.js explore objective   // a handle for testing from the console
 window.__sizeGunScene = {
   can(toSmall) {
     if (awayStore) return !!window.__storeSize && window.__storeSize.can(toSmall);   // in the cinema, that scene has the say
@@ -1523,8 +1592,8 @@ window.SCF_LEFTBUSY = () => held >= 0;
 function holdBall(dt) {
   if (held < 0) return; camera.getWorldDirection(_cd); const c = camera.position, o = held * 3;
   const rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
-  const sk = scaleK; bscl[held] = sk;   // shrunk, the ball in your hand shrinks with you
-  const tx = c.x + (_cd.x * 0.32 - rx * 0.17) * sk, ty = c.y + (_cd.y * 0.32 - 0.12) * sk, tz = c.z + (_cd.z * 0.32 - rz * 0.17) * sk,   // in the left hand (user 2026-12-14): the right keeps its item
+  const sk = scaleK; bscl[held] = sk; const sd = MIR && MIR.on ? -1 : 1;   // the mirror pool shows you left-right swapped: there the left hand is on the body's right (user 2026-12-16)   // shrunk, the ball in your hand shrinks with you
+  const tx = c.x + (_cd.x * 0.32 - rx * 0.17 * sd) * sk, ty = c.y + (_cd.y * 0.32 - 0.12) * sk, tz = c.z + (_cd.z * 0.32 - rz * 0.17 * sd) * sk,   // in the left hand (user 2026-12-14): the right keeps its item
     k = heldSnap ? 1 : 1 - Math.exp(-22 * dt); heldSnap = false;
   bp[o] += (tx - bp[o]) * k; bp[o + 1] += (ty - bp[o + 1]) * k; bp[o + 2] += (tz - bp[o + 2]) * k; bv[o] = bv[o + 1] = bv[o + 2] = 0;
 }
@@ -2056,7 +2125,7 @@ const grade = new ShaderPass({
   float hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
   void main(){
     vec2 uv = vUv;
-    uv += uUnder * 0.0024 * vec2(sin(uv.y * 17.0 + uTime * 1.6), cos(uv.x * 14.0 + uTime * 1.3));
+    uv += uUnder * 0.0014 * vec2(sin(uv.y * 17.0 + uTime * 1.6), cos(uv.x * 14.0 + uTime * 1.3));
     vec2 c = uv - 0.5; float r2 = dot(c, c);
     vec2 d = c * (0.0006 + r2 * 0.005);
     vec3 col = vec3(texture2D(tDiffuse, uv - d).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv + d).b);
@@ -2064,13 +2133,15 @@ const grade = new ShaderPass({
       vec2 o = (0.0011 + r2 * 0.004) * vec2(1.0, 1.6) * uUnder; vec3 s = vec3(0.0);
       s += texture2D(tDiffuse, uv + vec2(o.x, 0.0)).rgb + texture2D(tDiffuse, uv - vec2(o.x, 0.0)).rgb + texture2D(tDiffuse, uv + vec2(0.0, o.y)).rgb + texture2D(tDiffuse, uv - vec2(0.0, o.y)).rgb;
       s += texture2D(tDiffuse, uv + o * 0.7).rgb + texture2D(tDiffuse, uv - o * 0.7).rgb + texture2D(tDiffuse, uv + vec2(o.x, -o.y) * 0.7).rgb + texture2D(tDiffuse, uv + vec2(-o.x, o.y) * 0.7).rgb;
-      col = mix(col, (col * 2.0 + s) / 10.0, 0.85 * uUnder);
+      col = mix(col, (col * 2.0 + s) / 10.0, 0.6 * uUnder);
     }
     float l = dot(col, vec3(0.299, 0.587, 0.114));
     col = mix(vec3(l), col, 0.95);
     col *= vec3(0.91, 1.02, 0.93);                                   // green cast of the reference
     col = col * 0.965 + vec3(0.010, 0.030, 0.019) * (1.0 - uDark);   // lifted, tinted blacks
-    col = mix(col, col * vec3(0.55, 0.98, 1.02) + vec3(0.0, 0.025, 0.035), uUnder);
+    // (user 2026-12-17: the flat teal layer over the whole screen is gone: the water's colour comes from the water itself, js/poolflood.js;
+    //  under water only a camera-like grade: a little less saturation, the room's green cast taken back out)
+    col = mix(col, mix(vec3(dot(col, vec3(0.299, 0.587, 0.114))), col, 0.8) * vec3(1.05, 0.96, 1.06), uUnder);
     col = mix(vec3(dot(col, vec3(0.299, 0.587, 0.114))), col, 1.0 + 0.22 * uHappy) * (1.0 + 0.12 * uHappy);   // a brighter, friendlier start
     col = mix(col, vec3(dot(col, vec3(0.299, 0.587, 0.114))), uGray);              // colour drains with every ball the tunnels take
     col = mix(col, col * col * (3.0 - 2.0 * col), uGray * 0.35);
@@ -2201,20 +2272,8 @@ PF.patchMaterials(scene);   // under the water when the hall floods: tinted by t
   scene.remove(cubeCam);
 }
 // the mirror pool: the glass at the end of the low pink tube, in the right-hand frame by the back wall
-// the man from the ball pit (the story map): in the mirror he sits on the sun lounger, looking at the water; in the real room the lounger is
-// empty. He is gone when you get close. Never explained.
-const MIR_MAN = (() => {
-  const g = new THREE.Group(), m = std({ color: 0x8a8682, roughness: 0.8 }), L = LOUNGER, y = L.seatY + 0.02, z = L.seatZ + 0.05;
-  const part = (geo, x, yy, zz, rx) => { const p = new THREE.Mesh(geo, m); p.position.set(x, yy, zz); if (rx) p.rotation.x = rx; g.add(p); };
-  part(new THREE.BoxGeometry(0.34, 0.16, 0.42), L.x, y + 0.08, z - 0.05);   // hips and thighs
-  for (const sx of [-0.09, 0.09]) { part(new THREE.BoxGeometry(0.12, 0.14, 0.5), L.x + sx, y + 0.07, z - 0.5); part(new THREE.BoxGeometry(0.11, 0.08, 0.2), L.x + sx, y + 0.05, z - 0.8); }   // legs out along the seat
-  part(new THREE.BoxGeometry(0.38, 0.55, 0.22), L.x, y + 0.42, z + 0.18, -0.35);   // the body, leaning back a little
-  for (const sx of [-0.23, 0.23]) part(new THREE.BoxGeometry(0.09, 0.42, 0.1), L.x + sx, y + 0.32, z + 0.08, -0.6);
-  part(new THREE.SphereGeometry(0.115, 10, 8), L.x, y + 0.82, z + 0.32);   // the head, toward the pool
-  return g;
-})();
 MIR = buildMirror({ renderer, scene, camera, a: 4.195, disc: [4.195, 0.62, -2.0], skip: [causticMat], waters: [waterTop, waterUnder], glass: M.glass, discReflect: 'stare',
-  pool: { x0: -PX, x1: PX, z0: PZ0, z1: PZ1, y0: PBOT, y1: WATER_Y }, extra: [MIR_MAN], extraAt: [LOUNGER.x, 0, LOUNGER.seatZ] });
+  pool: { x0: -PX, x1: PX, z0: PZ0, z1: PZ1, y0: PBOT, y1: WATER_Y } });
 MIR.live(BGFX);   // the ball launcher's flying balls, in the PS2 picture too
 // The ball launcher (js/ballgun.js, user 2026-12-14) lies on the deck of the mirror pool only: on the far side of the pool from the lounger,
 // on its side, funnel toward the water. In the real room there is nothing there. Taken once (Equip.found), it is gone from the deck.
@@ -2422,6 +2481,7 @@ function frame(now) {
     for (let i = 0; i < n; i++) ballStep(dt / n);
   }
   PF.update(dt, time);
+  updateMazeLamps(dt);
   if (PF.flooding()) {   // the balls float up with the water as it reaches them
     const L = PF.level();
     for (let i = 0; i < NB; i++) if (bsleep[i] && !bfix[i] && bp[i * 3 + 1] - BR < L && bp[i * 3 + 1] > L - 1.5 && Math.abs(bp[i * 3]) < RX && bp[i * 3 + 2] > Z0 && bp[i * 3 + 2] < Z2) wake(i);

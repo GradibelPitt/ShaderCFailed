@@ -750,7 +750,8 @@ function stepLeave(dt) {
   const yaw = Math.atan2(P.n.x, P.n.z); let dy = yaw - player.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); player.yaw += dy * Math.min(1, dt * 4); player.pitch *= 1 - Math.min(1, dt * 4);
   U.uAll.value = sstep(0.5, 1.2, t) * 0.6;
   white.style.opacity = String(sstep(0.6, 1.6, t));
-  if (t > 1.7 && !leaving.went) { leaving.went = true; if (window.scfGo) window.scfGo(P.url, { bg: P.id === 'hub' ? '#fff' : '#000' }); else location.href = P.url; }
+  if (t > 1.7 && !leaving.went) { leaving.went = true; if (P.id === 'moon') { try { sessionStorage.setItem('scfResume', JSON.stringify({ k: 'moon', to: 'moonstation.html', t: Date.now() })); } catch (e) {} }   // (user 2026-12-18) back where you left the station, in the car if you were driving (js/resume.js)
+  if (window.scfGo) window.scfGo(P.url, { bg: P.id === 'hub' ? '#fff' : '#000' }); else location.href = P.url; }
 }
 
 /* ---------------------------------------------------------------- */

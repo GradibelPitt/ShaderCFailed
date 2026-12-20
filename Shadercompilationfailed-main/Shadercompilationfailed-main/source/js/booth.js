@@ -5,7 +5,7 @@
 // voice as the one in the pool hall's tunnels, every time).
 // After the fourth reel the whole window, not the screen, goes to static. Then, through the same glass, from the same height,
 // the pool hall seen from above: a man at the far side of the ball pit, throwing balls up at you, one after another.
-// Press the button in time with his throws. Three rounds (steady, faster, long-short-short); two mistakes allowed in each.
+// Press the button in time with his throws. One round of six steady throws (user 2026-12-19); two mistakes allowed.
 // Lose the beat: the view tears back to static, the hall returns, the console offers a retry (from the round you lost).
 // Keep it: he stops, looks up at you, and the pool hall drops to bare grey boxes (the simulation failing to compile) before the hall
 // comes back (save key boothSync; the cinema's breach, SCF_BREACH 'cinema'). Then, on the big screen's grey still, he climbs out of the
@@ -204,6 +204,32 @@ export function buildBooth(C) {
   { const w = WIN.x1 - WIN.x0, h = WIN.y1 - WIN.y0;
     const g = new THREE.Mesh(new THREE.PlaneGeometry(w, h), glassMat); g.position.set(SX, (WIN.y0 + WIN.y1) / 2, HALL.z0 - 0.01); g.rotation.y = Math.PI; g.renderOrder = 2; stage.add(g);   // faces the booth
     const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshPhysicalMaterial({ color: 0x0b0f14, roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.45, depthWrite: false })); o.position.set(SX, (WIN.y0 + WIN.y1) / 2, HALL.z0 + 0.01); stage.add(o); }   // and the hall
+  // this round's balls, marked on the glass where you look (user 2026-12-17): a tick for each one caught, a cross for each one missed, a dim ring for the ones still to come.
+  // The console's green/red lamps stay as they are; this repeats them big on the glass, only while a round runs.
+  // Pixel art (user 2026-12-17): each mark is a 12x12 sprite drawn cell by cell on a tiny canvas and shown with nearest filtering, so the pixels stay square.
+  const PX = {
+    tick: ['............','..........##','.........###','........###.','.......###..','##....###...','###..###....','.#####......','..####......','...##.......','............','............'],
+    cross: ['............','.##......##.','.###....###.','..###..###..','...######...','....####....','....####....','...######...','..###..###..','.###....###.','.##......##.','............'],
+    ring: ['............','............','....####....','...#....#...','..#......#..','..#......#..','..#......#..','..#......#..','...#....#...','....####....','............','............'],
+  };
+  const MK = { cell: 16, sig: '' };
+  MK.cw = MK.cell * 6; MK.ch = MK.cell;
+  MK.tex = cTex(MK.cw, MK.ch, () => {});
+  MK.tex.magFilter = THREE.NearestFilter; MK.tex.minFilter = THREE.NearestFilter; MK.tex.generateMipmaps = false;
+  MK.mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.96 * MK.ch / MK.cw), new THREE.MeshBasicMaterial({ map: MK.tex, transparent: true, depthWrite: false, toneMapped: false }));
+  MK.mesh.position.set(SX, WIN.y1 - 0.14, HALL.z0 - 0.03); MK.mesh.rotation.y = Math.PI; MK.mesh.renderOrder = 3; MK.mesh.visible = false; stage.add(MK.mesh);
+  function paintMarks(list) {   // list: 0 to come, 1 caught, 2 missed
+    const g = MK.tex.userData.g, C = MK.cell, n = list.length, x0 = Math.round((MK.cw - n * C) / 2);
+    g.clearRect(0, 0, MK.cw, MK.ch);
+    list.forEach((k, i) => {
+      const art = k === 1 ? PX.tick : k === 2 ? PX.cross : PX.ring, col = k === 1 ? '#3aff6a' : k === 2 ? '#ff2a1a' : '#4a4638', ox = x0 + i * C + 2, oy = 2;
+      for (let y = 0; y < 12; y++) for (let x = 0; x < 12; x++) if (art[y][x] === '#') {   // a dark one-pixel outline, then the colour
+        g.fillStyle = 'rgba(0,0,0,0.8)'; g.fillRect(ox + x - 1, oy + y - 1, 3, 3); }
+      g.fillStyle = col;
+      for (let y = 0; y < 12; y++) for (let x = 0; x < 12; x++) if (art[y][x] === '#') g.fillRect(ox + x, oy + y, 1, 1);
+    });
+    MK.tex.needsUpdate = true;
+  }
 
   /* ---------------------------------------------------------------- */
   /* sound                                                             */
@@ -300,7 +326,7 @@ export function buildBooth(C) {
   /* the game                                                          */
   /* ---------------------------------------------------------------- */
   // three rounds, always the same: steady, faster, then long-short-short
-  const ROUNDS = [Array(6).fill(1.6), Array(6).fill(1.15), [1.5, 0.75, 0.75, 1.5, 0.75, 0.75]];   // 6 balls a round (user 2026-12-16)
+  const ROUNDS = [Array(6).fill(1.6)];   // one round of 6 balls and it is won (user 2026-12-19; was three rounds of 6, 18 in all)
   // Forgiving (the user: roughly in time is enough): a press anywhere from WINDOW before he lets go to WINDOW after the ball hits the glass
   // takes the earliest throw still open; a press far from any throw (STRAY) is a mistake; more than ALLOW mistakes in a round and it is lost.
   const WINDOW = 0.45, ALLOW = 2, IMP = 0.78, STRAY = 0.9;   // IMP: flight time, release to the glass
@@ -308,13 +334,23 @@ export function buildBooth(C) {
   let time = 0, perf0 = performance.now();
   const nowT = () => time + Math.min(0.05, (performance.now() - perf0) / 1000);
   const done = !!(save && save.get('boothSync'));
-  if (done) { G.state = 'open'; G.round = 3; }   // won before: the screen is already torn open
+  if (done) { G.state = 'open'; G.round = ROUNDS.length; }   // won before: the screen is already torn open
   function setState(s) { G.state = s; G.t0 = time; }
+  // first time in the booth (passage from the PROJECTION door or the room): a tip that the CHANNEL knob changes the big screen; once per save (user 2026-12-17)
+  let tipShown = done || !!(save && save.get('tipBooth'));
+  function boothTip() {
+    tipShown = true; if (save) save.set('tipBooth', 1);
+    const K = window.SCF_KEYS, k = K && K.key ? K.key('use') : 'E';
+    if (window.SCF_OBJ && window.SCF_OBJ.tip) window.SCF_OBJ.tip('Tips', [[k, 'Turn the CHANNEL knob to change the screen']], 9000);
+  }
   function startRound() {
     const iv = ROUNDS[G.round]; let t = time + (G.round === 0 ? 2.6 : 2.4); G.throws = [];
     const r = mulberry32(1000 + G.round);
     for (let i = 0; i < iv.length; i++) { if (i) t += iv[i]; G.throws.push({ t, s: Math.min(1, (i ? iv[i] : 1.9) / 1.9), hit: false, judged: false, thrown: false, tx: WP.x + (r() - 0.5) * 2.4, ty: WP.y + (r() - 0.5) * 0.5 }); }
     G.miss = 0; G.hitN = 0; G.freeze = -1; setState('play');
+    // every time the throwing starts (user 2026-12-19): a tip on when to press
+    const K = window.SCF_KEYS, k = K && K.key ? K.key('use') : 'E';
+    if (window.SCF_OBJ && window.SCF_OBJ.tip) window.SCF_OBJ.tip('Tips', [[k, 'Press the button just as the ball hits the glass']], 8000);
   }
   const inside = (p) => (inR(BOOTH, p.x, p.z) && p.y > YD - 0.5 && p.y < BOOTH.c) || (inR(PASS, p.x, p.z) && p.y > YC - 0.5 && p.y < PASS.c);
   const inBooth = (p) => inR(BOOTH, p.x, p.z) && p.y > YD - 0.5 && p.y < BOOTH.c;
@@ -495,6 +531,7 @@ export function buildBooth(C) {
   function update(dt, t) {
     time = t; perf0 = performance.now();
     const p = player.pos, here = inside(p);
+    if (here && !tipShown && G.state === 'idle') boothTip();
     if (stillPending) { stillPending = false; G.look = 1; animateMan(t); goGrey(); makeStill(); }
     if (!inBooth(p) && ['tostatic', 'static', 'reveal', 'play', 'fail', 'win'].includes(G.state)) abort();
     const e = time - G.t0;
@@ -523,9 +560,9 @@ export function buildBooth(C) {
     let mon;
     if (G.state === 'idle') mon = ['CH ' + G.ch + '/4', REELS[G.ch], G.ch === 0 ? 'TURN KNOB' : ''];
     else if (G.state === 'tostatic' || G.state === 'static' || G.state === 'reveal') mon = ['CH ?', '-- -- --', 'NO CARRIER'];
-    else if (G.state === 'play') mon = ['ROUND ' + (G.round + 1) + '/3', 'SYNC ' + G.hitN + '/' + G.throws.length, 'ERR ' + G.miss + '/' + ALLOW];
+    else if (G.state === 'play') mon = ['ROUND ' + (G.round + 1) + '/' + ROUNDS.length, 'SYNC ' + G.hitN + '/' + G.throws.length, 'ERR ' + G.miss + '/' + ALLOW];
     else if (G.state === 'fail') mon = ['SYNC LOST', '', ''];
-    else if (G.state === 'retry') mon = ['SIGNAL LOST', 'ROUND ' + (G.round + 1) + '/3', 'TURN TO RETRY'];
+    else if (G.state === 'retry') mon = ['SIGNAL LOST', 'ROUND ' + (G.round + 1) + '/' + ROUNDS.length, 'TURN TO RETRY'];
     else if (G.state === 'win') mon = ['SYNC 100%', 'COMPILING...', grey ? 'FAILED' : ''];
     else if (G.state === 'leave' || G.state === 'dark' || G.state === 'tear') mon = ['SESSION 04', 'SUBJECT', 'NOT IN FRAME'];
     else mon = ['SESSION 04', 'COMPLETE', ''];
@@ -544,6 +581,9 @@ export function buildBooth(C) {
     // lamps, button, knob, light
     G.flash = Math.max(0, G.flash - dt * 3.2); syncLamp.material.emissive.copy(G.flashC); syncLamp.material.emissiveIntensity = G.flash * 3;
     rowLamps.forEach((m, i) => { const th = G.state === 'play' ? G.throws[i] : null; m.visible = !!(G.state === 'play' ? th : i < 6); if (!th) { m.material.emissiveIntensity = 0; return; } m.material.emissive.set(th.judged ? (th.hit ? 0x3aff6a : 0xff2a1a) : 0x806040); m.material.emissiveIntensity = th.judged ? 2.2 : 0.4; });
+    { const on = (G.state === 'play' || G.state === 'fail') && G.throws.length > 0;
+      MK.mesh.visible = on;
+      if (on) { const list = G.throws.map((th) => th.judged ? (th.hit ? 1 : 2) : 0), sig = list.join(''); if (sig !== MK.sig) { MK.sig = sig; paintMarks(list); } } else MK.sig = ''; }
     capT = Math.max(0, capT - dt); R.setCap(capT > 0 ? 1 : 0, capT * 8);
     knobT = Math.max(0, knobT - dt); R.setKnob(-(G.ch / 4) * 2.4 - (knobT > 0 ? 0.15 : 0));
     const glow = G.stat * (0.7 + Math.random() * 0.6) + G.portal * 0.8;
@@ -561,7 +601,7 @@ export function buildBooth(C) {
   function promptPoint() { if (G.state === 'play') return null; if (aim(BTN_P)) return BTN_P; if (aim(KNOB_P)) return KNOB_P; return null; }
   const ownsScreen = () => (G.state === 'idle' && G.ch > 0) || G.state === 'done' || AFTER.has(G.state);
   function go() { player.pos.set(SX + 0.3, YD + 0.01, ZF - 0.9); player.vel.set(0, 0, 0); player.yaw = Math.PI; player.pitch = -0.05; }
-  window.__booth = { G, R, go, skip() { go(); G.ch = 4; G.stat = 0; setState('reveal'); }, win() { go(); G.round = 2; startRound(); G.round = 3; win(); }, leave() { go(); G.ch = 0; G.freeze = -1; G.look = 1; goGrey(); makeStill(); setState('leave'); }, open() { setState('open'); }, enter() { player.pos.set(SX, 0.95, SZ - 0.6); }, reset() { if (save) save.set('boothSync', false); location.reload(); }, roar };
+  window.__booth = { G, R, go, skip() { go(); G.ch = 4; G.stat = 0; setState('reveal'); }, win() { go(); G.round = ROUNDS.length - 1; startRound(); G.round = ROUNDS.length; win(); }, leave() { go(); G.ch = 0; G.freeze = -1; G.look = 1; goGrey(); makeStill(); setState('leave'); }, open() { setState('open'); }, enter() { player.pos.set(SX, 0.95, SZ - 0.6); }, reset() { if (save) save.set('boothSync', false); location.reload(); }, roar };
   (window.SCF_WATCH_BLOCK = window.SCF_WATCH_BLOCK || []).push(() => G.state === 'static' || G.state === 'play' || G.state === 'win' || G.state === 'fail');   // the pocket watch is off while a round runs (it keeps time with the throws: js/watch.js)
   return { update, interact, promptPoint, ownsScreen, inside, go, prewarm, debugStart: /[?&]booth\b/.test(location.search) };
 }

@@ -6,6 +6,20 @@
 // The first time you arrive, the name of the game is shown before the field is (see "the name of the game", below),
 // and the first time you then look at the screen, a line says the level select is open ("level select unlocked").
 'use strict';
+/* ---------- after Earthfall ---------- */
+// (user 2026-12-18) Once the Earthfall cutscene has played in this save, and until THE KERNEL is beaten (window.SCF_RUIN, js/save.js), the
+// hall is what the fight's hall plane shows (js/bossplane_hub.js): the sky red, a crack across it with the red lamps behind, the grass
+// dead and dark; burning pieces come down the sky; and near where you woke lies the ejection pod, broken open and burning, in the scorched
+// furrow it dug, smoke going up from it. All of it is drawn by FS_HUB under #if RUIN (compiled in only then); nothing else about the hall
+// changes: the screen and its lines work as always. hub.html?red shows it without the save, ?nored never; hub.html#wake always.
+const HUB_RUIN=location.hash==='#wake'||!!(window.SCF_RUIN&&window.SCF_RUIN());
+// the wreck: where it lies on the grass, which way its nose points (a, from +z toward +x), nose down (pt), rolled over (rl), sunk in (up = its middle above the ground)
+const WRK=(()=>{const x=2.7,z=18.6,a=-1.25,pt=0.33,rl=0.72,up=0.40,s=Math.sin(a),c=Math.cos(a),zL=[-s,-c],xL=[zL[1],-zL[0]];
+  const cr=Math.cos(rl),sr=Math.sin(rl),cp=Math.cos(pt),sp=Math.sin(pt);
+  const toW=(q)=>{const x1=cr*q[0]+sr*q[1],y1=-sr*q[0]+cr*q[1],y2=cp*y1+sp*q[2],z2=-sp*y1+cp*q[2];return [x+xL[0]*x1+zL[0]*z2,y2+up,z+xL[1]*x1+zL[1]*z2];};
+  const gW=(g)=>[x+xL[0]*g[0]+zL[0]*g[2],g[1],z+xL[1]*g[0]+zL[1]*g[2]];
+  return {x,z,r:2.0,up,xL,zL,cr,sr,cp,sp,f1:toW([0.25,0.55,-0.45]),f2:toW([0.0,0.15,1.95]),f3:gW([1.9,0.06,1.2])};})();
+const glf=(n)=>{const t=(+n).toFixed(5);return t.indexOf('.')<0?t+'.0':t;},glv=(a)=>'vec'+a.length+'('+a.map(glf).join(',')+')';
 /* ---------- measures ---------- */
 const HP=384;               // the field repeats every HP metres; a screen stands at every crossing of that grid and only the nearest is ever seen
 const SW=8,SH=9,ST=0.2;     // the screen: half its width, its height, half its thickness. It stands on the grass at the origin and faces +z.
@@ -38,6 +52,7 @@ const HUB_TINT=[1.0,0.995,0.94]; // printed a little warm, like an old photograp
 /* ---------- the picture ---------- */
 const FS_HUB=`#version 300 es
 precision highp float;
+#define RUIN ${HUB_RUIN?1:0}
 in vec3 vDir;out vec4 o;
 uniform vec3 uEye;uniform float uTime;uniform sampler2D uScr;
 uniform float uGBox;uniform float uGMag;uniform float uGSky; // story glitch (js/glitch.js): the field turns to bare grey model out to uGBox metres
@@ -61,8 +76,181 @@ vec4 bank(vec2 uv,float per,float thr,float side){
   float lit=clamp(0.74-(d2-d)*6.5-0.22*smoothstep(thr+0.10,thr+0.30,d),0.0,1.0);
   return vec4(mix(vec3(0.50,0.61,0.67),vec3(0.99,0.965,0.87),lit),cov);
 }
+#if RUIN
+// ---- after Earthfall (see the top of this file): the red sky and its crack, as in js/bossplane_hub.js; the pod's wreck, its fire and its smoke
+const vec3 CD=vec3(0.24221,0.62282,0.74393),CA=vec3(0.87240,-0.47534,0.11392),CB=vec3(0.42457,0.62141,-0.65848); // the crack: its middle in the sky, the way it runs, and across it
+const float CR=0.60;                                 // how far open it stands
+const vec3 WR=vec3(${glf(WRK.x)},0.0,${glf(WRK.z)});            // the wreck: where it lies
+const vec2 WX2=${glv(WRK.xL)},WZ2=${glv(WRK.zL)};   // its own right and its own back (the nose points along -z of its own), on the ground
+const vec2 PCS=${glv([WRK.cp,WRK.sp])},RCS=${glv([WRK.cr,WRK.sr])};
+const vec3 F1=${glv(WRK.f1)},F2=${glv(WRK.f2)},F3=${glv(WRK.f3)};   // where it burns: the hole torn in it, the motor, a plate thrown off
+const vec2 WIND=vec2(0.83,0.56);
+const vec3 AX=vec3(0.25293,0.95231,0.17065);        // the way the smoke goes up: leaning with the wind
+float gGlow=0.0;
+float h3(vec3 p){p=fract(p*0.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
+float n3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
+  return mix(mix(mix(h3(i),h3(i+vec3(1.0,0.0,0.0)),f.x),mix(h3(i+vec3(0.0,1.0,0.0)),h3(i+vec3(1.0,1.0,0.0)),f.x),f.y),
+             mix(mix(h3(i+vec3(0.0,0.0,1.0)),h3(i+vec3(1.0,0.0,1.0)),f.x),mix(h3(i+vec3(0.0,1.0,1.0)),h3(i+vec3(1.0,1.0,1.0)),f.x),f.y),f.z);}
+vec2 rot(vec2 v,vec2 cs){return vec2(cs.x*v.x-cs.y*v.y,cs.y*v.x+cs.x*v.y);}
+float sdb(vec3 p,vec3 b){vec3 d=abs(p)-b;return length(max(d,0.0))+min(max(d.x,max(d.y,d.z)),0.0);}
+float flick(){return 0.80+0.20*sin(uTime*13.0)*sin(uTime*7.7+1.3);}
+// a line with corners in it: straight between knots, each knot thrown off the line by its own amount
+float zig(float u,float f,float seed){float x=u*f,i=floor(x);return mix(h1(vec2(i,seed)),h1(vec2(i+1.0,seed)),fract(x))-0.5;}
+// the crack: x how deep inside it (0 outside .. 1 well in), y the glow of its edge, z hairline cracks round it
+vec3 crack(vec3 rd){
+  float w=dot(rd,CD);if(w<0.15)return vec3(0.0);
+  float u=dot(rd,CA)/w,v=dot(rd,CB)/w,L=0.16+0.95*CR,best=1e3;
+  {float z=zig(u,7.0,3.0)*0.20+zig(u,23.0,5.0)*0.045,k=clamp(1.0-(u*u)/(L*L),0.0,1.0);
+    float wd=(0.012+0.085*CR)*pow(k,0.7)*(0.75+0.5*h1(vec2(floor(u*23.0),9.0)));
+    if(abs(u)<L)best=min(best,abs(v-z)-wd);}
+  for(int k=0;k<5;k++){float fk=float(k),u0=(h1(vec2(fk,11.0))-0.5)*1.5*L,grown=clamp((CR-0.12-0.13*fk)/0.35,0.0,1.0);if(grown<=0.0)continue;
+    float z0=zig(u0,7.0,3.0)*0.20+zig(u0,23.0,5.0)*0.045,a=(h1(vec2(fk,17.0))<0.5?1.0:-1.0)*(0.7+0.7*h1(vec2(fk,23.0)));
+    vec2 d=vec2(cos(a),sin(a))*vec2(u0<0.0?-1.0:1.0,1.0),q=vec2(u-u0,v-z0);float s=dot(q,d),n=dot(q,vec2(-d.y,d.x)),bl=(0.18+0.30*h1(vec2(fk,29.0)))*grown;
+    if(s>0.0&&s<bl){float zz=zig(s,19.0,31.0+fk)*0.05*smoothstep(0.0,0.05,s),wd=(0.004+0.022*CR)*(1.0-s/bl);best=min(best,abs(n-zz)-wd);}}
+  float inside=smoothstep(0.0,-0.010,best),edge=exp(-abs(best)/0.007)+0.10*exp(-max(best,0.0)/0.07);
+  float nr=exp(-max(best,0.0)/(0.10+0.35*CR))*smoothstep(0.05,0.4,CR);
+  vec2 hp=vec2(u,v)*9.0;float ridge=abs(vn(hp,64.0)+0.5*vn(hp*2.3+7.0,64.0)-0.75);
+  float hair=smoothstep(0.022,0.004,ridge)*nr*(1.0-inside);
+  return vec3(inside,edge,hair);
+}
+// burning pieces coming down the sky, each on its own slow path, one after another
+vec3 fallers(vec3 rd){vec3 s=vec3(0.0);
+  for(int i=0;i<4;i++){float fi=float(i),per=9.0+5.0*h1(vec2(fi,1.0)),tt=uTime/per+h1(vec2(fi,2.0)),k=fract(tt),cy=floor(tt);
+    float a0=6.2832*h1(vec2(fi+0.5,cy)),e0=0.45+0.6*h1(vec2(cy,fi+7.0)),a1=a0+0.9*(h1(vec2(fi+3.0,cy))-0.5);
+    vec3 A=vec3(sin(a0)*cos(e0),sin(e0),cos(a0)*cos(e0)),B=vec3(sin(a1)*0.995,0.10,cos(a1)*0.995);
+    vec3 H=normalize(mix(A,B,k)),T=normalize(A-H*dot(A,H)),p=rd-H;
+    float al=dot(p,T),pe=length(p-T*al),len=0.10+0.10*h1(vec2(cy,fi));
+    float tail=step(0.0,al)*(1.0-smoothstep(0.0,len,al)),en=smoothstep(0.0,0.08,k)*(1.0-smoothstep(0.75,1.0,k));
+    s+=(vec3(1.0,0.45,0.15)*exp(-pe/0.0022)*tail*tail*1.6+vec3(1.0,0.80,0.55)*exp(-length(p)/0.006)*2.0)*en;}
+  return s;}
+vec3 skyR(vec3 rd){
+  float y=max(rd.y,0.0),sd=max(dot(rd,SUN),0.0);
+  vec3 col=mix(vec3(0.62,0.10,0.05),vec3(0.11,0.004,0.012),1.0-exp(-y*2.2));
+  col+=vec3(0.9,0.12,0.05)*(0.18*pow(sd,6.0)+0.40*pow(sd,48.0)+2.0*pow(sd,900.0))*0.4;
+  float az=atan(rd.x,rd.z)/6.28318,side=sin(atan(SUN.x,SUN.z)-az*6.28318);
+  vec4 c1=bank(vec2(az*8.0+uTime*0.0013,y*3.6),8.0,0.50+0.30*smoothstep(0.30,0.80,y),side);
+  vec4 c2=bank(vec2(az*22.0+uTime*0.0021+5.0,y*11.0+3.0),22.0,0.53+0.50*smoothstep(0.10,0.30,y),side);
+  // the clouds: dark, lit from below like smoke over a fire
+  float l1=clamp((c1.r-0.50)/0.49,0.0,1.0),l2=clamp((c2.r-0.50)/0.49,0.0,1.0),hz=smoothstep(0.0,0.10,y);
+  vec3 lo=vec3(0.07,0.008,0.012),hi=vec3(0.50,0.07,0.035),hzc=vec3(0.45,0.06,0.03);
+  col=mix(col,mix(hzc,mix(lo,hi,l2),0.25+0.60*hz),c2.a*(0.50+0.40*hz));
+  col=mix(col,mix(hzc,mix(lo,hi,l1),0.45+0.55*hz),c1.a*(0.65+0.35*hz));
+  if(rd.y>-0.01){
+    vec3 ck=crack(rd);
+    if(ck.x>0.0||ck.y>0.0||ck.z>0.0){
+      // through the crack: black, and far in it rows of red lamps going on and off
+      float w=max(dot(rd,CD),0.15);vec2 g=vec2(dot(rd,CA),dot(rd,CB))/w*46.0,ci=floor(g),cf=fract(g);
+      float lamp=step(0.14,cf.x)*step(cf.x,0.86)*step(0.14,cf.y)*step(cf.y,0.86),hh=h1(ci),on=h1(ci*1.7+floor(uTime*(0.3+0.9*hh)+hh*10.0));
+      float pt=h1(floor(g/4.0)+floor(uTime*0.25));
+      vec3 inside=vec3(0.012,0.0,0.002)+vec3(1.0,0.05,0.03)*lamp*mix(0.04,1.0,smoothstep(0.35,0.75,on))*(0.25+0.9*pt)*0.75;
+      col=mix(col,inside,ck.x);col=mix(col,vec3(0.05,0.0,0.0),ck.z*0.85);
+      col+=vec3(1.0,0.10,0.05)*(ck.y*0.75+ck.z*0.12)+vec3(1.0,0.55,0.40)*ck.y*ck.y*ck.y*0.5;
+      gGlow=max(gGlow,ck.y);}
+    col+=fallers(rd);}
+  return col;
+}
+// grass under that sky: the green gone out of it
+vec3 deadc(vec3 c){float gl=dot(c,vec3(0.3,0.6,0.1));return vec3(0.30,0.035,0.025)*gl*1.5+vec3(0.02,0.0,0.0);}
+// the wreck, as a distance: x how far, y what it is (1 thrown-up earth, 2 the hull, 3 what is inside it, 4 dark metal, 5 a plate of the hull lying loose)
+vec2 wmap(vec3 p){
+  vec3 d=p-WR,g=vec3(dot(d.xz,WX2),d.y,dot(d.xz,WZ2));
+  float rr=length(g.xz-vec2(0.0,-0.45)),nz=vn(g.xz*1.7+9.0,64.0);
+  vec2 res=vec2((length(vec2(rr-1.85,g.y*1.5))-0.30-0.26*nz)*0.7,1.0);
+  vec3 q=g-vec3(0.0,${glf(WRK.up)},0.0);q.yz=rot(q.yz,PCS);q.xy=rot(q.xy,RCS);
+  float n=n3(q*2.3),cap=length(vec3(q.xy,q.z-clamp(q.z,-0.8,0.8)))-0.95+0.06*(n-0.5);
+  float bite=length(q-vec3(0.30,0.80,-0.50))-0.92-0.20*(n3(q*5.0)-0.5);
+  float sh=max(abs(cap+0.035)-0.035,-bite);if(sh<res.x)res=vec2(sh,2.0);
+  float seat=max(sdb(q-vec3(0.0,-0.36,0.18),vec3(0.27,0.30,0.34))-0.05,cap+0.09);if(seat<res.x)res=vec2(seat,3.0);
+  float noz=max(length(q.xy)-mix(0.32,0.45,clamp((q.z-1.60)/0.35,0.0,1.0)),abs(q.z-1.78)-0.18);if(noz<res.x)res=vec2(noz,4.0);
+  float ring=length(vec2(length(q.xy)-0.44,q.z+1.71))-0.04;if(ring<res.x)res=vec2(ring,4.0);
+  float fin=sdb(q-vec3(-0.97,0.0,0.5),vec3(0.03,0.25,0.45));if(fin<res.x)res=vec2(fin,4.0);
+  // what came off it, lying about
+  vec3 a=g-vec3(1.9,0.07,1.2);a.xz=rot(a.xz,vec2(0.80,0.60));a.xy=rot(a.xy,vec2(0.97,0.24));
+  float p1=sdb(a,vec3(0.46,0.018,0.30));if(p1<res.x)res=vec2(p1,5.0);
+  vec3 c=g-vec3(-2.35,0.16,-0.9);c.xz=rot(c.xz,vec2(0.50,0.87));c.yz=rot(c.yz,vec2(0.82,0.57));
+  float p2=sdb(c,vec3(0.03,0.25,0.45));if(p2<res.x)res=vec2(p2,4.0);
+  vec3 e=g-vec3(1.1,0.0,2.9);e.xz=rot(e.xz,vec2(0.34,0.94));
+  float p3=max(abs(length(e.xy-vec2(0.0,-0.62))-0.95)-0.02,max(abs(e.z)-0.42,abs(e.x)-0.55));if(p3<res.x)res=vec2(p3,5.0);
+  return res;
+}
+// one fire: s where it starts, w0 how wide at the foot, H how tall
+float flame1(vec3 p,vec3 s,float w0,float H){
+  vec3 d=p-s;float h=d.y/H;if(h<-0.12||h>1.0)return 0.0;
+  vec2 xz=d.xz-WIND*d.y*0.22-0.10*vec2(sin(d.y*5.0-uTime*6.0),cos(d.y*4.3-uTime*5.1))*h;
+  float r=length(xz)/(w0*(1.0-0.72*h)+0.02);
+  float n=n3(vec3(d.x*4.0,d.y*2.6-uTime*4.2,d.z*4.0))*0.6+n3(vec3(d.x*9.0,d.y*6.0-uTime*7.0,d.z*9.0))*0.4;
+  return clamp(1.15-r-h*0.9+(n-0.5)*1.4,0.0,1.0)*smoothstep(-0.12,0.05,h);
+}
+float flames(vec3 p){float f=0.0;for(int i=0;i<3;i++){vec3 s=i==0?F1:i==1?F2:F3;vec2 wh=i==0?vec2(0.66,2.9):i==1?vec2(0.36,1.3):vec2(0.24,0.7);f=max(f,flame1(p,s,wh.x,wh.y));}return f;}
+// all of it, laid over the picture: tmax how far the ray goes before the grass or the screen stops it
+void ruin(vec3 ro,vec3 rd,float tmax,float seen,inout vec3 col,inout float alpha){
+  if(gGlow>0.35&&tmax>1e8)alpha=0.75;
+  if(seen<=0.0)return;
+  float fk=flick(),tsol=tmax,jit=h1(gl_FragCoord.xy+fract(uTime)*17.0);
+  vec3 oc=ro-(WR+vec3(0.0,1.0,0.0));float b=dot(oc,rd),hh=b*b-(dot(oc,oc)-4.2*4.2);
+  if(hh>0.0&&-b+sqrt(hh)>0.0){
+    float sq=sqrt(hh),ta=max(-b-sq,0.0),t=ta,t1=min(-b+sq,tmax);vec2 m=vec2(1.0,0.0);bool hit=false;
+    for(int i=0;i<64;i++){if(t>=t1)break;m=wmap(ro+rd*t);if(m.x<0.003+0.0015*t){hit=true;break;}t+=m.x*0.9;}
+    if(hit){
+      vec3 p=ro+rd*t,n=vec3(0.0);
+      for(int i=0;i<4;i++){vec3 e=0.5773*(2.0*vec3(float(((i+3)>>1)&1),float((i>>1)&1),float(i&1))-1.0);n+=e*wmap(p+0.004*e).x;}
+      n=normalize(n);
+      vec3 d=p-WR,g=vec3(dot(d.xz,WX2),d.y,dot(d.xz,WZ2)),q=g-vec3(0.0,${glf(WRK.up)},0.0);q.yz=rot(q.yz,PCS);q.xy=rot(q.xy,RCS);
+      float soot=smoothstep(0.30,0.70,n3(q*3.1+4.0)*0.6+n3(q*9.0)*0.4),cap=length(vec3(q.xy,q.z-clamp(q.z,-0.8,0.8)))-0.95;
+      float bite=length(q-vec3(0.30,0.80,-0.50))-0.92,nearB=exp(-max(bite,0.0)/0.45);
+      vec3 al=vec3(0.10,0.06,0.045)*(0.6+0.8*vn(g.xz*9.0,512.0));float em=0.0,spec=0.0;
+      if(m.y>1.5&&m.y<2.5){
+        if(cap>-0.045){al=mix(vec3(0.80,0.80,0.78),vec3(0.66,0.27,0.07),step(abs(q.z-0.25),0.11));
+          al*=1.0-0.35*smoothstep(0.012,0.004,abs(fract(q.z*2.2+0.5)-0.5));
+          al=mix(al,vec3(0.035,0.03,0.03),clamp(soot*0.36+nearB*0.75,0.0,1.0));spec=0.25*(1.0-soot);
+          if(q.z<-1.60&&length(q.xy)<0.42){al=vec3(0.015,0.02,0.03);spec=0.9;}}
+        else{al=vec3(0.05,0.045,0.04);}
+        em=exp(-abs(bite)/0.05)*(0.45+0.55*n3(q*16.0+vec3(0.0,uTime*0.7,0.0)));}
+      else if(m.y<3.5&&m.y>2.5){al=vec3(0.04,0.035,0.03);em=0.35*smoothstep(0.55,0.80,n3(q*11.0+vec3(0.0,-uTime*0.4,0.0)));}
+      else if(m.y<4.5&&m.y>3.5){al=vec3(0.13,0.13,0.14)*(1.0-0.5*soot);spec=0.4;}
+      else if(m.y>4.5){al=mix(vec3(0.74,0.74,0.72),vec3(0.04,0.035,0.03),soot*0.8);}
+      vec3 lf=F1-p;float ld=dot(lf,lf);
+      vec3 sc=al*(vec3(0.46,0.14,0.12)*(0.55+0.45*n.y)+vec3(0.95,0.30,0.20)*max(dot(n,SUN),0.0)*0.75
+        +vec3(1.0,0.42,0.12)*fk*2.2*max(dot(n,normalize(lf)),0.0)/(1.0+ld*0.9));
+      sc+=vec3(0.9,0.14,0.07)*spec*pow(max(dot(reflect(rd,n),SUN),0.0),24.0);
+      sc+=vec3(1.0,0.34,0.07)*em*1.3;
+      sc=mix(sc,vec3(0.42,0.06,0.035),0.55*(1.0-exp(-t*0.0045)));
+      col=mix(col,sc,seen);tsol=t;alpha=em>0.55?0.75:1.0;}
+    // the fire
+    float tb=min(-b+sq,tsol);
+    if(tb>ta){float st=(tb-ta)/16.0,mx=0.0;vec3 acc=vec3(0.0);
+      for(int i=0;i<16;i++){float f=flames(ro+rd*(ta+st*(float(i)+jit)));acc+=mix(vec3(1.0,0.22,0.03),vec3(1.0,0.86,0.48),f*f)*f*st;mx=max(mx,f);}
+      col+=acc*2.6*fk*seen;if(mx>0.45)alpha=0.75;}
+  }
+  // sparks going up out of it
+  for(int i=0;i<9;i++){float fi=float(i),k=fract(uTime*(0.22+0.10*h1(vec2(fi,4.0)))+h1(vec2(fi,6.0)));
+    vec3 sp=F1+vec3(0.0,0.3+k*5.5,0.0)+vec3(WIND.x,0.0,WIND.y)*k*k*1.6+vec3(sin(fi*2.4+k*9.0),0.0,cos(fi*1.7+k*7.0))*(0.25+0.5*k);
+    vec3 v=sp-ro;float tt=dot(v,rd);if(tt<0.0||tt>tsol)continue;
+    float dd=length(v-rd*tt)/(0.012*(1.0+tt*0.35));col+=vec3(1.0,0.50,0.12)*exp(-dd*dd)*(1.0-k)*1.6*seen;}
+  // the smoke: a column leaning with the wind, widening as it climbs, thinning out high up
+  {vec3 so=ro-F1;float hd=dot(rd,AX),ho=dot(so,AX);vec3 rp=rd-AX*hd,op=so-AX*ho;
+    float qa=dot(rp,rp),qb=dot(op,rp),qc=dot(op,op)-121.0,dq=qb*qb-qa*qc;
+    if(dq>0.0&&qa>1e-6){float sq=sqrt(dq),t0=(-qb-sq)/qa,t1=(-qb+sq)/qa;
+      if(abs(hd)>1e-5){float tA=(0.0-ho)/hd,tB=(78.0-ho)/hd;t0=max(t0,min(tA,tB));t1=min(t1,max(tA,tB));}else if(ho<0.0||ho>78.0)t1=-1.0;
+      t0=max(t0,0.0);t1=min(t1,tsol);
+      if(t1>t0){float st=(t1-t0)/22.0,T=1.0;vec3 C=vec3(0.0);
+        for(int i=0;i<22;i++){vec3 p=ro+rd*(t0+st*(float(i)+jit)),d=p-F1;float h=dot(d,AX);
+          vec3 cc=AX*h+vec3(sin(h*0.21+uTime*0.13),0.0,cos(h*0.17-uTime*0.10))*0.04*h,off=d-cc;
+          float rad=0.45+0.09*h,r=length(off)/rad;if(r>1.6)continue;
+          vec3 sp=d/(1.0+h*0.035)-AX*uTime*1.3;float nn=n3(sp*0.9)*0.65+n3(sp*2.3)*0.35;
+          float dn=clamp(1.0-r+(nn-0.5)*1.7,0.0,1.0)*smoothstep(0.0,1.2,h)*(1.0-smoothstep(42.0,78.0,h))*(1.3/(1.0+h*0.045));
+          if(dn<=0.0)continue;
+          float a=1.0-exp(-dn*st*1.7),lit=clamp(0.5+0.5*dot(normalize(off+1e-4),SUN)+0.6*(nn-0.5),0.0,1.0);
+          vec3 sc=mix(vec3(0.012,0.004,0.005),vec3(0.17,0.036,0.026),lit*0.8)+vec3(1.0,0.36,0.08)*exp(-h*0.42)*fk*0.9;
+          C+=T*a*sc;T*=1.0-a;if(T<0.03)break;}
+        col=mix(col,col*T+C,seen);if(T<0.5&&alpha<0.9&&tsol>=tmax)alpha=mix(alpha,1.0,1.0-T);}}}
+}
+#endif
 // The sky is only a direction: walking never brings a cloud nearer. The clouds are painted round the horizon like a backdrop.
 vec3 sky(vec3 rd){
+#if RUIN
+  return skyR(rd);
+#endif
   float y=max(rd.y,0.0),sd=max(dot(rd,SUN),0.0);
   vec3 col=mix(vec3(0.66,0.83,0.87),vec3(0.13,0.44,0.72),1.0-exp(-y*2.6));
   col+=vec3(1.0,0.90,0.70)*(0.18*pow(sd,6.0)+0.40*pow(sd,48.0)+2.0*pow(sd,900.0));
@@ -117,7 +305,23 @@ vec3 field(vec3 ro,vec3 rd,float t,float seen){
   // cloud shadows drift across
   float cl=vn(p/96.0+uTime*vec2(0.012,0.004),4.0)*0.6+vn(p/32.0+uTime*vec2(0.03,0.01),12.0)*0.4;
   c*=mix(1.0,0.80,smoothstep(0.48,0.66,cl));
+#if RUIN
+  {float gl=dot(c,vec3(0.3,0.6,0.1));
+    vec3 dead=deadc(c);
+    dead+=vec3(0.30,0.02,0.01)*gl*max(dot(normalize(vec3(p.x,0.0,p.y)-vec3(ro.x,0.0,ro.z)+1e-4),normalize(vec3(CD.x,0.0,CD.z))),0.0)*(0.3+0.7*exp(-t*0.01));
+    // round the wreck: burnt black, the furrow it dug, and the light of its fire on what still stands
+    vec2 d=p-WR.xz,g=vec2(dot(d,WX2),dot(d,WZ2));float nz=vn(p*1.3+5.0,512.0);
+    float burn=clamp(exp(-dot(d,d)/11.0)*1.5*(0.55+0.9*nz),0.0,1.0);
+    float fw=0.95*(1.0-clamp(g.y,0.0,16.0)/19.0),fur=smoothstep(fw+0.45,fw*0.35,abs(g.x+0.35*sin(g.y*0.6)+0.5*(nz-0.5)))*step(-1.0,g.y)*(1.0-smoothstep(10.0,16.0,g.y));
+    burn=max(burn,fur*0.8);
+    dead=mix(dead,vec3(0.030,0.014,0.012)*(0.5+nz),burn*seen);
+    dead=mix(dead,vec3(0.075,0.040,0.030)*(0.45+1.1*vn(p*7.0,2048.0)),fur*seen);
+    vec2 fd=p-F1.xz;dead+=vec3(1.0,0.40,0.10)*(gl+0.05)*2.4*flick()*seen/(1.0+dot(fd,fd)*0.30);
+    c=dead;}
+  return mix(c,vec3(0.42,0.06,0.035),0.55*(1.0-exp(-t*0.0045)));
+#else
   return mix(c,HAZE,0.55*(1.0-exp(-t*0.0045)));
+#endif
 }
 void main(){
   vec3 rd=normalize(vDir),ro=uEye;
@@ -144,14 +348,25 @@ void main(){
     float s=abs(n.z)>0.5?q.x:q.z,fr=0.035+0.10*h1(vec2(floor(s*70.0),3.0))+0.05*h1(vec2(floor(s*23.0),9.0));
     bool gbx=tb<uGBox;
     if(gbx){if(n.z>0.5&&uGMag>0.0){vec2 mq=floor(vec2(q.x,q.y)*1.5);sc=mod(mq.x+mq.y,2.0)<0.5?vec3(1.0,0.0,1.0):vec3(0.0);em=0.0;}else if(n.z<=0.5)sc=vec3(0.56)*(0.60+0.52*max(dot(n,SUN),0.0));}
-    else if(q.y<fr){sc=mix(G1,G2,0.25+0.5*h1(vec2(floor(s*70.0),5.0)))*(0.45+0.55*q.y/fr)*(n.z>0.5?0.62:1.0);em=0.0;}
+    else if(q.y<fr){sc=mix(G1,G2,0.25+0.5*h1(vec2(floor(s*70.0),5.0)))*(0.45+0.55*q.y/fr)*(n.z>0.5?0.62:1.0);em=0.0;
+#if RUIN
+      sc=deadc(sc);
+#endif
+    }
+#if RUIN
+    if(em<0.5&&!gbx&&q.y>=fr)sc*=vec3(0.80,0.40,0.36);     // its sides and back, under the red sky
+#endif
     float k=seen*(1.0-smoothstep(120.0,180.0,tb));
     col=mix(col,sc,k);alpha=mix(1.0,0.75,em*k);              // alpha 0.75 is what the engine lets glow
   }
+#if RUIN
+  ruin(ro,rd,min(tg,(tb>0.0&&tb<tg&&seen>0.0)?tb:1e9),seen,col,alpha);
+#endif
   o=vec4(finalize(col),alpha);
 }`;
 function hubInit(){
   HB.prog=compile(VS_SKY,FS_HUB);
+  if(HUB_RUIN){const st=document.createElement('style');st.textContent='#hubpc{filter:brightness(.62) sepia(.55) saturate(1.9) hue-rotate(-22deg)}';document.head.appendChild(st);}
   HB.cv=document.createElement('canvas');HB.cv.width=2048;HB.cv.height=1152; // sharp enough to read standing right under it
   HB.tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,HB.tex);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
@@ -219,8 +434,23 @@ function windOn(){
     HB.wind={s,l,g};
   }catch(e){HB.wind=null;}
 }
-function windOff(){const w=HB.wind;if(!w||!Snd.ctx)return;const t=Snd.ctx.currentTime;HB.wind=null;
+function windOff(){fireOff();const w=HB.wind;if(!w||!Snd.ctx)return;const t=Snd.ctx.currentTime;HB.wind=null;
   try{w.g.gain.cancelScheduledValues(t);w.g.gain.setTargetAtTime(0,t,0.25);w.s.stop(t+1.6);w.l.stop(t+1.6);}catch(e){}}
+// the wreck burning (after Earthfall): a low roar with cracks in it, louder the nearer you stand
+function fireOn(){
+  const c=Snd.ctx;if(!c||HB.fire||!HUB_RUIN)return;
+  try{
+    const n=c.sampleRate*4,buf=c.createBuffer(1,n,c.sampleRate),d=buf.getChannelData(0);let e=0;
+    for(let i=0;i<n;i++){if(Math.random()<0.0007)e=0.5+Math.random()*0.5;e*=0.992;d[i]=(Math.random()*2-1)*(0.10+e);}
+    const s=c.createBufferSource(),f=c.createBiquadFilter(),g=c.createGain();
+    s.buffer=buf;s.loop=true;f.type='bandpass';f.frequency.value=900;f.Q.value=0.4;g.gain.value=0;
+    s.connect(f);f.connect(g);g.connect(Snd.master);s.start();HB.fire={s,g};
+  }catch(e){HB.fire=null;}
+}
+function fireOff(){const w=HB.fire;if(!w||!Snd.ctx)return;const t=Snd.ctx.currentTime;HB.fire=null;
+  try{w.g.gain.cancelScheduledValues(t);w.g.gain.setTargetAtTime(0,t,0.25);w.s.stop(t+1.6);}catch(e){}}
+function fireNear(){const w=HB.fire;if(!w||!Snd.ctx)return;const dx=HB.x-WRK.x,dz=HB.z-WRK.z;
+  try{w.g.gain.setTargetAtTime(0.10/(1+(dx*dx+dz*dz)/36),Snd.ctx.currentTime,0.25);}catch(e){}}
 /* ---------- the name of the game ---------- */
 // Not part of the scene: lettering laid straight onto the screen the first time the field is reached, there for a few seconds, then gone.
 // It is shown the way an old computer came up: black screen, the name in the middle, a little bar under it with three blocks going round,
@@ -344,8 +574,10 @@ function enterHub(){
 }
 function updateHub(dt){
   // no bells, no chord: only the wind
-  if(Snd.ctx&&!HB.wind&&!HB.gone&&HB.title<0){Snd.mute=true;const t=Snd.ctx.currentTime;Snd.droneOff();if(Snd.pad)Snd.pad.gain.setTargetAtTime(0,t,0.05);Snd.master.gain.setTargetAtTime(0.9,t,0.4);windOn();}
+  if(Snd.ctx&&!HB.wind&&!HB.gone&&HB.title<0){Snd.mute=true;const t=Snd.ctx.currentTime;Snd.droneOff();if(Snd.pad)Snd.pad.gain.setTargetAtTime(0,t,0.05);Snd.master.gain.setTargetAtTime(0.9,t,0.4);windOn();fireOn();}
+  fireNear();
   if(HB.menu){P.yaw-=dt*0.022;P.pitch=0.05;return;} // the main menu: no walking, the view turns slowly over the grass (js/menu.js)
+  if(WK.t>=0&&WK.t<WK_FREE){P.vx=P.vz=P.av=0;return;} // waking on the grass (hub.html#wake): lying there, then getting up, before you can walk
   const busy=HB.pick>=0; // a line has been chosen: you stand where you are until it takes you
   if(window.SCF_WATCH)SCF_WATCH.pos(()=>[HB.x,HB.y,HB.z],a=>{HB.x=a[0];HB.y=Math.max(0,a[1]);HB.z=a[2];}); // the pocket watch's rewind (js/watch.js): where you stand, through SCF_FLYIN below
   {const I=!busy&&window.SCF_FLYIN&&SCF_FLYIN(4.6);if(I){ // Admin settings: Noclip / Free fly: through the screen and the computer, never under the grass
@@ -362,6 +594,7 @@ function updateHub(dt){
   const bx=SW+0.3,bz=ST+0.3;
   if(Math.abs(nx)<bx&&Math.abs(nz)<bz){if(Math.abs(HB.x)>=bx){nx=Math.sign(HB.x)*bx;P.vx=0;}else{nz=(HB.z<0?-1:1)*bz;P.vz=0;}}
   if(typeof pcCollide==='function')[nx,nz]=pcCollide(HB.x,HB.z,nx,nz); // and so is the old computer behind it (js/hubpc.js)
+  if(HUB_RUIN){const dx=nx-WRK.x,dz=nz-WRK.z,d=Math.hypot(dx,dz);if(d<WRK.r&&d>1e-4){nx=WRK.x+dx/d*WRK.r;nz=WRK.z+dz/d*WRK.r;}} // and the pod's wreck (after Earthfall)
   const moved=Math.hypot(nx-HB.x,nz-HB.z);
   HB.x=wd(nx,HP);HB.z=wd(nz,HP); // no edge: only ever the nearest screen
   if(!on){HB.vy-=GRAV*dt;HB.y+=HB.vy*dt;if(HB.y<=0){if(HB.vy<-2.5)Snd.noise(0.12,300,0.9,0.07);HB.y=0;HB.vy=0;}}
@@ -417,9 +650,10 @@ function hubWarp(go,rec){
 // cinema). Down the ladder into the inverted pool, and out of the store's tunnel into it, walking away from the store.
 function storeExitWarp(){
   G.shock=0;G.fovAdd=0;G.fall=0;G.told=false;loadLevel(0);G.fade=1;G.mode='play';toLadder(LADDER_MID);
-  const hold=()=>{if(G.mode!=='play')return;if(!window.__poolReady){G.fade=1;requestAnimationFrame(hold);return;}window.__poolWarpOut='store';poolHandOver();};
-  hold();
-  if(window.SCF_LOADING)SCF_LOADING.need(()=>(window.__poolReady&&G.mode==='pool')||(G.mode!=='play'&&G.mode!=='pool'));
+  const ready=()=>window.__poolReady&&(window.__storeReady||window.__storeFailed); // the pool and the store behind its hole (the pool loads it next)
+  const hold=()=>{if(G.mode!=='play')return;if(!ready()){G.fade=1;requestAnimationFrame(hold);return;}window.__poolWarpOut='store';poolHandOver();};
+  poolPreload();hold(); // the pool is no longer loaded by getting on the ladder (level1.js), so load it here, or this waits for ever on a white screen
+  if(window.SCF_LOADING)SCF_LOADING.need(()=>(ready()&&G.mode==='pool')||(G.mode!=='play'&&G.mode!=='pool'));
 }
 /* ---------- back where you left off (js/resume.js) ---------- */
 // These pages hold several places: the hall, the checkered rooms, the ladder, the bounce house (through the inverted pool), the store, the stair void.
@@ -493,6 +727,7 @@ function resumeBoot(){
   else{if(k==='store')SCF_RESUME.arrive('store');hubIn(k,k==='store'?null:r);} // (the store takes its own note, js/store.js, only when told it is an arrival there)
 }
 function tickHub(dt){
+  if(WK.t>=0)wakeTick(dt);
   if(HB.title>=0&&!(window.SCF_LOADING&&SCF_LOADING.active)){HB.title+=dt;if(HB.title>=TTL_END){ttlOff();SCF_SAVE.set('titleSeen',true);}else ttlDraw(HB.title);}
   if(HB.title>=0)G.fade=1; // daylight waits behind the black until the name has been and gone
   else if(HB.pick<0){if(G.fade>0)G.fade=Math.max(0,G.fade-dt/2.6);} // out of the white, the way eyes take a moment in daylight
@@ -504,7 +739,27 @@ function tickHub(dt){
 }
 /* ---------- what the engine asks of this scene ---------- */
 function cameraHub(){const fx=Math.sin(P.yaw),fz=Math.cos(P.yaw),cp=Math.cos(P.pitch),sp=Math.sin(P.pitch);
+  if(WK.t>=0)return wakeCam();
   return {eye:[HB.x,HB.y+eyeH(),HB.z],F:[fx*cp,sp,fz*cp],U:[-fx*sp,cp,-fz*sp],g:1};}
+/* ---------- waking on the grass ---------- */
+// Only when the page is opened as hub.html#wake (the end of js/earthfall.js: the pod is hit, black). Out of the black the eyes open, shut
+// and open again: you are lying on your back in the grass, looking up at the sky, head a little to one side. Then you get up, and it is
+// the hall as always. Opened any other way, none of this runs (WK.t stays -1).
+const WK={t:location.hash==='#wake'?0:-1,lid:null},WK_UP=4.2,WK_LEN=3.2,WK_FREE=6.4;
+if(WK.t>=0){WK.lid=document.createElement('div');WK.lid.style.cssText='position:fixed;inset:0;background:#000;z-index:9;pointer-events:none';document.body.appendChild(WK.lid);}
+function wakeTick(dt){
+  if(G.mode!=='hub'||HB.menu){wakeEnd();return;}
+  if(HB.title>=0||(window.SCF_LOADING&&SCF_LOADING.active))return; // the eyes stay shut until the hall is there (and, the first time, until the name has been and gone)
+  if(WK.t===0){try{history.replaceState(null,'',location.pathname);}catch(e){}P.yaw=0.30;}
+  G.fade=0;WK.t+=dt;const t=WK.t,st=(a,b)=>{const u=clamp((t-a)/(b-a),0,1);return u*u*(3-2*u);};
+  if(WK.lid)WK.lid.style.opacity=String(t<2.0?1-0.78*st(0.6,2.0):t<2.5?0.22+0.72*st(2.0,2.5):0.94*(1-st(2.5,3.7)));
+  if(t>=WK_UP+WK_LEN)wakeEnd();
+}
+function wakeEnd(){WK.t=-1;if(WK.lid){WK.lid.remove();WK.lid=null;}}
+function wakeCam(){
+  const u=clamp((WK.t-WK_UP)/WK_LEN,0,1),k=u*u*(3-2*u),pt=clamp(P.pitch+(0.85+0.015*Math.sin(WK.t*1.3))*(1-k),-1.5,1.5),rl=0.42*(1-k);
+  const fx=Math.sin(P.yaw),fz=Math.cos(P.yaw),cp=Math.cos(pt),sp=Math.sin(pt),F=[fx*cp,sp,fz*cp],U0=[-fx*sp,cp,-fz*sp],R=cross(F,U0),c=Math.cos(rl),s=Math.sin(rl);
+  return {eye:[HB.x,HB.y+0.24+(eyeH()-0.24)*k,HB.z],F,U:[U0[0]*c+R[0]*s,U0[1]*c+R[1]*s,U0[2]*c+R[2]*s],g:1};}
 // The whole scene, left in FB.s2 for the engine to develop.
 function sceneHub(C,VP,fovy,asp,time){
   if(HB.dirty)hubPaint();

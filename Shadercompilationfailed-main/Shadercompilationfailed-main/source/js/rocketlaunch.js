@@ -12,6 +12,8 @@
 // A plain script, loaded after js/level2.js on every page that has the void; level2.js calls rocketTick and rocketDraw, level1.js's interact calls rocketE.
 'use strict';
 (function () {
+  // (user 2026-12-18) the rocket counts as coming back: the station puts you where you last were in it, in the car if you were driving (js/resume.js)
+  function rkTicket() { try { sessionStorage.setItem('scfResume', JSON.stringify({ k: 'moon', to: 'moonstation.html', t: Date.now() })); } catch (e) {} }
   const S = () => window.SCF_SAVE, EQ = () => window.Equip;
   const RH = 7.2;           // how tall it stands once it has filled with air, in metres
   const RK = { at: null, grow: 1, prog: null, vao: null, n: 0, VP: null, busy: false, covered: false, told: false, aimed: false };
@@ -175,7 +177,7 @@
     document.addEventListener('visibilitychange', vis);
     vd.addEventListener('error', toLive);
     vd.addEventListener('ended', () => { if (gone || out) return; out = true; document.removeEventListener('visibilitychange', vis);
-      (window.scfGo ? scfGo('moonstation.html', { bg: '#fff' }) : (location.href = 'moonstation.html')); });   // it ends in white: so does the wait for the Moon
+      (rkTicket(), window.scfGo ? scfGo('moonstation.html', { bg: '#fff' }) : (location.href = 'moonstation.html')); });   // it ends in white: so does the wait for the Moon
     vd.src = FILM_SRC; document.body.appendChild(vd); requestAnimationFrame(() => { vd.style.opacity = '1'; });
     setTimeout(() => { if (!gone) RK.covered = true; }, 750);   // faded in over the void: from now on only the film is shown
     const pl = vd.play(); if (pl && pl.catch) pl.catch((e) => { if (e && e.name !== 'AbortError') toLive(e); });
@@ -186,7 +188,7 @@
     document.body.appendChild(cv); requestAnimationFrame(() => { cv.style.opacity = '1'; });
     setTimeout(() => { RK.covered = true; }, 750);   // faded in over the void: from now on only the film is drawn (two pictures at once halved the frame rate)
     const g2 = cv.getContext('webgl2', { antialias: false });
-    if (!g2) { setTimeout(() => { (window.scfGo?scfGo('moonstation.html'):(location.href='moonstation.html')); }, 1500); return; }
+    if (!g2) { setTimeout(() => { (rkTicket(), window.scfGo?scfGo('moonstation.html'):(location.href='moonstation.html')); }, 1500); return; }
     const sh = (ty, src) => { const s = g2.createShader(ty); g2.shaderSource(s, src); g2.compileShader(s); if (!g2.getShaderParameter(s, g2.COMPILE_STATUS)) throw new Error(g2.getShaderInfoLog(s)); return s; };
     const VS = '#version 300 es\nvoid main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }';
     const prog = (fs) => { const pr = g2.createProgram(); g2.attachShader(pr, sh(g2.VERTEX_SHADER, VS)); g2.attachShader(pr, sh(g2.FRAGMENT_SHADER, fs)); g2.linkProgram(pr);
@@ -225,7 +227,7 @@
       const sc = q * Math.min(1, Math.sqrt((t < pre ? 1.1e6 : 1.6e6) / (innerWidth * innerHeight)));
       draw(t < pre ? ext : fly, t < pre ? t : t - pre, sc);
       if (t < pre + T_END) requestAnimationFrame(step);
-      else { out = true; document.removeEventListener('visibilitychange', vis); (window.scfGo?scfGo('moonstation.html', { bg: '#fff' }):(location.href='moonstation.html')); }   // it ends in white: so does the wait for the Moon
+      else { out = true; document.removeEventListener('visibilitychange', vis); (rkTicket(), window.scfGo?scfGo('moonstation.html', { bg: '#fff' }):(location.href='moonstation.html')); }   // it ends in white: so does the wait for the Moon
     };
     requestAnimationFrame(step);
   }

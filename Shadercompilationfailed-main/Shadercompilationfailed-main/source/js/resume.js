@@ -53,4 +53,6 @@
     ticket(k, to) { try { sessionStorage.setItem(FLAG, JSON.stringify({ k, to, t: Date.now() })); } catch (e) {} },
   };
   addEventListener('pagehide', note);
+  // (user 2026-12-18) closing the whole browser does not always get to 'pagehide': note as the page is hidden too (still only on leaving)
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') note(); });
 })();

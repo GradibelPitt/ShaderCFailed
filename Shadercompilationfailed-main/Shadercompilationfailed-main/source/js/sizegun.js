@@ -11,6 +11,9 @@
   const has = () => !!(S() && (S().get('gun') || S().get('allItems')));   // found in the playroom, or from Admin (js/equip.js)
   const inHand = () => has() && (!window.Equip || window.Equip.sel() === 'gun');
   const isSmall = () => !!(S() && S().get('small'));
+  // in the cinema (js/store.js) the gun has a size of its own there, apart from the saved one: that scene is asked first, wherever it is shown from
+  const cine = () => { const c = window.__storeSize; return c && c.local && c.local() ? c : null; };
+  const curSmall = () => { const c = cine(); return c ? !!c.small() : isSmall(); };
   let ac = null;
   function beep(ok, toSmall) {
     try {
@@ -50,20 +53,20 @@
   function refresh() {
     build(); if (window.Equip && !refresh.inner) { refresh.inner = true; try { window.Equip.refresh(); } catch (e) {} refresh.inner = false; } if (!hud) return;
     hud.hidden = !inHand();
-    hud.querySelector('.w').textContent = isSmall() ? 'Bigger' : 'Smaller';
+    hud.querySelector('.w').textContent = curSmall() ? 'Bigger' : 'Smaller';
   }
   function kick(cls) { if (!hud) return; hud.classList.remove(cls); void hud.offsetWidth; hud.classList.add(cls); }
   function change(toSmall) {
     if (!inHand()) return false;
-    const sc = window.__sizeGunScene;
-    if (isSmall() === toSmall || !sc || !sc.can(toSmall)) { beep(false); kick('no'); return false; }
-    sc.apply(toSmall); S().set('small', toSmall); beep(true, toSmall); kick('zap');
+    const c = cine(), sc = c || window.__sizeGunScene;
+    if (curSmall() === toSmall || !sc || !sc.can(toSmall)) { beep(false); kick('no'); return false; }
+    sc.apply(toSmall); if (!c) S().set('small', toSmall); beep(true, toSmall); kick('zap');
     const fl = document.getElementById('sizeflash'); if (fl) { fl.style.opacity = '1'; setTimeout(() => { fl.style.opacity = '0'; }, 160); }
     refresh(); return true;
   }
   const turnSmall = () => change(true);   // already small: false
   const turnBig = () => change(false);    // already big: false
-  const toggle = () => change(!isSmall()); // big becomes small, small becomes big
+  const toggle = () => change(!curSmall()); // big becomes small, small becomes big
   window.SizeGun = { turnSmall, turnBig, toggle, refresh, has, isSmall };
   // in your hand: right click flips your size; left click is swallowed and does nothing. Caught on the way down (capture), before any scene's own click (throwing, picking).
   addEventListener('mousedown', (e) => {

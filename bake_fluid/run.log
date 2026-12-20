@@ -1,0 +1,58 @@
+Thu Dec 17 22:10:23 2026 C:\Program Files\Blender Foundation\Blender 5.3\blender.exe -b --factory-startup --python C:\Users\Marsh\Desktop\ShaderCFailed\bake_fluid\bake_stream.py -- C:\Users\Marsh\Desktop\ShaderCFailed\bake_fluid pour_big 1.5 6.4 280 1.6 0.18 box 8 256 48
+00:00.031  color_management | Using config from OCIO: "C:\Program Files\Blender Foundation\Blender 5.3\5.3\datafiles\colormanagement\config.ocio"
+blender 5.3.0 res 280 frames 240 cache C:\Users\Marsh\AppData\Local\Temp\scf_fluid_pour_big
+05:17.375  reports          | Fluid: Bake All complete (315.31s)
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-11-10 01:33:43)
+baked {'FINISHED'} 316 s
+frame 30 verts 47280 rings with water 256 rmax 0.24660725891590118
+frame 60 verts 46562 rings with water 256 rmax 0.24409735202789307
+frame 90 verts 46276 rings with water 256 rmax 0.2465207427740097
+frame 120 verts 47044 rings with water 256 rmax 0.24584005773067474
+frame 150 verts 47962 rings with water 256 rmax 0.24659667909145355
+frame 180 verts 46690 rings with water 256 rmax 0.24892163276672363
+frame 210 verts 45180 rings with water 256 rmax 0.24759666621685028
+frame 240 verts 46098 rings with water 256 rmax 0.24680036306381226
+wrote {"L": 6.4, "fps": 30, "inR": 0.18, "v0": 1.6, "res": 280, "rmax": 0.2547328472137451, "cmax": 0.26500174403190613, "nf": 120, "nr": 256, "ns": 48} total 360 s
+
+Blender quit
+Thu Dec 17 22:16:25 2026 exit 0
+Thu Dec 17 22:16:25 2026 C:\Program Files\Blender Foundation\Blender 5.3\blender.exe -b --factory-startup --python C:\Users\Marsh\Desktop\ShaderCFailed\bake_fluid\bake_stream.py -- C:\Users\Marsh\Desktop\ShaderCFailed\bake_fluid pour_leak 0.4 6.4 800 1.0 0.035 cyl 8 256 16
+00:00.032  color_management | Using config from OCIO: "C:\Program Files\Blender Foundation\Blender 5.3\5.3\datafiles\colormanagement\config.ocio"
+blender 5.3.0 res 800 frames 240 cache C:\Users\Marsh\AppData\Local\Temp\scf_fluid_pour_leak
+16:55.844  reports          | Fluid: Bake All complete (1014.04s)
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-11-10 01:33:43)
+baked {'FINISHED'} 1014 s
+frame 30 verts 61338 rings with water 233 rmax 0.039589207619428635
+frame 60 verts 63732 rings with water 256 rmax 0.03863281384110451
+frame 90 verts 64586 rings with water 256 rmax 0.03755995258688927
+frame 120 verts 64858 rings with water 256 rmax 0.03867005184292793
+frame 150 verts 65584 rings with water 256 rmax 0.03878537565469742
+frame 180 verts 66364 rings with water 256 rmax 0.038761936128139496
+frame 210 verts 65658 rings with water 256 rmax 0.03903787583112717
+frame 240 verts 66092 rings with water 256 rmax 0.03942739963531494
+wrote {"L": 6.4, "fps": 30, "inR": 0.035, "v0": 1.0, "res": 800, "rmax": 0.042275320738554, "cmax": 0.13177262246608734, "nf": 120, "nr": 256, "ns": 16} total 1076 s
+
+Blender quit
+Thu Dec 17 22:34:24 2026 exit 0
+Thu Dec 17 22:34:24 2026 all done
+Fri Dec 18 12:14:37 2026 runner up
+Fri Dec 18 12:14:37 2026 C:\Program Files\Blender Foundation\Blender 5.3\blender.exe -b --factory-startup --python C:\Users\Marsh\Desktop\ShaderCFailed\bake_fluid\bake_stream.py -- C:\Users\Marsh\Desktop\ShaderCFailed\bake_fluid pour_big 1.8 6.4 300 3.0 0.26 box 8 256 48
+00:00.016  color_management | Using config from OCIO: "C:\Program Files\Blender Foundation\Blender 5.3\5.3\datafiles\colormanagement\config.ocio"
+blender 5.3.0 res 300 frames 240 cache C:\Users\Marsh\AppData\Local\Temp\scf_fluid_pour_big
+11:10.079  reports          | Fluid: Bake All complete (668.01s)
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-11-10 01:33:43)
+baked {'FINISHED'} 668 s
+frame 30 verts 100504 rings with water 256 rmax 0.42275169491767883
+frame 60 verts 101690 rings with water 256 rmax 0.3890904486179352
+frame 90 verts 107170 rings with water 256 rmax 0.45066070556640625
+frame 120 verts 105912 rings with water 256 rmax 0.5084730386734009
+frame 150 verts 96464 rings with water 256 rmax 0.3902406394481659
+frame 180 verts 95370 rings with water 256 rmax 0.3779268264770508
+frame 210 verts 102580 rings with water 256 rmax 0.4664977490901947
+frame 240 verts 96906 rings with water 256 rmax 0.40186262130737305
+wrote {"L": 6.4, "fps": 30, "inR": 0.26, "v0": 3.0, "res": 300, "rmax": 0.5381477475166321, "cmax": 0.3874744474887848, "nf": 120, "nr": 256, "ns": 48} total 782 s
+
+Blender quit
+Fri Dec 18 12:27:41 2026 exit 0
+Fri Dec 18 15:14:41 2026 runner stopped
+Fri Dec 18 15:27:41 2026 runner stopped

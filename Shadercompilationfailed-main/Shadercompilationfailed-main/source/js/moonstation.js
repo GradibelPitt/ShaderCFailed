@@ -40,6 +40,32 @@ const SL = Math.hypot(XR - XL, TOPY), SD = [(XL - XR) / SL, TOPY / SL], SN = [-S
 // (SN points down and left, into the hall)
 const WALL_H = SD[1] * 900 + SN[1] * 290;   // the back wall stops here, level with the lowest row of red lamps on the frames (about 536 m); above it, open space
 
+/* ---------------- after Earthfall: the station gone red (user, 2026-12-17) ---------------- */
+// Once the Earthfall cutscene (js/earthfall.js) has played in this save (save key 'earthfall'), the station stays as that cutscene left it,
+// every time you come back: the Earth below on fire, space red, the ring round the Earth broken, the roof torn open with its edges still
+// glowing, wrecked satellites burning out past the holes, plates of the roof hanging in the air, embers coming down. It is the look of the
+// final boss's blood plane (js/bossplane_moon.js, which was made from this file's shaders): its changes are brought back in here behind
+// `#if BLOOD` in the shaders and `if (RED)` below, with the same holes in the same places. Nothing else about the level changes.
+// moonstation.html?red shows it without the save; moonstation.html?nored shows the station as it was, whatever the save says.
+const RED = window.SCF_RUIN ? window.SCF_RUIN() : (!/[?&]nored(&|=|$)/.test(location.search) && (/[?&]red(&|=|$)/.test(location.search) || !!SAVE.get('earthfall')));   // (2026-12-18: until THE KERNEL is beaten, js/save.js SCF_RUIN)
+const BDEF = '\n#ifndef BLOOD\n#define BLOOD ' + (RED ? 1 : 0) + '\n#endif\n';
+// where the roof is torn open, in the roof's own measures: a (along the frames, up toward the cliff top, 0 at the middle of the hall) and z;
+// ra, rz how big. H0 is the spot in the middle of the hall the blood plane's arena stands on: the holes are placed round it, as there
+const H0 = new V3(400, 0, -800);
+const _M = [(XR + XL) / 2, TOPY / 2];
+const roofPt = (a, b = -150) => new V3(_M[0] + SD[0] * a + SN[0] * b, _M[1] + SD[1] * a + SN[1] * b, 0);
+const aOver = (() => { let best = 0, bd = 1e9; for (let a = -8000; a < 8000; a += 10) { const d = Math.abs(roofPt(a).x - H0.x); if (d < bd) { bd = d; best = a; } } return best; })();
+const HOLES = [
+  { a: aOver - 200, z: H0.z + 300, ra: 3900, rz: 3300 },     // over the middle of the hall: most of the roof above it is gone
+  { a: aOver - 3600, z: H0.z + 4200, ra: 2400, rz: 2200 },   // to the right, over the door
+  { a: aOver + 3400, z: H0.z - 3600, ra: 3200, rz: 2800 },   // up and ahead, toward the cliff top
+  { a: aOver - 3300, z: H0.z - 5200, ra: 2000, rz: 3000 },   // low on the right, ahead
+  { a: aOver + 600, z: H0.z - 8400, ra: 3400, rz: 2400 },    // far ahead, over the open end
+  { a: aOver + 4600, z: H0.z + 4600, ra: 2000, rz: 1900 },   // high, behind
+];
+const HOLES_GLSL = HOLES.map((h) => `{ vec2 d = (vec2(a, z) - vec2(${h.a.toFixed(1)}, ${h.z.toFixed(1)})) / vec2(${h.ra.toFixed(1)}, ${h.rz.toFixed(1)}); m = max(m, 1.28 - length(d) + (n - 0.55) * 1.1); }`).join('\n  ');
+const holeJS = (a, z) => { let m = -1; for (const h of HOLES) m = Math.max(m, 1.05 - Math.hypot((a - h.a) / h.ra, (z - h.z) / h.rz)); return m - 0.5 + 0.22; };   // > 0: (perhaps) in a hole
+
 /* ---------------- renderer ---------------- */
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
@@ -51,7 +77,7 @@ const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.08, 2
 
 /* ---------------- shared shader pieces ---------------- */
 const uTime = { value: 0 }, uCam = { value: new V3() };
-const NOISE = `
+const NOISE = BDEF + `
 float hash3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float noise3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(mix(hash3(i), hash3(i + vec3(1,0,0)), f.x), mix(hash3(i + vec3(0,1,0)), hash3(i + vec3(1,1,0)), f.x), f.y),
@@ -62,18 +88,36 @@ float fbm3(vec3 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 3; i++){ s += a 
 `;
 // light in the hall: what comes in from the open end (the Earth below it, bright and cold), the orange ring high up, the strip of white light
 // along the low wall, the lamp over the door; and the haze it all hangs in, thick low down and brightest looking out
-const LIGHT = `
+const LIGHT = BDEF + `
 uniform vec3 uCam; uniform float uTime;
+#if BLOOD
+// the blood plane: the light from the Earth is the red of a world on fire, and it flickers; through the holes in the roof comes the
+// orange of the burning satellites; the haze is smoke, dark red, brightest looking out toward the fire
+#define BL_FL (0.86 + 0.14 * sin(uTime * 1.7) * sin(uTime * 0.63 + 1.0))
+const vec3 BL_EC = vec3(1.00, 0.17, 0.07), BL_SP = vec3(0.95, 0.20, 0.09);
+const vec3 DIR_R = vec3(${(-SN[0]).toFixed(4)}, ${(-SN[1]).toFixed(4)}, 0.0);
+#endif
 const vec3 DIR_E = vec3(0.0790, -0.1186, -0.9898);
 const vec3 DIR_O = vec3(0.4446, 0.8398, -0.3113);
 vec3 shade(vec3 p, vec3 n, vec3 alb, float rough, float spk){
   float op = 0.08 + 0.92 * exp(-max(0.0, p.z + 9000.0) / 6500.0);
   float e = dot(n, DIR_E);
   vec3 c = vec3(0.010, 0.013, 0.018);
+#if BLOOD
+  c += BL_EC * 2.0 * BL_FL * (max(e, 0.0) * 0.82 + 0.18 * (e * 0.5 + 0.5)) * op;
+  c += vec3(0.14, 0.021, 0.013) * BL_FL;   // the red glow that fills the whole hall now
+  c += vec3(1.0, 0.40, 0.12) * 0.22 * BL_FL * max(dot(n, DIR_R), 0.0);   // through the broken roof
+  c += vec3(1.0, 0.10, 0.05) * 0.20 * max(dot(n, DIR_O), 0.0) * (0.3 + 0.7 * smoothstep(3000.0, 11000.0, p.y));
+#else
   c += vec3(0.42, 0.60, 0.86) * 1.7 * (max(e, 0.0) * 0.82 + 0.18 * (e * 0.5 + 0.5)) * op;
   c += vec3(1.0, 0.36, 0.11) * 0.16 * max(dot(n, DIR_O), 0.0) * (0.3 + 0.7 * smoothstep(3000.0, 11000.0, p.y));
+#endif
   vec3 sp = vec3(clamp(p.x, -4300.0, 4800.0), ${STRIP_Y.toFixed(1)}, ${PZ1.toFixed(1)}); vec3 sd = sp - p; float dd = length(sd) + 1.0;
+#if BLOOD
+  c += vec3(1.0, 0.55, 0.45) * 0.55 * max(dot(n, sd / dd), 0.0) / (1.0 + dd * dd / (1000.0 * 1000.0));
+#else
   c += vec3(0.85, 0.92, 1.0) * 0.65 * max(dot(n, sd / dd), 0.0) / (1.0 + dd * dd / (1000.0 * 1000.0));
+#endif
   vec3 dl = vec3(${DOOR.x.toFixed(1)}, 2.75, 2999.6) - p; float dld = length(dl) + 0.01;
   c += vec3(1.0, 0.72, 0.42) * 1.6 * max(dot(n, dl / dld), 0.0) / (1.0 + dld * dld / 9.0);
   vec3 v = normalize(uCam - p), h = normalize(DIR_E + v);
@@ -81,14 +125,22 @@ vec3 shade(vec3 p, vec3 n, vec3 alb, float rough, float spk){
   // and the open end seen in it: glossy faces turned to catch it shine blue
   vec3 r = reflect(-v, n), to = normalize(vec3(clamp(p.x, -3000.0, 3000.0), 1800.0, -9300.0) - p);
   float sh = pow(max(dot(r, to), 0.0), mix(400.0, 6.0, rough));
+#if BLOOD
+  return alb * c + BL_EC * op * pow(max(dot(n, h), 0.0), pw) * spk + BL_SP * sh * spk * 0.9 * (0.4 + 0.6 * op);
+#else
   return alb * c + vec3(0.42, 0.60, 0.86) * op * pow(max(dot(n, h), 0.0), pw) * spk + vec3(0.40, 0.58, 0.85) * sh * spk * 0.9 * (0.4 + 0.6 * op);
+#endif
 }
 vec3 haze(vec3 col, vec3 p){
   vec3 d = p - uCam; float L = length(d); vec3 rd = d / max(L, 1e-3);
   float yy = max(min(p.y, uCam.y), 0.0);
   float f = 1.0 - exp(-L / 25000.0 * (0.45 + 0.9 * exp(-yy / 2600.0)));
   float fw = pow(max(dot(rd, vec3(0.0, -0.05, -0.9987)), 0.0), 6.0);
+#if BLOOD
+  vec3 fc = mix(vec3(0.016, 0.005, 0.004), vec3(0.42, 0.07, 0.035), fw * 0.85);
+#else
   vec3 fc = mix(vec3(0.010, 0.013, 0.019), vec3(0.20, 0.28, 0.37), fw * 0.85);
+#endif
   return mix(col, fc, f);
 }
 `;
@@ -235,6 +287,18 @@ void plates(vec2 u, float T, float sd, float px){
   }
 }
 #endif
+#if BLOOD
+#if KIND == 0 || KIND == 1
+// where the roof is torn open: a few great rips placed by hand (so there is one over the arena and the wrecks are seen through them),
+// and smaller ones the noise opens; their edges ragged at every size. Above 0.5 there is nothing left
+float roofHole(float a, float z){
+  float n = fbm3(vec3(a / 2100.0, z / 2100.0, 4.0)) * 0.85 + noise3(vec3(a / 420.0, z / 420.0, 9.0)) * 0.20 + noise3(vec3(a / 90.0, z / 90.0, 2.0)) * 0.07;
+  float m = n - 0.24;
+  ${HOLES_GLSL}
+  return m * smoothstep(-5600.0, -4300.0, a);   // low down, near the floor, the side still holds
+}
+#endif
+#endif
 void main(){
   #include <logdepthbuf_fragment>
   vec3 n = normalize(vN); if (dot(n, uCam - vW) < 0.0) n = -n;
@@ -244,6 +308,16 @@ void main(){
   vec2 pl = vW.xy - vec2(${((XR + XL) / 2).toFixed(1)}, ${(TOPY / 2).toFixed(1)});
   const vec2 SDV = vec2(${SD[0].toFixed(6)}, ${SD[1].toFixed(6)}), SNV = vec2(${SN[0].toFixed(6)}, ${SN[1].toFixed(6)});
   float a = dot(pl, SDV), b = dot(pl, SNV);                          // along the frames (up toward the cliff), and out of the skin into the hall
+#if BLOOD
+  float hm = roofHole(a, vW.z);
+#if KIND == 0
+  const float hth = 0.53;   // the frames hold out a little past the skin: bent beams standing into the holes
+#else
+  const float hth = 0.50;
+#endif
+  if (hm > hth) discard;
+  float ember = smoothstep(hth - 0.035, hth, hm), burnt = smoothstep(hth - 0.18, hth - 0.01, hm);
+#endif
   vec3 ea = vec3(SDV, 0.0), eb; vec2 u;
   if (abs(n.z) > 0.7){ u = vec2(a, b); eb = vec3(SNV, 0.0); } else { u = vec2(a, vW.z); eb = vec3(0.0, 0.0, 1.0); }
   float px = length(fwidth(vW)) * 0.7 + 1e-4;
@@ -281,7 +355,15 @@ void main(){
   float rg = clamp(0.62 + hRough * 0.30, 0.30, 0.92); rg = min(sqrt(rg * rg + nv * 0.8), 0.95);   // never past 1: shade() raises to a power that turns negative there
   col = shade(vW, nb, alb, rg, 0.30 * (1.0 - 0.6 * dk) * sq);
 #endif
+#if BLOOD
+  col *= 1.0 - 0.85 * burnt;
+  col += hLit * (1.0 - burnt);
+  float fl = 0.75 + 0.25 * noise3(vec3(vW.xz / 60.0, uTime * 1.3));
+  col += vec3(1.0, 0.24, 0.05) * (ember * ember * 1.25 + burnt * 0.08) * fl;   // the torn edges, still glowing
+  glow = clamp(max(max(hLit.r, hLit.b) * (1.0 - burnt), ember), 0.0, 1.0);
+#else
   col += hLit; glow = clamp(max(hLit.r, hLit.b), 0.0, 1.0);
+#endif
 #elif KIND == 2
   // the cliff: bare dark rock. Nothing here is soft: it is broken into blocks, the blocks into smaller blocks and those again, each one
   // tilted its own way with a crack round it; it lies in beds, some of them standing out as ledges; it is worn into flutes running down it;
@@ -368,6 +450,23 @@ void main(){
   float g = max(lines(vW.x, 12.0, 0.04), lines(vW.z, 12.0, 0.04));
   vec3 alb = vec3(0.66, 0.67, 0.68) * (0.92 + 0.12 * fbm3(vW * 0.05)) * (1.0 - 0.25 * g);
   col = shade(vW, n, alb, 0.45, 0.4) + alb * vec3(0.05, 0.06, 0.08);
+#elif KIND == 12
+  // burnt metal (the broken satellites, and the pieces of the roof hanging in the air): blackened plate, cracks in it still glowing
+  float px12 = length(fwidth(vW)) + 1e-3;
+  float cr = fbm3(vW * 0.02 + uBase * 7.0);
+  float crk = exp(-pow((cr - 0.5) / max(0.014, px12 * 0.02), 2.0));
+  vec3 alb = mix(vec3(0.03, 0.027, 0.028), vec3(0.13, 0.115, 0.11), noise3(vW * 0.05 + uBase)) * (0.6 + 0.7 * fbm3(vW * 0.006));
+  col = shade(vW, n, alb, 0.55, 0.35);
+  float hot = smoothstep(0.55, 0.78, fbm3(vW * 0.004 + uBase * 3.0 + vec3(0.0, uTime * 0.04, 0.0)));
+  col += vec3(1.0, 0.28, 0.05) * (crk * hot * 2.8 + hot * hot * 0.3) * (0.8 + 0.2 * sin(uTime * 3.0 + cr * 20.0));
+  glow = hot * 0.6;
+#elif KIND == 13
+  // solar panels: dark blue cells in a white grid, scorched toward the burning parts
+  vec2 cu = vUv2 * vec2(24.0, 8.0); vec2 cf = abs(fract(cu) - 0.5); float gl = 1.0 - smoothstep(0.42, 0.47, max(cf.x, cf.y));
+  float sc = smoothstep(0.35, 0.75, fbm3(vW * 0.01 + uBase * 5.0));
+  vec3 alb = mix(mix(vec3(0.02, 0.035, 0.09), vec3(0.25, 0.25, 0.26), gl), vec3(0.02, 0.015, 0.012), sc);
+  col = shade(vW, n, alb, 0.25, 1.4);
+  col += vec3(1.0, 0.3, 0.05) * smoothstep(0.62, 0.8, fbm3(vW * 0.01 + uBase * 5.0)) * 1.6;
 #elif KIND == 6
   // the car: glossy white paint, with a little light of its own so it never vanishes into the dark
   vec3 alb = vec3(0.78, 0.79, 0.80);
@@ -539,12 +638,12 @@ let blinkMat = null;
   // along the top of the low wall
   for (let x = XL + 150; x < XR + 800; x += 260) white.push(x, PAR_H + 4, PZ1 - PAR_D / 2);
   // on the front edge of every frame: red lights at intervals up it
-  for (let z = ZB - 120; z >= ZE - 1; z -= 520) for (let u = 900; u < SL; u += 1700) { const x = XR + SD[0] * u + SN[0] * 290, y = SD[1] * u + SN[1] * 290; red.push(x, y, z - 58); }
+  for (let z = ZB - 120; z >= ZE - 1; z -= 520) for (let u = 900; u < SL; u += 1700) { if (RED && holeJS((XR - (XR + XL) / 2) * SD[0] - TOPY / 2 * SD[1] + u, z) > 0.0) continue; const x = XR + SD[0] * u + SN[0] * 290, y = SD[1] * u + SN[1] * 290; red.push(x, y, z - 58); }
   // a few far up the cliff, where something must once have been fixed to it
   const r = mulberry32(7);
   for (let k = 0; k < 40; k++) { const z = ZB - r() * (ZB - ZE), y = 600 + r() * 9000; white.push(XL + cliffOut(y, z) + 12, y, z); }
   const pts = (arr, color, size) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); const m = new THREE.PointsMaterial({ color, size, sizeAttenuation: false, transparent: true, depthWrite: false }); const p = new THREE.Points(g, m); p.frustumCulled = false; scene.add(p); return m; };
-  pts(white, new THREE.Color(2.2, 2.3, 2.5), 2.0);
+  pts(white, RED ? new THREE.Color(2.2, 1.4, 1.2) : new THREE.Color(2.2, 2.3, 2.5), 2.0);
   blinkMat = pts(red, new THREE.Color(4, 0.35, 0.25), 2.6);
 }
 
@@ -655,12 +754,39 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(30000, 64, 32), new THREE.Sh
       float haze = pow(1.0 - mu, 7.0), term = smoothstep(0.0, 0.12, lit) * (1.0 - smoothstep(0.12, 0.35, lit));
       col = mix(col, vec3(0.20, 0.42, 0.92) * (0.06 + 0.8 * soft), haze * 0.8) + vec3(0.015, 0.035, 0.08) * (1.0 - mu) * soft;
       col += vec3(0.45, 0.16, 0.05) * term * haze * 0.5;
+#if BLOOD
+      {
+        // the burning world: the ground charred black, the seas gone the dark of old blood, fire fronts running over the land in long
+        // burning lines, whole countries alight, cities burning as points, smoke over all of it lit red from below, and the air round it red
+        float flk = 0.85 + 0.15 * sin(uTime * 2.3 + N.x * 40.0) * sin(uTime * 1.1 + N.z * 30.0);
+        vec3 ground = mix(vec3(0.018, 0.004, 0.003), vec3(0.055, 0.016, 0.010), mtn);
+        vec3 bsea = mix(vec3(0.045, 0.002, 0.004), vec3(0.15, 0.010, 0.012), clamp(shelf + 0.3 * fbm(Nw * 20.0), 0.0, 1.0));
+        float fr1 = fbm8(Nw * 9.0 + vec3(0.0, uTime * 0.0015, 0.0));
+        float front = exp(-pow((fr1 - 0.5) / 0.016, 2.0)) + 0.5 * exp(-pow((fr1 - 0.58) / 0.010, 2.0));
+        float zone = smoothstep(0.50, 0.70, fbm(Nw * 5.0 + 11.0));
+        float spots = smoothstep(0.80, 0.95, fbm(Nw * 60.0 + 3.0));
+        vec3 fireC = mix(vec3(1.0, 0.16, 0.03), vec3(1.0, 0.60, 0.20), fbm(Nw * 80.0 + uTime * 0.02));
+        vec3 gg = mix(bsea, ground, land);
+        gg += fireC * land * (front * 2.4 + zone * (0.30 + 0.6 * fbm(Nw * 40.0 + uTime * 0.01)) + spots * 2.0) * flk;
+        gg += vec3(0.6, 0.03, 0.02) * (1.0 - land) * (front * 0.5 + 0.06);   // the sea boiling where the fire comes down to it
+        float smo = smoothstep(0.38, 0.70, c1 * 0.75 + c2 * 0.35 - 0.02);
+        vec3 smk = mix(vec3(0.05, 0.010, 0.007), vec3(0.22, 0.045, 0.025), c2) * (0.5 + 0.9 * zone);
+        gg = mix(gg, smk, smo * 0.80);
+        col = gg * (0.40 + 0.60 * soft);   // the fire lights its own night side
+        float hz = pow(1.0 - mu, 5.0);
+        col = mix(col, vec3(0.70, 0.05, 0.025), hz * 0.85) + vec3(0.12, 0.008, 0.004) * (1.0 - mu);
+      }
+#endif
     } else if (b > 0.0) {
       // past the edge: a thin blazing line of air, then blue going to black
       float alt = sqrt(max(dot(C, C) - b * b, 0.0)) - R;
       vec3 Nl = normalize(rd * b - C); float lit = smoothstep(-0.25, 0.4, dot(Nl, S));
       // past the edge: a hair-thin white-blue line, a band of blue, then a faint violet going off into black
+#if BLOOD
+      col += (vec3(1.0, 0.35, 0.18) * exp(-alt / 6.0) * 2.6 + vec3(0.90, 0.05, 0.03) * exp(-alt / 22.0) * 1.1 + vec3(0.35, 0.02, 0.04) * exp(-alt / 80.0) * 0.35) * (0.45 + 0.55 * lit);
+#else
       col += (vec3(0.55, 0.80, 1.0) * exp(-alt / 6.0) * 2.4 + vec3(0.18, 0.50, 1.0) * exp(-alt / 22.0) * 0.9 + vec3(0.10, 0.12, 0.40) * exp(-alt / 80.0) * 0.22) * lit;
+#endif
     }
     // the ring: a band of grey structure round the Earth, its inner edge lit orange
     vec3 Nr = normalize(vec3(-0.30, 0.42, 0.86));
@@ -695,7 +821,13 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(30000, 64, 32), new THREE.Sh
         float inband = step(0.0, d) * step(d, 520.0);
         col = mix(col, vec3(0.055, 0.058, 0.064) * tex * (0.4 + 0.6 * max(dot(Nr, S), 0.0)), inband * 0.92);
         col += mix(vec3(1.0, 0.75, 0.45), vec3(0.6, 0.8, 1.0), step(0.5, fract(hash3(vec3(floor(th / 0.0042), 3.0, 2.0))))) * lamp * 0.4 * inband;
+#if BLOOD
+        float brk = smoothstep(0.30, 0.45, noise3(vec3(th * 60.0, 1.0, 2.0)));   // the ring is broken: long stretches of it dark
+        col += vec3(1.0, 0.09, 0.03) * 1.3 * line * brk;
+        col += vec3(1.0, 0.35, 0.08) * 2.5 * exp(-abs(d - 260.0) / 40.0) * (1.0 - brk) * step(0.0, d) * step(d, 520.0) * smoothstep(0.55, 0.75, noise3(vec3(th * 300.0, 4.0, uTime * 0.2)));
+#else
         col += vec3(1.0, 0.36, 0.10) * line;
+#endif
       }
     }
     // small cruisers going round with the ring, a little off it, each with a bright engine and a long faint wake
@@ -712,8 +844,30 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(30000, 64, 32), new THREE.Sh
         vec3 dv = rd - u; float x = dot(dv, T), y = dot(dv, Np);
         float hull = smoothstep(1.0, 0.4, (x * x) / (0.0026 * 0.0026) + (y * y) / (0.0007 * 0.0007));
         col = mix(col, vec3(0.78, 0.80, 0.84) * (0.4 + 0.6 * smoothstep(-0.0007, 0.0007, y)), hull);
+#if BLOOD
+        col += vec3(1.6, 0.35, 0.15) * 3.0 * exp(-(pow(x + 0.0026, 2.0) + y * y) / (0.0006 * 0.0006));
+        if (x < -0.0026) col += vec3(1.0, 0.25, 0.08) * 0.9 * exp((x + 0.0026) / 0.014) * exp(-y * y / (0.00035 * 0.00035));
+      }
+    }
+    // space itself has gone faintly red, smoke drifting across the stars
+    col += vec3(0.11, 0.008, 0.005) * fbm(rd * 3.0 + uTime * 0.002) + vec3(0.06, 0.004, 0.003) * smoothstep(0.5, 0.8, fbm(rd * 9.0));
+    // pieces of the satellites falling to the Earth and burning up on the way: a bright head, a long tail behind it
+    {
+      vec3 Ce = normalize(C);
+      for (int k = 0; k < 18; k++){
+        float fk = float(k), ph = fract(uTime * (0.010 + 0.012 * fract(fk * 0.73)) + fract(fk * 0.618));
+        vec3 D0 = normalize(vec3(fract(fk * 0.37) * 2.0 - 1.0, 0.15 + fract(fk * 0.53) * 0.9, 0.6 - fract(fk * 0.29) * 1.6));
+        vec3 hd = normalize(mix(D0, Ce, ph * 0.85));
+        if (dot(rd, hd) < 0.96) continue;
+        vec3 Tg = normalize(Ce - hd * dot(Ce, hd)), Bn = cross(hd, Tg); vec3 dv = rd - hd; float x = dot(dv, Tg), y = dot(dv, Bn);
+        float fade = smoothstep(0.0, 0.1, ph) * (1.0 - smoothstep(0.8, 1.0, ph));
+        float w = 0.0012 + 0.0008 * fract(fk * 0.91);
+        col += vec3(1.0, 0.62, 0.30) * 2.0 * exp(-(x * x + y * y) / (w * w)) * fade;
+        if (x < 0.0) col += vec3(1.0, 0.22, 0.05) * 1.2 * exp(x / 0.05) * exp(-y * y / pow(w * (0.6 - x * 6.0), 2.0)) * fade;
+#else
         col += vec3(0.6, 0.85, 1.6) * 3.0 * exp(-(pow(x + 0.0026, 2.0) + y * y) / (0.0006 * 0.0006));
         if (x < -0.0026) col += vec3(0.45, 0.7, 1.0) * 0.7 * exp((x + 0.0026) / 0.014) * exp(-y * y / (0.00035 * 0.00035));
+#endif
       }
     }
     // the sun, behind the station: seen through the open top of the back wall from the middle of the hall. Only a white disc, its edge
@@ -725,13 +879,153 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(30000, 64, 32), new THREE.Sh
       vec3 ex = normalize(cross(SU, vec3(0.0, 1.0, 0.0))), ey = cross(ex, SU); float ang = atan(dot(rd, ey), dot(rd, ex));
       float rays = 0.65 + 0.7 * noise3(vec3(cos(ang) * 3.0, sin(ang) * 3.0, 1.0)) * noise3(vec3(cos(ang) * 9.0, sin(ang) * 9.0, 4.0)) * 2.0;
       float cor = (0.16 * exp(-max(sa - R0, 0.0) / 0.006) * rays + 0.035 * exp(-max(sa - R0, 0.0) / 0.05)) * step(R0 * 0.94, sa);
+#if BLOOD
+      col = mix(col, vec3(1.0, 0.55, 0.42) * (0.85 + 0.45 * limb), disc * uSun) + vec3(1.0, 0.45, 0.30) * cor * uSun;
+#else
       col = mix(col, vec3(1.0, 0.97, 0.92) * (0.85 + 0.45 * limb), disc * uSun) + vec3(1.0, 0.90, 0.76) * cor * uSun;
+#endif
     }
     gl_FragColor = vec4(col, 1.0);
   }`,
 }));
 sky.renderOrder = -10; sky.frustumCulled = false; scene.add(sky);
 sky.onBeforeRender = (r, s, cam) => { sky.position.copy(cam.position); sky.updateMatrixWorld(); };
+
+/* ---------------- the red station's own things (only after Earthfall: RED) ---------------- */
+// As in js/bossplane_moon.js: fire and smoke as instanced billboards (each born at its place, drifting off down the wind as it ages),
+// the broken satellites burning out past the holes in the roof, plates of the roof stopped in the air where they were falling, embers.
+// None of it can be touched or walked into; it changes nothing of the level.
+const REDFX = { wrecks: [], debris: [], near: null };
+if (RED) {
+  const FIRE_V = `#include <common>
+#include <logdepthbuf_pars_vertex>
+uniform float uTime; uniform vec3 uWind, uEye; uniform float uJit, uGrow, uWrap;
+attribute vec3 aE; attribute vec4 aS;   // where it is born; seed, size, how fast it ages, (unused)
+varying vec2 vQ; varying float vAge, vSeed;
+void main(){
+  float age = fract(uTime * aS.z + aS.x);
+  vec3 jit = vec3(fract(aS.x * 13.1), fract(aS.x * 29.7), fract(aS.x * 7.3)) - 0.5;
+  vec3 c = aE + (uWind + jit * uJit) * age;
+  if (uWrap > 0.0) c.xz = uEye.xz + mod(c.xz - uEye.xz + uWrap, 2.0 * uWrap) - uWrap;   // the ones close by: always round you, wherever you walk
+  float sz = aS.y * (0.4 + uGrow * age);
+  vec4 mv = modelViewMatrix * vec4(c, 1.0);
+  float ro = aS.x * 40.0 + uTime * (fract(aS.x * 3.7) - 0.5); vec2 q = mat2(cos(ro), sin(ro), -sin(ro), cos(ro)) * position.xy;
+  mv.xy += q * sz;
+  gl_Position = projectionMatrix * mv; vQ = position.xy; vAge = age; vSeed = aS.x;
+  #include <logdepthbuf_vertex>
+}`;
+  const FIRE_F = `#include <logdepthbuf_pars_fragment>
+${NOISE}
+uniform float uTime, uSmoke, uBright; varying vec2 vQ; varying float vAge, vSeed;
+void main(){
+  #include <logdepthbuf_fragment>
+  float r = length(vQ) * 2.0, nz = noise3(vec3(vQ * 4.0, vSeed * 50.0 + uTime * 1.5));
+  float a = smoothstep(1.0, 0.15, r + (nz - 0.5) * 0.7) * smoothstep(0.0, 0.06, vAge) * (1.0 - smoothstep(0.55, 1.0, vAge));
+  if (uSmoke > 0.5) {
+    vec3 c = mix(vec3(0.20, 0.05, 0.03), vec3(0.05, 0.02, 0.02), vAge);
+    gl_FragColor = vec4(c, a * 0.55);
+  } else {
+    vec3 c = mix(vec3(1.0, 0.52, 0.18) * 1.5, vec3(1.0, 0.16, 0.03) * 1.0, smoothstep(0.0, 0.40, vAge));
+    c = mix(c, vec3(0.30, 0.03, 0.01), smoothstep(0.40, 1.0, vAge));
+    gl_FragColor = vec4(c * a * min(uBright, 1.0) * 0.55, 1.0);
+  }
+}`;
+  const quad = new THREE.PlaneGeometry(1, 1);
+  const fx = (parent, E, S, o) => {   // E: births (x, y, z, ...), S: (seed, size, rate, 0, ...)
+    const g = new THREE.InstancedBufferGeometry(); g.index = quad.index; g.setAttribute('position', quad.attributes.position);
+    g.setAttribute('aE', new THREE.InstancedBufferAttribute(new Float32Array(E), 3)); g.setAttribute('aS', new THREE.InstancedBufferAttribute(new Float32Array(S), 4));
+    g.instanceCount = E.length / 3;
+    const m = new THREE.ShaderMaterial({ uniforms: { uTime, uEye: uCam, uWind: { value: o.wind.clone() }, uJit: { value: o.jit }, uGrow: { value: o.grow }, uWrap: { value: o.wrap || 0 }, uSmoke: { value: o.smoke ? 1 : 0 }, uBright: { value: o.bright || 1 } },
+      vertexShader: FIRE_V, fragmentShader: FIRE_F, transparent: true, depthWrite: false,
+      blending: o.smoke ? THREE.NormalBlending : THREE.AdditiveBlending });
+    const me = new THREE.Mesh(g, m); me.frustumCulled = false; me.renderOrder = o.smoke ? 2 : 3; parent.add(me); return me;
+  };
+  // the satellites: a body with a band round it, wings of solar panel (one snapped and hanging), a dish, a bent boom; each a long way out
+  // past one of the holes, on the line from the middle of the hall through the hole
+  const R = mulberry32(1337);
+  const EYEH = new V3(H0.x, 1.7, H0.z);
+  const wreck = (at, s, seed) => {
+    const g = new THREE.Group(); g.position.copy(at); scene.add(g);
+    const body = [], pan = [];
+    const bx = (w, h, d, x, y, z, rx = 0, ry = 0, rz = 0, list = body) => { const b = new THREE.BoxGeometry(w, h, d); b.rotateX(rx); b.rotateY(ry); b.rotateZ(rz); b.translate(x, y, z); list.push(b); };
+    bx(s, s * 0.8, s * 1.3, 0, 0, 0);
+    bx(s * 1.08, s * 0.12, s * 1.38, 0, s * 0.15, 0);
+    bx(s * 0.08, s * 0.08, s * 1.9, s * 0.1, -s * 0.2, -s * 1.3, 0.2, 0, 0);
+    bx(s * 0.4, s * 0.25, s * 0.4, s * 0.1, -s * 0.25, -s * 2.2, 0.5, 0.3, 0);
+    const cone = new THREE.CylinderGeometry(s * 0.75, s * 0.06, s * 0.28, 24, 1, true); cone.rotateZ(Math.PI / 2 + 0.5); cone.rotateY(0.4); cone.translate(-s * 0.2, s * 0.75, s * 0.3); body.push(cone);
+    bx(s * 3.4, s * 0.03, s * 0.95, s * 2.3, 0, 0, 0, 0, 0.04, pan);
+    bx(s * 1.6, s * 0.03, s * 0.95, -s * 1.35, 0, 0, 0, 0, 0, pan);
+    bx(s * 1.8, s * 0.03, s * 0.95, -s * 2.35, -s * 0.85, s * 0.2, 0.3, 0.2, 1.05, pan);
+    bx(s * 0.6, s * 0.03, s * 0.5, -s * 3.4, -s * 2.0, s * 0.9, 1.2, 0.5, 0.7, pan);
+    const ok = (arr) => mergeGeometries(arr.map((q) => q.index ? q.toNonIndexed() : q));
+    const mb = new THREE.Mesh(ok(body), mat(12, [seed, seed * 1.7, seed * 2.3], 'w' + (seed % 4))); mb.frustumCulled = false; g.add(mb);
+    const mp = new THREE.Mesh(ok(pan), mat(13, [seed, 0, 0], 'p' + (seed % 3))); mp.frustumCulled = false; g.add(mp);
+    g.rotation.set(R() * 6.28, R() * 6.28, R() * 6.28);
+    const E = [], S = [], E2 = [], S2 = [];
+    const spots = [[0, 0, 0], [-s * 1.35, 0, 0], [s * 0.1, -s * 0.25, -s * 2.2], [s * 0.3, s * 0.4, s * 0.5]];
+    for (let k = 0; k < spots.length; k++) {
+      const sp = spots[k], n = k === 0 ? 70 : 40;
+      for (let i = 0; i < n; i++) { E.push(sp[0] + (R() - 0.5) * s * 0.5, sp[1] + (R() - 0.5) * s * 0.4, sp[2] + (R() - 0.5) * s * 0.5); S.push(R(), s * (0.55 + R() * 0.6), 0.25 + R() * 0.3, 0); }
+      if (k < 2) for (let i = 0; i < 26; i++) { E2.push(sp[0], sp[1], sp[2]); S2.push(R(), s * (0.6 + R() * 0.6), 0.05 + R() * 0.04, 0); }
+    }
+    // the fire is in the wreck's own frame; the wind is in the world's, so it is turned into the wreck's frame
+    const wind = new V3(-0.2, 1.0, 0.5).normalize(); const inv = new THREE.Quaternion().setFromEuler(g.rotation).invert();
+    const wl = wind.clone().applyQuaternion(inv);
+    fx(g, E, S, { wind: wl.clone().multiplyScalar(s * 1.3), jit: s * 0.9, grow: 1.6, bright: 1.6 });
+    fx(g, E2, S2, { wind: wl.clone().multiplyScalar(s * 6.0), jit: s * 2.5, grow: 3.0, smoke: true });
+    REDFX.wrecks.push({ g, spin: new V3((R() - 0.5) * 0.004, (R() - 0.5) * 0.004, (R() - 0.5) * 0.004), drift: new V3((R() - 0.5), (R() - 0.5), (R() - 0.5)).multiplyScalar(s * 0.004) });
+    return g;
+  };
+  HOLES.forEach((h, i) => {
+    const rp = roofPt(h.a); rp.z = h.z;
+    const dir = rp.clone().sub(EYEH);
+    for (let j = 0; j < (i < 3 ? 2 : 1); j++) {
+      const k = 1.25 + R() * 0.7 + j * 0.5, at = EYEH.clone().addScaledVector(dir, k);
+      at.x += (R() - 0.5) * h.ra * 0.5; at.z += (R() - 0.5) * h.rz * 0.5;
+      wreck(at, at.distanceTo(EYEH) * (0.036 + R() * 0.022), i * 3 + j + 1);
+    }
+  });
+  // and two out past the open end, over the burning Earth
+  wreck(new V3(-1800, 2600, -17000), 460, 21);
+  wreck(new V3(2900, 5200, -14500), 330, 22);
+  // plates torn off the roof, stopped where they were falling, turning slowly: most of them high up under the holes, a few low down in the
+  // middle of the hall (none lower than 18 m: you pass under them)
+  {
+    const geo = new THREE.BoxGeometry(1, 1, 1);
+    const place = (p, w, h, d, seed) => {
+      const m = new THREE.Mesh(geo, mat(12, [seed * 0.37, seed * 0.11, 3.0], 'd' + (seed % 4))); m.scale.set(w, h, d); m.position.copy(p); m.rotation.set(R() * 6.28, R() * 6.28, R() * 6.28); m.frustumCulled = false; scene.add(m);
+      REDFX.debris.push({ m, w: new V3((R() - 0.5) * 0.05, (R() - 0.5) * 0.05, (R() - 0.5) * 0.05), y0: p.y, ph: R() * 6.28, amp: Math.min(30, h * 2 + w * 0.05) });
+    };
+    let seed = 1;
+    for (const h of HOLES) {
+      const rp = roofPt(h.a); rp.z = h.z;
+      for (let i = 0; i < 9; i++) {
+        const t = 300 + R() * Math.min(5000, rp.y * 0.8), p = rp.clone(); p.x += SN[0] * t; p.y += SN[1] * t; p.z += (R() - 0.5) * h.rz;
+        p.x += (R() - 0.5) * 900; if (p.y < 200) p.y = 200 + R() * 400;
+        const w = 60 + R() * 380; place(p, w, 6 + R() * 22, w * (0.3 + R() * 0.7), seed++);
+      }
+    }
+    for (let i = 0; i < 12; i++) {
+      const an = R() * Math.PI * 2, d = 45 + R() * 420, p = new V3(H0.x + Math.cos(an) * d, 18 + R() * 160 + d * 0.15, H0.z + Math.sin(an) * d);
+      const w = 3 + R() * 26; place(p, w, 0.4 + R() * 1.6, w * (0.3 + R() * 0.7), seed++);
+    }
+  }
+  // embers: coming down through the holes, kilometres of them; and small ones close by, falling past you wherever you are in the hall
+  {
+    const E = [], S = [];
+    for (const h of HOLES) { for (let i = 0; i < 260; i++) { const a = h.a + (R() - 0.5) * h.ra * 1.4, z = h.z + (R() - 0.5) * h.rz * 1.4, p = roofPt(a, -100); E.push(p.x, p.y, z); S.push(R(), 4 + R() * 9, 0.006 + R() * 0.006, 0); } }
+    fx(scene, E, S, { wind: new V3(SN[0] * 600, -4800, 300), jit: 900, grow: 0.2, bright: 2.2 });
+    const E2 = [], S2 = [];
+    for (let i = 0; i < 420; i++) { E2.push((R() - 0.5) * 180, 26 + R() * 30, (R() - 0.5) * 180); S2.push(R(), 0.05 + R() * 0.12, 0.05 + R() * 0.05, 0); }
+    REDFX.near = fx(scene, E2, S2, { wind: new V3(6, -46, 3), jit: 14, grow: 0.2, bright: 2.5, wrap: 90 });
+  }
+}
+function redFrame(dt) {
+  if (!RED) return;
+  for (const w of REDFX.wrecks) { w.g.rotation.x += w.spin.x * dt; w.g.rotation.y += w.spin.y * dt; w.g.rotation.z += w.spin.z * dt; w.g.position.addScaledVector(w.drift, dt); }
+  for (const d of REDFX.debris) { d.m.rotation.x += d.w.x * dt; d.m.rotation.y += d.w.y * dt; d.m.rotation.z += d.w.z * dt; d.m.position.y = d.y0 + Math.sin(uTime.value * 0.15 + d.ph) * d.amp; }
+  if (REDFX.near) REDFX.near.visible = !POD.active;   // (not through the pod's cabin)
+}
 
 /* ---------------- the floor's mirror ---------------- */
 const mirrorCam = new THREE.PerspectiveCamera(); const _f = new V3(), _u = new V3();
@@ -970,7 +1264,12 @@ const outMat = (kind, base = [0, 0, 0]) => new THREE.ShaderMaterial({
   #if KIND == 0
     fogK = min(fogK, 0.4);   // the ground: no air on the Moon, so even its far edge stays grey (from high up you see hundreds of kilometres of it)
   #endif
+  #if BLOOD
+    col = col * mix(vec3(1.0, 0.44, 0.36), vec3(1.0, 0.62, 0.56), glow) + vec3(0.016, 0.002, 0.0015) * (1.0 - glow);   // the Moon under a burning Earth, and space gone red
+    col = mix(col, vec3(0.075, 0.012, 0.008), fogK * (1.0 - glow * 0.7));
+  #else
     col = mix(col, vec3(0.03, 0.045, 0.07), fogK * (1.0 - glow * 0.7));
+  #endif
     gl_FragColor = vec4(col, 1.0);
   }`,
 });
@@ -1181,7 +1480,11 @@ const megaMat = (kind) => new THREE.ShaderMaterial({
     float sl = max(dot(pn, uSun), 0.0);
     float fill = max(dot(pn, normalize(vec3(0.1, -0.8, -0.55))), 0.0);   // the Earth, bright below
     vec3 v = normalize(uCam - vW);
+  #if BLOOD
+    vec3 col = alb * (vec3(1.0, 0.60, 0.48) * 1.35 * sl + vec3(1.0, 0.17, 0.07) * 0.55 * fill + vec3(0.05, 0.008, 0.006));   // the Earth below is fire now
+  #else
     vec3 col = alb * (vec3(1.0, 0.97, 0.92) * 1.55 * sl + vec3(0.25, 0.42, 0.7) * 0.32 * fill + vec3(0.025, 0.03, 0.045));
+  #endif
     col += vec3(0.9) * pow(max(dot(reflect(-uSun, pn), v), 0.0), 50.0) * 0.35 * sl;
     // rows of small windows on some plates; a few of them lit
     vec2 wq = q / vec2(5.0, 3.5); vec2 wi = floor(wq), wf = fract(wq);
@@ -1190,7 +1493,11 @@ const megaMat = (kind) => new THREE.ShaderMaterial({
     col = mix(col, vec3(0.02, 0.025, 0.035), win * 0.8);
     col += win * lit * mix(vec3(1.6, 1.1, 0.6), vec3(0.6, 0.9, 1.6), step(0.5, hash3(vec3(wi, 3.0)))) * 0.9;
     float d = distance(uCam, vW);
+  #if BLOOD
+    col = mix(col, vec3(0.075, 0.012, 0.008), (1.0 - exp(-d / 220000.0)));
+  #else
     col = mix(col, vec3(0.03, 0.045, 0.07), (1.0 - exp(-d / 220000.0)));
+  #endif
     gl_FragColor = vec4(col, 1.0);
   }`,
 });
@@ -1348,43 +1655,6 @@ function walkClamp(pos, m) {
   if (window.__mxWall) window.__mxWall(pos, m);   // the light wall at the open end, without the grapple launcher (js/moonexplore.js)
 }
 
-/* ---------------- the route arrows ---------------- */
-// (user 2026-12-16) In the car, a line of glowing blue chevrons on the floor shows the way to the gantry under the far end of the
-// platform: out of the hall through its open end, then left along the platform to the end where the gantry hangs. Gone while the car
-// is hidden (F) and when you get out. A pulse runs along them, away from you; they spread out the faster you go.
-const ROUTE = { n: 40, mesh: null, t: 0 };
-{
-  const sh = new THREE.Shape([[-1.6, -0.4], [0, 1.2], [1.6, -0.4], [1.0, -0.4], [0, 0.6], [-1.0, -0.4]].map(([x, y]) => new THREE.Vector2(x, y)));
-  const g = new THREE.ShapeGeometry(sh); g.scale(2.2, 2.2, 1); g.rotateX(-Math.PI / 2 + 0.3);   // leaning forward, tilted up toward the driver
-  const m = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
-  ROUTE.mesh = new THREE.InstancedMesh(g, m, ROUTE.n); ROUTE.mesh.frustumCulled = false; ROUTE.mesh.visible = false; ROUTE.mesh.renderOrder = 2;
-  ROUTE.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  for (let i = 0; i < ROUTE.n; i++) ROUTE.mesh.setColorAt(i, new THREE.Color(0, 0, 0));
-  scene.add(ROUTE.mesh);
-}
-const _rm = new THREE.Matrix4(), _rq = new THREE.Quaternion(), _rp = new THREE.Vector3(), _rs = new THREE.Vector3(1, 1, 1), _rc = new THREE.Color(), _ry = new THREE.Vector3(0, 1, 0);
-function routeArrows(on) {
-  const M = ROUTE.mesh; M.visible = on; if (!on) return;
-  ROUTE.t = performance.now() / 1000;
-  // the way: [the car, (the hall's open end), (onto the platform's middle line), the end of the platform over the gantry]
-  const ZG = (ZE + PZ1) / 2, T = [XLP + 8, ZG], pts = [[CAR.x, CAR.z]];
-  if (CAR.z > ZE - 3) { const x = clamp(CAR.x, XL + cliffOut(0, ZE) + 60, XR - 760); pts.push([x, ZE + 25], [x, ZG]); }
-  pts.push(T);
-  const gap = 9 + Math.abs(CAR.v) * 0.25; let s = 8 + gap * 0.5, seg = 0, s0 = 0, total = 0;
-  const L = []; for (let i = 0; i + 1 < pts.length; i++) { const l = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]); L.push(l); total += l; }
-  for (let k = 0; k < ROUTE.n; k++, s += gap) {
-    while (seg < L.length - 1 && s > s0 + L[seg]) { s0 += L[seg]; seg++; }
-    if (s > total) { _rc.setRGB(0, 0, 0); M.setColorAt(k, _rc); _rm.makeScale(0, 0, 0); M.setMatrixAt(k, _rm); continue; }
-    const a = pts[seg], b = pts[seg + 1], f = (s - s0) / (L[seg] || 1), dx = b[0] - a[0], dz = b[1] - a[1];
-    _rp.set(a[0] + dx * f, 0.12, a[1] + dz * f); _rq.setFromAxisAngle(_ry, Math.atan2(-dx, -dz));
-    _rm.compose(_rp, _rq, _rs); M.setMatrixAt(k, _rm);
-    const fade = clamp((k + 1) / 2, 0.5, 1) * (1 - clamp((k - ROUTE.n * 0.55) / (ROUTE.n * 0.45), 0, 1)) * clamp((total - s) / 30, 0, 1);
-    const pulse = 0.55 + 0.45 * Math.pow(0.5 + 0.5 * Math.sin(ROUTE.t * 7 - k * 0.55), 3);
-    const w = fade * pulse; _rc.setRGB(0.25 * w, 1.1 * w, 3.2 * w); M.setColorAt(k, _rc);
-  }
-  M.instanceMatrix.needsUpdate = true; M.instanceColor.needsUpdate = true;
-}
-
 /* ---------------- the car ---------------- */
 // The hall is far too big to walk, so by the door there is something to drive, absurdly fast. E to get in (and out,
 // once it has stopped; F hides the car's body, and brings it back). W to go, S to brake (and back up), A/D to steer, Space for the hand brake. Flat out it does about 160 m/s,
@@ -1527,7 +1797,6 @@ function carFrame(dt) {
   // the view pulls wider the faster you go
   const f = 72 + 16 * clamp(CAR.v / CAR_MAX, 0, 1); if (Math.abs(f - CAR.fov) > 0.05) { CAR.fov = f; camera.fov = f; camera.updateProjectionMatrix(); }
   CAR.hintT = Math.max(0, CAR.hintT - dt); CAR.tipT = Math.max(0, CAR.tipT - dt);
-  routeArrows(CAR.on && !CAR.bare && !POD.active);
   if (CAR.on && !POD.active) { carPr.hide(); carCtl.show(); carCtl.led('F', CAR.bare); carCtl.read('spd', Math.round(Math.abs(CAR.v) * 3.6) + ' km/h'); }
   else { carCtl.hide(); if (!POD.active && carNear()) carPr.show('E', 'Drive'); else carPr.hide(); }
   // no motor: only air, faint and coming and going. Two layers of noise, a low soft rush and a thin high hiss, each swelling and
@@ -1560,6 +1829,13 @@ const POD = initPod({ scene, camera, canvas, megas, keys, sun: SUN, bounds: { x0
 
 // exploring the station (js/moonexplore.js): the watchman's hut, the light wall, the grapple, the gantry, the pod
 const MX = initExplore({ THREE, scene, camera, P, keys, CAR, SAVE, EYE, GRAV, XL, XR, ZE, PZ1, XLP, cliffOut, cliffFace: CLIFF_FACE, walkClamp });
+// after Earthfall: the lamps those two modules light their own things by (the hut, the gantry, the pod) take the fire's colour:
+// the light that comes up from the Earth, and the light of the sky
+if (RED) scene.traverse((o) => {
+  if (o.isDirectionalLight && o.position.z < 0) { o.color.setRGB(1.0, 0.20, 0.08); o.intensity *= 1.15; }
+  else if (o.isDirectionalLight) o.color.setRGB(1.0, 0.66, 0.54);
+  else if (o.isHemisphereLight) { const c = o.color, r = c.r; c.r = Math.max(c.r, c.b); c.g *= 0.45; c.b = r * 0.5; }
+});
 
 /* ---------------- back where you left off (js/resume.js) ---------------- */
 // Noted once, as you leave the page (G book > Level select, the menu, closing the tab), never while you play. Coming back from the level-select
@@ -1581,7 +1857,6 @@ if (window.SCF_RESUME) {
     const grapple = MX.api.hasGrapple();
     if (num(r.cx) && num(r.cz)) {
       CAR.x = r.cx; CAR.z = r.cz; CAR.yaw = num(r.cyaw) ? r.cyaw : CAR.yaw;
-      if (!grapple && CAR.z < ZE + 8) CAR.z = ZE + 8;
       const q = { x: CAR.x, z: CAR.z }; walkClamp(q, 2.5); CAR.x = q.x; CAR.z = q.z;
     }
     P.yaw = num(r.yaw) ? r.yaw : P.yaw; P.pitch = num(r.pitch) ? clamp(r.pitch, -1.5, 1.5) : P.pitch; P.vel.set(0, 0, 0);
@@ -1604,7 +1879,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   if (last < 0) last = now; const dt = clamp((now - last) / 1000, 0, 1 / 20); last = now; uTime.value += dt; if (!(window.SCF_LOADING && SCF_LOADING.active)) fadeT += dt;   // the arrival (fade, the name) waits for the loading screen to go
   if (!(window.SCF_G && window.SCF_G.isOpen())) { if (POD.active) POD.tick(dt); else if (CAR.on) drive(dt); else step(dt); }
-  carFrame(dt); megaFrame(uTime.value); MX.frame(dt);
+  carFrame(dt); megaFrame(uTime.value); redFrame(dt); MX.frame(dt);
   if (window.SCF_PROG && P.pos.z <= ZE && P.pos.x < XLP + 600) window.SCF_PROG.mark('moon.edge');   // out at the platform's far left end, over the settlement
   if (POD.active) POD.place(); else placeCamera(uTime.value);
   uCam.value.copy(camera.position);
@@ -1624,7 +1899,7 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 // a handle for testing from the console
-window.__moon = { P, camera, CAR, carE, pod: POD, groundAt, skipFade() { fadeT = 99; } };
+window.__moon = { P, camera, CAR, carE, pod: POD, groundAt, red: RED, skipFade() { fadeT = 99; } };
 // Out of RELAY 0417 in the pod (user, 2026-12-14): the shutters open halfway between the relay and the station, you flying the pod.
 // js/satellite.js calls this when you board the pod outside its broadcast room (or moonstation.html?podmid, from satellite.html).
 window.__moon.flyFromRelay = function () {

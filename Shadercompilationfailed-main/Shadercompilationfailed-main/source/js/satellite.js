@@ -43,11 +43,15 @@ const relayDone = () => !!SAVE.get('relayFuse');
 
 /* ---------------- measures (metres) ---------------- */
 const R = 9;               // the shaft's radius
-const FLOOR = 1860;         // the broadcast room's floor is at y = -FLOOR (the collar's floor is y = 0)
+// GAP_K (user 2026-12-20: more height between the obstacles): every obstacle and checkpoint depth in the course below is multiplied by it,
+// and the shaft is that much deeper (was 1860 m with GAP_K 1)
+const GAP_K = 1.4;
+const FLOOR = Math.round(1860 * GAP_K);         // the broadcast room's floor is at y = -FLOOR (the collar's floor is y = 0)
 const CR = 4, CH = 3.2;    // the docking collar: radius, height
 const HATCH = 1.7;         // the hatch in its floor
 const BR = 0.42, HH = 0.85, EYE = 1.62;   // you: radius, half height (centre = feet + HH), eyes over the feet
-const GRAV = 15, TERM = 32, AIR_ACC = 20, AIR_MAX = 8, WALK = 4.4, RUN = 6.8, JUMP = 4.6;
+// GRAV was 15: lowered for this level only (user 2026-12-19)
+const GRAV = 12, TERM = 32, AIR_ACC = 20, AIR_MAX = 8, WALK = 4.4, RUN = 6.8, JUMP = 4.6;
 const REACH = 45, SHOOT = 90, REEL = 9, ROPE_MIN = 2.4;
 const AD = 0, ADW = 0.13;          // the door: angle (from +z towards +x, as three's cylinders count), half width (radians)
 const AW = 0.78, AWW = 0.32;       // the window
@@ -226,6 +230,7 @@ const collar = {};
   collar.desk = desk;
   const lamp = new THREE.PointLight(0xffe2c0, 5, 9, 1.4); lamp.position.set(0, CH - 0.4, 0); scene.add(lamp); collar.lamp = lamp;
 }
+const NEED_GRAPPLE = false;   // (user 2026-12-19: the hatch no longer checks for the grapple launcher; true brings the old check back)
 const hasGrapple = () => { const E = window.Equip; return !!(E && E.has && E.has('grapple')); };   // owned: in a hand or in the backpack (Admin's too)
 const CURSOR_ROWS = (window.SCF_PIXCURSOR && window.SCF_PIXCURSOR.rows) || ['B', 'BB', 'BWB', 'BWWB', 'BWWWB', 'BWWWWB', 'BWWWWWB', 'BWWWWWWB', 'BWWWWWWWB', 'BWWWWWWWWB', 'BWWWWWWWWWB', 'BWWWWWWBBBBB', 'BWWWBWWB', 'BWWBBWWB', 'BWB..BWWB', 'BB...BWWB', 'B.....BWWB', '......BWWB', '.......BB'];
 collar.flashUntil = -1;
@@ -233,7 +238,7 @@ const nowS = () => performance.now() / 1000;
 function drawCollarScreen(open) {
   const { g, t } = collar.screen;
   collar.shownHG = hasGrapple(); collar.shownFl = nowS() < collar.flashUntil;
-  if (!collar.shownHG && !open) {   // the start, without the launcher: its arrow, crossed out, and the words
+  if (NEED_GRAPPLE && !collar.shownHG && !open) {   // the start, without the launcher: its arrow, crossed out, and the words
     const fl = collar.shownFl;
     g.fillStyle = fl ? '#3a0604' : '#140404'; g.fillRect(0, 0, 512, 320);
     const px = 9, ox = 60, oy = 50;
@@ -350,7 +355,7 @@ function dockTick(dt) {
 const OBS = [];
 const LASERS = [];
 function lamp(parent, x, y, z, mat = lampRed, s = 0.12) { const m = new THREE.Mesh(new THREE.SphereGeometry(s, 8, 6), mat); m.position.set(x, y, z); parent.add(m); return m; }
-function beam(y, ang, o = {}) {
+function beam(y, ang, o = {}) { y *= GAP_K;
   const w = o.w || 1.3, th = o.th || 0.8, half = R + 0.3, obj = new THREE.Group(); obj.position.y = y; obj.rotation.y = ang; scene.add(obj);
   const m = new THREE.Mesh(new THREE.BoxGeometry(half * 2, th, w), o.spin ? hazMat : metal); add(m, true, obj);
   if (!o.spin) { const h = new THREE.Mesh(new THREE.BoxGeometry(half * 2, 0.1, w + 0.02), hazMat); h.position.y = th / 2; add(h, false, obj); }
@@ -359,7 +364,7 @@ function beam(y, ang, o = {}) {
   if (o.spin) ob.tick = (t) => { obj.rotation.y = ob.a0 + ob.spin * t; };
   OBS.push(ob); return ob;
 }
-function rotor(y, arms, spin, a0 = 0) {   // arms from a hub in the middle to the wall, turning
+function rotor(y, arms, spin, a0 = 0) { y *= GAP_K;   // arms from a hub in the middle to the wall, turning
   const obj = new THREE.Group(); obj.position.y = y; scene.add(obj);
   const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 1.2, 16), darkMetal); add(hub, true, obj);
   const list = [];
@@ -372,7 +377,9 @@ function rotor(y, arms, spin, a0 = 0) {   // arms from a hub in the middle to th
   OBS.push({ obj, y, col: { box: [0.9, 0.6, 0.9] }, hurt: 0, tick: (t) => { obj.rotation.y = a0 + spin * t; } });
   return list;
 }
-function plate(y, holes, o = {}) {
+const HOLE_GROW = 0.6;   // every green-ringed hole is this much wider in radius than its number below (user 2026-12-19: bigger holes)
+function plate(y, holes, o = {}) { y *= GAP_K;
+  holes = holes.map(([x, z, r]) => [x, z, r + HOLE_GROW]);
   const th = o.th || 0.6, sh = new THREE.Shape(); sh.absarc(0, 0, R + 0.2, 0, Math.PI * 2, false);
   for (const [x, z, r] of holes) { const p = new THREE.Path(); p.absarc(x, -z, r, 0, Math.PI * 2, true); sh.holes.push(p); }
   const geo = new THREE.ExtrudeGeometry(sh, { depth: th, bevelEnabled: false, curveSegments: 40 }); geo.rotateX(-Math.PI / 2); geo.translate(0, -th / 2, 0);
@@ -388,7 +395,9 @@ function plate(y, holes, o = {}) {
   OBS.push(ob); return ob;
 }
 const LASER_COLLAR = new THREE.TorusGeometry(R - 0.05, 0.22, 6, 64);
-function laser(y, ang, period, onFor, phase = 0) {   // a grid of red lines all the way across: on, off, and a flicker just before it comes on
+const LASER_SLOW = 1.5, LASER_WARN = 0.8;   // (user 2026-12-19: the grids flashed too fast) each on/off cycle 1.5x longer, a slower, longer warning flicker
+function laser(y, ang, period, onFor, phase = 0) { y *= GAP_K;
+  period *= LASER_SLOW; onFor *= LASER_SLOW; phase *= LASER_SLOW;   // a grid of red lines all the way across: on, off, and a flicker just before it comes on
   const obj = new THREE.Group(); obj.position.y = y; obj.rotation.y = ang; scene.add(obj);
   const mat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xff1a10, emissiveIntensity: 4, transparent: true, opacity: 1, depthWrite: false });
   const n = 23, geo = new THREE.CylinderGeometry(0.035, 0.035, 1, 5); geo.rotateZ(Math.PI / 2);
@@ -400,12 +409,12 @@ function laser(y, ang, period, onFor, phase = 0) {   // a grid of red lines all 
   const L = { obj, y, period, onFor, phase, mat, inst, state: 0, on: false };
   L.tick = (t) => {
     const u = ((t + phase) % period + period) % period;
-    L.on = u < onFor; const warn = !L.on && u > period - 0.45;
-    mat.opacity = L.on ? 1 : warn ? (Math.sin(t * 60) > 0 ? 0.5 : 0.05) : 0.04; mat.emissiveIntensity = L.on ? 4 : 1.2;
+    L.on = u < onFor; const warn = !L.on && u > period - LASER_WARN;
+    mat.opacity = L.on ? 1 : warn ? (Math.sin(t * 16) > 0 ? 0.5 : 0.05) : 0.04; mat.emissiveIntensity = L.on ? 4 : 1.2;
   };
   LASERS.push(L); return L;
 }
-function piston(y, ang, period, phase, reach = 6.6) {   // a block that slams out of the wall and back
+function piston(y, ang, period, phase, reach = 6.6) { y *= GAP_K;   // a block that slams out of the wall and back
   const obj = new THREE.Group(); scene.add(obj); obj.rotation.y = ang - Math.PI / 2;
   const m = new THREE.Mesh(new THREE.BoxGeometry(1, 3, 3), hazMat); add(m, true, obj);
   const face = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.6, 2.6), darkMetal); obj.add(face);
@@ -421,7 +430,7 @@ function piston(y, ang, period, phase, reach = 6.6) {   // a block that slams ou
   OBS.push(ob); return ob;
 }
 const CHECKS = [];   // rings of amber light: start again here
-function deck(y) {
+function deck(y) { y *= GAP_K;
   const r = new THREE.Mesh(new THREE.TorusGeometry(R - 0.12, 0.12, 8, 72), cpMat.clone()); r.rotation.x = Math.PI / 2; r.position.y = y; add(r, false);
   CHECKS.push({ y, ring: r });
 }
@@ -534,11 +543,25 @@ function boardTick(dt) {
   if (t > 1.8 && !exitPod.shutSnd) { exitPod.shutSnd = true; snd('door'); }
   if (t > 2.6 && !exitPod.left) { exitPod.left = true; snd('clunk'); afterBoard(); }
 }
-// once you are in (user, 2026-12-14): the shutters open again out in space, halfway between the relay and the Moon Station, and you fly
+// once you are in (user, 2026-12-14; since 2026-12-17 only after Earthfall has played, see toEarthfall): the shutters open again out in space, halfway between the relay and the Moon Station, and you fly
 // the pod on from there (js/podflight.js). On the Moon Station page that is the same page: the relay stops, the Moon takes over
 // (window.__moon.flyFromRelay); opened as satellite.html it goes to moonstation.html?podmid.
+// (user, 2026-12-17) The first time, the pod does not give you the stick: it goes on AUTOPILOT and Earthfall plays (js/earthfall.js, on its
+// own page earthfall.html: seen from the pod's seat, the Earth is hit, space goes red, the station is broken open; it ends on the grass of
+// the level-select hall, hub.html#wake). Kept in the save before the page is left: 'earthfall' = true (from then on the Moon Station is red
+// and broken every time you come back, js/moonstation.js, and this does not play again: boarding here flies you back by hand as before),
+// and 'scene' = 'hub' (so Continue does not bring you back into the relay). The breach and the fuses were saved when the last fuse came out.
+// satellite.html?noearthfall (or moonstation.html?noearthfall) keeps the old hand flight, for testing.
+function toEarthfall() {
+  live = false; S.phase = 'gone'; S.went = true; keys.clear(); letGo(false); obj(null);
+  HP.show(false); hud.style.opacity = '0'; pause.style.display = 'none'; try { window.Equip && window.Equip.prompt(null); } catch (e) {}
+  SAVE.set('earthfall', true); SAVE.set('scene', 'hub');
+  try { window.dispatchEvent(new CustomEvent('scf:earthfall')); } catch (e) {}
+  setTimeout(() => { (window.scfGo ? window.scfGo('earthfall.html#relay', { bg: '#000' }) : (location.href = 'earthfall.html#relay')); }, 300);
+}
 function afterBoard() {
   if (window.SCF_SAT && typeof window.SCF_SAT.onBoard === 'function') { window.SCF_SAT.onBoard(); return; }
+  if (!SAVE.get('earthfall') && !/[?&]noearthfall(&|=|$)/.test(location.search)) { toEarthfall(); return; }
   if (EMBED && window.__moon && typeof window.__moon.flyFromRelay === 'function') { leaveToMoon(); return; }
   S.phase = 'gone'; S.went = true; SAVE.set('scene', 'moon');
   setTimeout(() => { (window.scfGo ? window.scfGo('moonstation.html?podmid', { bg: '#000' }) : (location.href = 'moonstation.html?podmid')); }, 300);
@@ -579,12 +602,14 @@ function drawScreens(dt, lost) {
 // itself, taken from the relay's place with the relay hidden, along the relay's own axes (which are this level's axes), 90 degrees each,
 // in the order and turn of a CubeCamera's six faces. Here they are hung on a box round your eyes, each face exactly where it was seen,
 // so nothing of the picture is changed (no light, fog or tone mapping of this scene on it).
+const SKY_RED = window.SCF_RUIN ? window.SCF_RUIN() : (!/[?&]nored(&|=|$)/.test(location.search) && (/[?&]red(&|=|$)/.test(location.search) || !!SAVE.get('earthfall')));   // (2026-12-18: until THE KERNEL is beaten, js/save.js SCF_RUIN)
 const sky = { box: new THREE.Group() };
 {
   const cc = new THREE.CubeCamera(1, 10, new THREE.WebGLCubeRenderTarget(4)); cc.coordinateSystem = THREE.WebGLCoordinateSystem; cc.updateCoordinateSystem();
   const D = 700, L = new THREE.TextureLoader(), names = ['px', 'nx', 'py', 'ny', 'pz', 'nz'];
   cc.children.forEach((ch, i) => {
-    const t = L.load('img/relay_sky/relay_' + names[i] + '.jpg'); t.colorSpace = THREE.SRGBColorSpace;
+    // (after Earthfall, save key 'earthfall', or with ?red: the same six views taken again from the red, broken station: img/relay_sky_red/)
+    const t = L.load((SKY_RED ? 'img/relay_sky_red/relay_' : 'img/relay_sky/relay_') + names[i] + '.jpg'); t.colorSpace = THREE.SRGBColorSpace;
     const m = new THREE.Mesh(new THREE.PlaneGeometry(D * 2.004, D * 2.004), new THREE.ShaderMaterial({ uniforms: { map: { value: t }, expo: { value: renderer.toneMappingExposure } }, depthWrite: false, depthTest: true, fog: false, toneMapped: false,
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       // (this scene's last step tone maps the frame (ACES, js/three OutputPass): undone here, so what reaches the screen is the picture as taken)
@@ -1016,7 +1041,7 @@ function target() {
 }
 function interact() {
   if (S.dead > 0 || !started) return; const t = target(); if (!t) return;
-  if (t.kind === 'hatch') { if (hasGrapple()) { grappleReady(); openHatch(); } else missingGrapple(); }
+  if (t.kind === 'hatch') { if (hasGrapple() || !NEED_GRAPPLE) { grappleReady(); openHatch(); } else missingGrapple(); }
   if (t.kind === 'fuse') pullFuse(t.f);
   if (t.kind === 'watch') lookAtWatch();
   if (t.kind === 'pod') boardPod();
@@ -1116,7 +1141,7 @@ function step(dt) {
   if (room.opening && room.doorT < 1) { room.doorT = Math.min(1, room.doorT + dt / 1.8); room.door.position.y = -FLOOR + room.doorT * 2.9; }
   if (S.done && S.redAmb < 1) { S.redAmb = Math.min(1, S.redAmb + dt * 0.6); if (!S.wentRed) { S.wentRed = true; goRed(); } }
   if (S.phase !== 'gone' && S.p.y < -FLOOR - 2.5) leave();
-  if (S.phase === 'gone') { S.white = Math.min(1, S.white + dt * 0.55); if (S.white >= 1 && !S.went) { S.went = true; SAVE.set('scene', 'level2'); (window.scfGo ? window.scfGo('level2.html#level-2', { bg: '#fff' }) : (location.href = 'level2.html#level-2')); } }
+  if (S.phase === 'gone') { S.white = Math.min(1, S.white + dt * 0.55); if (S.white >= 1 && !S.went) { S.went = true; afterBoard(); } }   // (user 2026-12-19: walking off the platform instead of boarding went to the old stair void, so Earthfall never played and nothing turned red; now it goes where the pod goes)
   // fuses sliding out
   for (const f of room.fuses) if (!f.out) f.led.material.emissiveIntensity = Math.sin(clock * 6) > 0 ? 3 : 0.4;
   for (const f of room.fuses) if (f.out && f.t < 1) { f.t = Math.min(1, f.t + dt * 3); f.fuse.position.z = f.t * 0.28; f.fuse.rotation.x = f.t * 0.25; }

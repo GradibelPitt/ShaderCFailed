@@ -65,6 +65,7 @@
     'The size gun, the power strip, the air pump, the inflatable rocket, the cursor and the pocket watch, all carried (scroll to switch). Turned off, it takes back only what it gave.': '缩放枪、插线板、打气筒、充气火箭、光标、怀表一次全给你（滚轮切换）。关掉时只收回它给的那些。',
     'Breaches': '裂口', 'Breach: Cinema': '裂口：电影院', 'Breach: Pool': '裂口：泳池', 'As if the lever in the pool hall was pulled. The root login in the Spire needs all three breaches open.': '当作已经拉下泳池大厅的拉杆。三个裂口全开，才能在尖塔用 root 登录。', 'The pool hall is still dry.': '泳池仍然隐藏着未解决的谜题。',
     'As if the projection booth was won. The hub computer uploads only with all three breaches open.': '当作放映室已经过关。三个裂口全开，大厅那台电脑才能上传。',
+    'Earthfall: red Moon Station': '地球陨落：血色空间站', 'As if the Earthfall cutscene had played: the Moon Station is red and broken open, and the relay pod flies back by hand.': '当作“地球陨落”过场已经播过：月球空间站变成血红色、穹顶被撕开，中继站的逃生舱改为手动飞回。',
     'Breach: Satellite': '裂口：中继站', 'As if relay 0417 above the moon station was broken.': '当作月球空间站上空的中继站 0417 已经被毁。',
     'Breach: Hub (STAIRS.EXE)': '裂口：大厅（STAIRS.EXE）', 'As if the top of STAIRS.EXE on the hub computer was reached.': '当作已经爬到大厅电脑里 STAIRS.EXE 的顶。',
     'Cheats': '作弊', 'Unlimited health': '无限生命', 'Nothing hurts you in a fight and you cannot die.': '战斗中毫发无伤，也死不了。',
@@ -88,13 +89,13 @@
     'Walk into one of these mini stairs crouched down (hold': '在小楼梯附近蹲下（按住',
     ') and you shrink. Do it again to grow back. Small, you fit where you could not before.': '）就能缩小，再蹲一次恢复原状。',
     'Walk up the big stairs on the wall and keep going: they turn you over, and the ceiling becomes your floor.': '踏上墙上的大楼梯一直往上走：它会把你整个翻过来，天花板就成了地面。',
-    'Press': '按', 'for help': '打开帮助', 'STOP MOVING FORWARD': '别再往前了',
+    'Press': '按', 'for help': '打开帮助',
     'a moon': '月亮', 'a window': '窗户', 'mini stairs': '迷你楼梯', 'stairs on the wall': '墙上的楼梯',
 
     // ---- items (equip.js, inspect.js, hospital items, tower pistol)
     'Cursor': '光标', 'Grapple launcher': '光标', 'Pocket watch': '怀表', 'Size gun': '缩放枪', 'Power strip': '插线板',
     'Air pump': '打气筒', 'Empty hand': '空着手', 'Inflatable rocket': '充气火箭', 'Look closer': '拿近看看', 'Pistol': '手枪',
-    'Ball launcher': '沙滩球发射器', 'This thing is way better than a gun.': '这东西可比枪好用多了', 'Absorb shots': '吸收子弹', 'With the ball launcher equipped, hold RMB to absorb incoming bullets.': '装备沙滩球发射器时按住右键可以吸收射来的子弹',
+    'Ball launcher': '沙滩球发射器', 'This thing is way better than a gun.': '这东西可比枪好用多了', 'Absorb shots': '吸收子弹', 'Break the boards sealing the slide holes': '打碎封住滑梯口的木板', 'Fire': '发射', 'Suck': '吸入', 'With the ball launcher equipped, hold RMB to absorb incoming bullets.': '装备沙滩球发射器时按住右键可以吸收射来的子弹',
     'An arrow pointer you can hold, pixel by pixel. Its point bites into the taped edges.': '尽量把你拽到点击的位置',
     'Gold, still warm. It ticks, and its hands run on from 4:17.': '任何玩家都无法拒绝的道具',
     'A toy ray gun, light as a straw.': '上一任主人变小以后就再也没法按下按钮了',
@@ -110,7 +111,7 @@
     'Objective': '目标', 'Tips': '提示',
     'Check the shelves': '翻翻货架', 'Grab something useful': '找点用得上的东西', 'Go back to the computer': '回电脑那儿', 'Try su again': '再输一次 su',
     'The film is still playing.': '电影还没散场。', 'Something above the moon is still broadcasting.': '月亮上空，还有东西在发信号。',
-    'There is still a top to the stairs.': '楼梯的尽头还没人到过。', 'Break another hook in the stamp': '某个枢纽还隐藏着未发现的秘密', 'Find a way out': '找条出路', 'Pull the lever in the pool hall': '回泳池大厅，拉下墙上的拉杆',
+    'There is still a top to the stairs.': '楼梯的尽头还没人到过。', 'Break another hook in the stamp': '某个枢纽还隐藏着未发现的秘密', 'Find a way out': '找条出路', 'Pull the lever in the pool hall': '回泳池大厅，拉下墙上的拉杆', 'Look around and find a way out of the pool': '四处探索，找到离开泳池的路',
     'Go to the elevator': '前往电梯', 'Hold your ground': '守住', 'Destroy the drones': '干掉无人机', '1 left': '还剩 1 个',
     'Wait for the elevator': '等待电梯到达', 'Get in the elevator': '上电梯', 'Press E at the call button': '按e呼叫电梯',
     'Break through the bulkheads': '一道道闯过隔离门', 'Go through the gate': '过闸门', 'Wait for the gate': '等闸门开',
@@ -119,7 +120,7 @@
     'the door at the top': '最高处的门', 'The door at the top': '最高处的门', 'the black tower': '黑塔',
     'the light at the end': '尽头那道光', 'The light at the end': '尽头那道光', 'the tug': '牵引车', 'The tug': '牵引车',
     'the crack in the cliff': '崖壁上的裂缝', 'The crack in the cliff': '崖壁上的裂缝', 'the light wall': '光墙', 'The light wall': '光墙',
-    'the gantry': '悬架', 'The gantry': '悬架', 'Dive': '下潜', 'the ball pit': '球池', 'Balls': '彩球', 'the slide': '滑梯', 'The slide': '滑梯',
+    'the gantry': '悬架', 'The gantry': '悬架', 'Dive': '下潜', 'Turn the CHANNEL knob to change the screen': '转动 CHANNEL 旋钮，可以切换大银幕上的画面', 'Press the button just as the ball hits the glass': '尽量在球接触玻璃的同时按下按钮', 'the ball pit': '球池', 'Balls': '彩球', 'the slide': '滑梯', 'The slide': '滑梯',
     'the low pink tube': '低矮的粉色管道', 'The pink tube': '粉色管道', 'the pool': '泳池', 'The pool': '泳池',
     'relay 0417': '中继站 0417', 'the green ring': '绿色圆环', 'The green ring': '绿色圆环', 'the lift': '升降机', 'The lift': '升降机', 'Call the lift': '呼叫升降机',
     'the deep': '深渊', 'the shepherd': '牧者', 'The Shepherd': '牧者', 'the spire': '尖塔', 'the cable car': '缆车', 'The cable car': '缆车',
@@ -343,7 +344,8 @@
     
     
     'The pod is dark. Nothing answers yet.': '逃生舱里一片漆黑，还没有任何反应。',
-    'You need the cursor to go on. Win the projection booth at the cinema: it lies backstage, behind the screen.': '得有光标才能继续。先去电影院的放映室赢下那一局：它就在银幕后面的后台。',
+    'Area locked. Solve the cinema puzzle to unlock the area ahead.': '区域未解锁，解决影院谜题以解锁前方区域',
+    'Puzzle solved.': '谜题已解决',
     'A gantry hangs below. Aim at it and fire the cursor to get down.': '下方吊着一座栈桥。瞄准它射出光标，就能下去。',
     'A gantry hangs below. You need the cursor to get down.': '下方吊着一座栈桥。得有光标才下得去。',
     'TIP  ·  PRESS  F  TO HIDE THE CAR': '提示  ·  按  F  隐藏车辆', 'W  GO  ·  S  BRAKE  ·  A D  STEER  ·  F  HIDE CAR  ·  E  GET OUT': 'W  前进  ·  S  刹车  ·  A D  转向  ·  F  隐藏车辆  ·  E  下车',
@@ -351,7 +353,7 @@
     'Pod Controls': '逃生舱操作', 'Tug Controls': '牵引车操作', 'Turn': '转向', 'Roll': '翻滚', 'Thrust': '推进', 'Strafe': '平移', 'Up / Down': '上升 / 下降',
     'Boost': '加速', 'Brake': '刹车', 'Autopilot': '自动驾驶', 'Forward': '前进', 'Steer': '转向', 'Hide car': '隐藏车辆', 'Get out': '下车', 'Speed': '速度', 'Drive': '驾驶', 'You can ride the car nearby to explore this area faster.': '你可以坐上旁边的车以快速探索这片区域', 'Third person': '第三人称', 'Right mouse button': '鼠标右键',
     'Console Controls': '控制台操作', 'Render Console': '渲染台操作', 'Textures': '纹理', "You're here too early.": '你来这里太早了。', 'Hit the joints on its legs first to bring the Shepherd down faster.': '优先击打他腿上的关节，可以让牧者更快地倒下。', 'Look': '视角', 'Move': '移动', 'Up': '上升', 'Down': '下降', 'Fast': '加速移动', 'Select part': '选择部件', 'Take part': '操作部件', 'Cut': '切开', 'Leave': '离开', 'Release': '放开', 'Length': '长度', 'Tip': '俯仰', 'Slide': '滑动', 'Raise': '升降', 'Part': '部件',
-    'AUTOPILOT': '自动驾驶', 
+    'AUTOPILOT': '自动驾驶', 'Earthfall': '地球陨落', 
     
     
     'CLICK TO CONTINUE': '点击继续',
@@ -360,7 +362,7 @@
     'DESTROY THE CORE': '摧毁核心', 'HIT THE CORE WHILE THE SHUTTERS ARE OPEN': '趁护板打开时攻击核心', 'DESTROY BOTH CORES': '摧毁两个核心', 'BULKHEAD': '隔离门',
     
     'SPIRE': '尖塔', 
-    'THE FIELD': '培育场', 'PROJECTION': '放映室', 'ON TOP OF THE BLACK TOWER': '黑塔之巅', 'THE SPIRE': '尖塔', 'CLICK TO LOOK AROUND': '点击环顾四周',
+    'THE FIELD': '培育场', 'PROJECTION': '放映室', 'TRANSFER POD': '转运舱', 'ON TOP OF THE BLACK TOWER': '黑塔之巅', 'THE SPIRE': '尖塔', 'CLICK TO LOOK AROUND': '点击环顾四周',
     'Kernel housing': '内核外壳', 'Sealed. No seam gives. It does not answer from out here.': '严丝合缝，撬不开。从外面它不会有任何回应。', 'Patient list': '病人名单',
     'S-0417. ROOT SESSION. LINK CHAIR READY.': 'S-0417。ROOT 会话。连接椅已就绪。', 'S-0417. RE-ADMIT SCHEDULED.': 'S-0417。已安排重新入院。',
     

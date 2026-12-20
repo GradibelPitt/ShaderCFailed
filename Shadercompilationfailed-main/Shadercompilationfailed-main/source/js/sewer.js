@@ -25,6 +25,13 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshBVH } from 'three-mesh-bvh';
 import { createHPBar } from './hpbar.js';
 import './ctlpanel.js';
+// (user 2026-12-17: under water like a real renderer, not a sheet of green over the screen) fog with a negative density is water:
+// each colour is absorbed at its own rate (red first, then green; blue goes furthest) and the murk's own colour takes its place
+THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );',
+  `#ifdef FOG_EXP2
+  if (fogDensity < 0.0) { vec3 swT = exp(fogDensity * vFogDepth * vec3(1.0, 0.42, 0.34)); gl_FragColor.rgb = gl_FragColor.rgb * swT * mix(vec3(0.75, 0.92, 1.0), vec3(1.0), swT) + fogColor * (1.0 - swT); } else
+  #endif
+  gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );`);
 import { buildPistol, GUN as PISTOL } from './towergun.js';
 
 const V3 = THREE.Vector3;
@@ -3280,9 +3287,9 @@ const dustMat = new THREE.ShaderMaterial({
 });
 /* ---- the pit's water (user 2026-12-16): the valve on the east rim lets it in, it fills the pit fast, and you dive to the small door at the
    bottom: a lift, up to the tower's roof (towertop.html: the freight lift, the cable car to the Spire). Kept in the save (sewerPitWater). ---- */
-const PFOG = new THREE.Color(0x0a2a30);
+const PFOG = new THREE.Color(0x0e3a46);
 const PITW = { open: false, y: PITF, top: ADECK - 0.6, T: 14, ride: -1, gone: false, near: false, pr: null, snd: 0, mesh: null, wheel: null, door: null };
-const PTINT = { on: false, el: document.createElement('div') }; PTINT.el.style.cssText = 'position:fixed;inset:0;background:rgba(8,62,74,.34);opacity:0;pointer-events:none;z-index:3;transition:opacity .25s'; document.body.appendChild(PTINT.el);   // (under the pit's water: the view goes teal)
+const PTINT = { on: false, el: document.createElement('div') }; PTINT.el.style.cssText = 'position:fixed;inset:0;background:radial-gradient(ellipse at 50% 40%, rgba(0,0,0,0) 45%, rgba(0,8,12,.55) 100%);opacity:0;pointer-events:none;z-index:3;transition:opacity .25s'; document.body.appendChild(PTINT.el);   // (under the pit's water: the view goes teal)
 const pitIn = (x, z) => (x > PIT.x0 && x < PIT.x1 && z > PIT.z0 && z < PIT.z1) || (x > PIT.x0 - 7.2 && x <= PIT.x0 && Math.abs(z - PITD.z) < 1.5);   // (the pit, and the small door's way through its wall)
 const pitWet = (x, y, z) => PITW.y > PITF + 0.05 && pitIn(x, z) && y + 0.9 < PITW.y;
 { const g = new THREE.PlaneGeometry(PIT.x1 - PIT.x0, PIT.z1 - PIT.z0); g.rotateX(-Math.PI / 2);
@@ -3888,7 +3895,7 @@ spawn(); addEventListener('hashchange', spawn);
 // a sheet over the picture for the water in your eyes: green murk while under, runs of water down the glass after
 const fx = document.createElement('canvas'); fx.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;display:none;z-index:2'; document.body.appendChild(fx);
 const fxg = fx.getContext('2d'), RUNS = []; { const rnd = rng(2024); for (let i = 0; i < 34; i++) RUNS.push({ x: rnd(), y: rnd() * 0.7 - 0.3, l: 0.08 + rnd() * 0.22, v: 0.25 + rnd() * 0.6, w: 2 + rnd() * 5, d: rnd() * 0.8 }); }
-const UFOG = new THREE.Color(0x05221c);
+const UFOG = new THREE.Color(0x0d3640);
 const ease = (t) => t * t * (3 - 2 * t);
 const ARR = { rise: 4.4, breach: 5.6, out: 8.6, dry: 11.5 };
 const eye = new V3();
@@ -3912,8 +3919,8 @@ function drawFx() {
   const w = Math.round(innerWidth / 2), h = Math.round(innerHeight / 2); if (fx.width !== w || fx.height !== h) { fx.width = w; fx.height = h; }
   fx.style.display = 'block'; fxg.clearRect(0, 0, w, h);
   if (zone.under) {
-    const g = fxg.createRadialGradient(w / 2, h * 0.42, h * 0.08, w / 2, h / 2, h * 0.95); g.addColorStop(0, 'rgba(40,110,90,0.10)'); g.addColorStop(0.55, 'rgba(10,60,50,0.45)'); g.addColorStop(1, 'rgba(0,18,16,0.92)');
-    fxg.fillStyle = g; fxg.fillRect(0, 0, w, h); canvas.style.filter = 'blur(' + (1.6 + Math.sin((a ? a.t : time) * 1.7) * 0.5).toFixed(2) + 'px)';
+    const g = fxg.createRadialGradient(w / 2, h * 0.42, h * 0.08, w / 2, h / 2, h * 0.95); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.55, 'rgba(0,6,10,0.18)'); g.addColorStop(1, 'rgba(0,6,10,0.7)');   // (just the dark rim a mask or camera gives; the water's colour is in the picture itself)
+    fxg.fillStyle = g; fxg.fillRect(0, 0, w, h); canvas.style.filter = 'blur(' + (0.9 + Math.sin((a ? a.t : time) * 1.7) * 0.3).toFixed(2) + 'px)';
   } else {
     const since = a ? a.t - (a.tw || 0) : time - ride.tw, q = clamp(1 - since / (a ? ARR.dry - ARR.breach + 0.6 : 2.6), 0, 1);
     canvas.style.filter = q > 0.02 ? 'blur(' + (q * q * (a ? 7 : 2.5)).toFixed(2) + 'px)' : '';
@@ -4230,7 +4237,7 @@ function frame() {
   // under water the murk closes in
   zone.pit = PITW.y > PITF + 0.05 && camera.position.y < PITW.y && pitIn(camera.position.x - MOUTH.x, camera.position.z - MOUTH.z);
   if (PTINT.on !== zone.pit) { PTINT.on = zone.pit; PTINT.el.style.opacity = zone.pit ? '1' : '0'; }
-  if (zone.under) { scene.fog.color.copy(UFOG); scene.fog.density = 0.3; } else if (zone.pit) { scene.fog.color.copy(PFOG); scene.fog.density = 0.05; } else if (ride.on && ride.phase === 'drift') rideFog(ride.s, scene.fog); else if (scene.fog.density !== 0.026) { scene.fog.color.copy(FOG); scene.fog.density = 0.026; }
+  if (zone.under) { scene.fog.color.copy(UFOG); scene.fog.density = -0.55; } else if (zone.pit) { scene.fog.color.copy(PFOG); scene.fog.density = -0.12; } else if (ride.on && ride.phase === 'drift') rideFog(ride.s, scene.fog); else if (scene.fog.density !== 0.026) { scene.fog.color.copy(FOG); scene.fog.density = 0.026; }
   dome.position.copy(camera.position);
   stepLights(dt); stepAbFx(dt); stepAudio(); drawFx(); stepRideFx(dt);
   if (frames < 4) renderer.shadowMap.needsUpdate = true;

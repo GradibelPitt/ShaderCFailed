@@ -313,6 +313,49 @@
     const won = () => { try { return !!(window.SCF_SAVE && SCF_SAVE.get('stairsTop')); } catch (e) { return false; } };
     const LINES = { 12: 'Where are you going?', 24: 'There is no top. You know that.', 36: 'Come back down. Please.', 48: 'You will not like what is up there.', 56: 'Stop.' };
     let G = null, keys = {}, raf = 0, last = 0, mode = 'title', msg = '', msgT = 0, check = 0, flick = 0;
+    // Behind the steps (user 2026-12-17): the grey stairwell in 2D, one storey of a switchback stair drawn once, tiled up the shaft at half speed.
+    const FH = 240, BG = document.createElement('canvas'); BG.width = CW; BG.height = FH;
+    (function () {
+      const b = BG.getContext('2d'), L0 = 18, L1 = 80, R0 = 340, R1 = CW - 18, N = 10, SW = (R0 - L1) / N, SR = FH / 2 / N;
+      b.fillStyle = '#26262a'; b.fillRect(0, 0, CW, FH);
+      b.fillStyle = '#212125'; for (let i = 18; i < CW; i += 64) b.fillRect(i, 0, 1, FH);
+      b.fillStyle = '#2e2e33'; for (let i = 44; i < CW; i += 64) for (let j = 22; j < FH; j += 60) b.fillRect(i, j, 2, 2);
+      b.fillStyle = '#19191c'; b.fillRect(0, 0, L0, FH); b.fillRect(R1, 0, CW - R1, FH);
+      function flight(B, xa, dir, tone, top, post, rail) {   // N steps rising from (xa, B) toward dir
+        let xx = xa, yy = B;
+        b.fillStyle = tone; b.beginPath(); b.moveTo(xa, B + 12); b.lineTo(xa, B);
+        for (let s = 0; s < N; s++) { yy -= SR; b.lineTo(xx, yy); xx += dir * SW; b.lineTo(xx, yy); }
+        b.lineTo(xx, yy + 12); b.closePath(); b.fill();
+        xx = xa; yy = B;
+        for (let s = 0; s < N; s++) { yy -= SR; b.fillStyle = top; b.fillRect(Math.round(Math.min(xx, xx + dir * SW)), yy, Math.round(SW), 2); b.fillStyle = post; b.fillRect(Math.round(xx + dir * SW / 2), yy - 30, 1, 30); xx += dir * SW; }
+        b.strokeStyle = rail; b.lineWidth = 2; b.beginPath(); b.moveTo(xa + dir * SW / 2, B - SR - 30); b.lineTo(xa + dir * SW * (N - 0.5), B - N * SR - 30); b.stroke();
+      }
+      function storey(B) {
+        flight(B - FH / 2, R0, -1, '#36363b', '#424248', '#333338', '#3c3c42');   // the far flight, back to the left
+        b.fillStyle = '#2f2f34'; b.fillRect(26, B - 64, 32, 64); b.fillStyle = '#3c3c42'; b.fillRect(26, B - 64, 32, 2); b.fillRect(26, B - 64, 2, 64); b.fillRect(56, B - 64, 2, 64);
+        b.fillStyle = '#3a3f44'; b.fillRect(33, B - 56, 10, 14); b.fillStyle = '#4a4a50'; b.fillRect(50, B - 34, 4, 2);
+        b.fillStyle = '#4c4c52'; b.fillRect(L0, B, L1 - L0, 12); b.fillStyle = '#5e5e64'; b.fillRect(L0, B, L1 - L0, 2);
+        b.fillStyle = '#4c4c52'; b.fillRect(R0, B - FH / 2, R1 - R0, 12); b.fillStyle = '#5e5e64'; b.fillRect(R0, B - FH / 2, R1 - R0, 2);
+        const g = b.createRadialGradient(370, B - FH / 2 - 84, 2, 370, B - FH / 2 - 84, 60); g.addColorStop(0, 'rgba(220,220,210,.16)'); g.addColorStop(1, 'rgba(220,220,210,0)');
+        b.fillStyle = g; b.fillRect(310, B - FH / 2 - 144, 120, 120); b.fillStyle = '#cfcfc4'; b.fillRect(352, B - FH / 2 - 86, 36, 4);
+        flight(B, L1, 1, '#4d4d53', '#626268', '#55555b', '#7c7c82');   // the near flight, up to the right
+      }
+      storey(0); storey(FH); storey(2 * FH);
+    })();
+    // The rocket (user 2026-12-17): somewhere between step 30 and 40 it comes up from below, waits a moment, then goes.
+    // Touch it and it carries him the rest of the way to the top, same ending as climbing there.
+    const ROCKET_FROM = 30, ROCKET_TO = 40;
+    function drawRocket(rk, cam) {
+      const rx = Math.round(rk.x), ry = Math.round(rk.y - cam), big = rk.st === 'ride' || rk.st === 'go', fl = (big ? 30 : 14) + Math.random() * 10;
+      x.fillStyle = '#ff9a2a'; x.beginPath(); x.moveTo(rx + 5, ry + 72); x.lineTo(rx + 23, ry + 72); x.lineTo(rx + 14, ry + 72 + fl); x.fill();
+      x.fillStyle = '#ffe27a'; x.beginPath(); x.moveTo(rx + 9, ry + 72); x.lineTo(rx + 19, ry + 72); x.lineTo(rx + 14, ry + 72 + fl * 0.55); x.fill();
+      x.fillStyle = '#b8302a'; x.beginPath(); x.moveTo(rx, ry + 50); x.lineTo(rx - 9, ry + 74); x.lineTo(rx, ry + 68); x.fill();
+      x.beginPath(); x.moveTo(rx + 28, ry + 50); x.lineTo(rx + 37, ry + 74); x.lineTo(rx + 28, ry + 68); x.fill();
+      x.fillStyle = '#e6e3da'; x.fillRect(rx, ry + 18, 28, 52); x.fillStyle = '#bdb9ae'; x.fillRect(rx + 20, ry + 18, 8, 52);
+      x.fillStyle = '#c8362e'; x.beginPath(); x.moveTo(rx, ry + 18); x.lineTo(rx + 14, ry); x.lineTo(rx + 28, ry + 18); x.fill(); x.fillRect(rx, ry + 56, 28, 4);
+      x.fillStyle = '#5c6670'; x.fillRect(rx + 8, ry + 28, 12, 12); x.fillStyle = '#9fb3c2'; x.fillRect(rx + 9, ry + 29, 5, 5);
+      x.fillStyle = '#55555a'; x.fillRect(rx + 6, ry + 70, 16, 3);
+    }
     function level(from) {   // the steps, from the floor (or the landing) up: each one a little higher than the last, narrower and livelier further up
       const P = []; let y = CH - 30;
       P.push({ x: CW / 2 - 60, y, w: 120, n: from, vx: 0, crumble: false, gone: false });
@@ -326,11 +369,34 @@
     }
     function start(from) {
       const P = level(from);
-      G = { P, px: P[0].x + P[0].w / 2, py: P[0].y, vx: 0, vy: -620, cam: 0, best: from, t: 0 };
+      const lo = Math.max(ROCKET_FROM, from + 1);
+      G = { P, px: P[0].x + P[0].w / 2, py: P[0].y, vx: 0, vy: -620, cam: 0, best: from, t: 0, rkAt: lo + (Math.random() * (ROCKET_TO - lo + 1) | 0), rk: null, rkDone: false, smoke: [] };
       mode = 'play'; msg = from ? 'The landing. Step ' + from + '.' : ''; msgT = from ? 2 : 0;
     }
     function step(dt) {
       const g = G; g.t += dt;
+      for (const s of g.smoke) { s.y += 30 * dt; s.x += s.vx * dt; s.r += 12 * dt; s.a -= dt * 0.8; }
+      g.smoke = g.smoke.filter((s) => s.a > 0);
+      const rk = g.rk, puff = () => { if (Math.random() < dt * 30) g.smoke.push({ x: rk.x + 14 + Math.random() * 8 - 4, y: rk.y + 84, r: 4, a: 0.7, vx: Math.random() * 30 - 15 }); };
+      if (rk && rk.st === 'ride') {   // on the rocket: straight up past everything to the door at the top
+        rk.vy = Math.max(-1150, rk.vy - 1800 * dt); rk.y += rk.vy * dt; rk.x += (CW / 2 - 14 - rk.x) * Math.min(1, dt * 1.5); puff();
+        g.px = rk.x + 14; g.py = rk.y; g.vy = 0; g.vx = 0;
+        for (const p of g.P) { if (p.vx) { p.x += p.vx * dt; if (p.x < 0 || p.x + p.w > CW) { p.vx = -p.vx; p.x = Math.max(0, Math.min(CW - p.w, p.x)); } } if (p.y > g.py && p.n > g.best) g.best = p.n; }
+        const top = g.P[g.P.length - 1];
+        if (g.py <= top.y) { g.px = top.x + top.w / 2; g.py = top.y; g.best = STAIRS_GOAL; mode = 'top'; g.rk = null; try { if (window.SCF_SAVE) SCF_SAVE.set('stairsTop', true); } catch (e) {} return; }
+        const want = g.py - CH * 0.55; if (want < g.cam) g.cam = want;
+        if (msgT > 0) msgT -= dt; if (flick > 0) flick -= dt;
+        return;
+      }
+      if (!rk && !g.rkDone && g.best >= g.rkAt) {
+        const side = g.px < CW / 2 ? 1 : -1;
+        g.rk = { x: Math.max(16, Math.min(CW - 44, g.px + side * (90 + Math.random() * 50) - 14)), y: g.cam + CH + 90, vy: 0, st: 'rise', t: 0 }; g.rkDone = true;
+      } else if (rk) {
+        rk.t += dt; const hy = g.cam + CH * 0.56;
+        if (rk.st === 'rise') { rk.y -= 330 * dt; if (rk.y <= hy) { rk.st = 'hover'; rk.t = 0; } }
+        else if (rk.st === 'hover') { rk.y += (hy + Math.sin(rk.t * 6) * 3 - rk.y) * Math.min(1, dt * 4); if (rk.t > 4) { rk.st = 'go'; rk.vy = -40; } }
+        else { rk.vy -= 900 * dt; rk.y += rk.vy * dt; puff(); if (rk.y < g.cam - 220) g.rk = null; }
+      }
       const dir = (keys.ArrowRight || keys.d ? 1 : 0) - (keys.ArrowLeft || keys.a ? 1 : 0);
       g.vx += (dir * 320 - g.vx) * Math.min(1, dt * 10); g.px += g.vx * dt;
       if (g.px < -8) g.px += CW + 16; if (g.px > CW + 8) g.px -= CW + 16;
@@ -343,6 +409,7 @@
         if (p.n > g.best) { g.best = p.n; if (LINES[p.n]) { msg = LINES[p.n]; msgT = 2.6; flick = 0.25; } if (p.n === STAIRS_CHECK) check = STAIRS_CHECK; }
         if (p.n === STAIRS_GOAL) { mode = 'top'; g.vy = 0; try { if (window.SCF_SAVE) SCF_SAVE.set('stairsTop', true); } catch (e) {} return; }
       }
+      if (g.rk && g.px > g.rk.x - 8 && g.px < g.rk.x + 36 && g.py > g.rk.y - 4 && g.py - 26 < g.rk.y + 74) { g.rk.st = 'ride'; g.rk.vy = Math.min(g.rk.vy, -200); g.py = g.rk.y; }
       const want = g.py - CH * 0.55; if (want < g.cam) g.cam = want;   // the view only ever goes up
       if (g.py - g.cam > CH + 30) { mode = 'fell'; msgT = 0; }
       if (msgT > 0) msgT -= dt; if (flick > 0) flick -= dt;
@@ -358,9 +425,11 @@
         return;
       }
       const g = G, cam = g.cam;
-      // far stairs going every way, as in the dream: drawn, never reached
-      x.strokeStyle = '#1d1d22'; x.lineWidth = 2;
-      for (let i = 0; i < 9; i++) { const yy = ((i * 97 - cam * 0.3) % 700 + 700) % 700 - 100; x.beginPath(); for (let s = 0; s < 8; s++) { x.lineTo(i * 53 % CW + s * 14, yy - s * 10); x.lineTo(i * 53 % CW + s * 14 + 14, yy - s * 10); } x.stroke(); }
+      // the grey stairwell, drawn behind at half speed
+      const off = ((-cam * 0.5) % FH + FH) % FH;
+      for (let yy = off - FH; yy < CH; yy += FH) x.drawImage(BG, 0, Math.round(yy));
+      x.fillStyle = 'rgba(8,8,10,.3)'; x.fillRect(0, 0, CW, CH);   // kept dim so the steps he can stand on read first
+      for (const s of g.smoke) { x.globalAlpha = s.a; x.fillStyle = '#9a9a9e'; x.beginPath(); x.arc(s.x, s.y - cam, s.r, 0, 7); x.fill(); } x.globalAlpha = 1;
       for (const p of g.P) {
         if (p.gone) continue; const y = p.y - cam; if (y < -20 || y > CH + 20) continue;
         if (p.n === STAIRS_GOAL) { const gr = x.createRadialGradient(p.x + p.w / 2, y - 40, 4, p.x + p.w / 2, y - 40, 90); gr.addColorStop(0, 'rgba(255,252,240,.95)'); gr.addColorStop(1, 'rgba(255,252,240,0)'); x.fillStyle = gr; x.fillRect(p.x - 60, y - 140, p.w + 120, 150); x.fillStyle = '#fffaf0'; x.fillRect(p.x + p.w / 2 - 16, y - 58, 32, 58); }
@@ -368,6 +437,8 @@
         x.fillStyle = '#3c3c40'; x.fillRect(p.x, y + 9, p.w, 5);
         if (p.crumble) { x.fillStyle = '#2a2a2e'; for (let i = 8; i < p.w; i += 13) x.fillRect(p.x + i, y + 1, 2, 7); }
       }
+      if (g.rk) drawRocket(g.rk, cam);
+      if (g.rk && g.rk.st === 'ride') { x.fillStyle = 'rgba(255,255,255,.25)'; for (let i = 0; i < 7; i++) x.fillRect(Math.random() * CW | 0, Math.random() * CH | 0, 1, 30 + Math.random() * 40); }
       // him: a small grey figure
       const px = g.px, py = g.py - cam;
       x.fillStyle = '#d8d8d8'; x.fillRect(px - 4, py - 18, 8, 11); x.beginPath(); x.arc(px, py - 22, 4.5, 0, 7); x.fill();

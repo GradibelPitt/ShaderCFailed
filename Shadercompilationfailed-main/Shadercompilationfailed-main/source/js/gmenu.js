@@ -278,13 +278,14 @@
         + tog('gmBrC', BR('pool'), 'Breach: Pool', 'As if the lever in the pool hall was pulled. The root login in the Spire needs all three breaches open.')
         + tog('gmBrS', BR('sat'), 'Breach: Satellite', 'As if relay 0417 above the moon station was broken.')
         + tog('gmBrH', BR('hub'), 'Breach: Hub (STAIRS.EXE)', 'As if the top of STAIRS.EXE on the hub computer was reached.')
+        + tog('gmEF', g('earthfall'), 'Earthfall: red Moon Station', 'As if the Earthfall cutscene had played: the Moon Station is red and broken open, and the relay pod flies back by hand.')
         + '</div><h2>Cheats</h2><div class="agrid">'
         + tog('gmHP', g('infHP'), 'Unlimited health', 'Nothing hurts you in a fight and you cannot die.')
         + tog('gmFly', g('noclip'), 'Noclip / Free fly', 'Through walls, no gravity. <kbd>W A S D</kbd> fly where you look, <kbd>Space</kbd> up, <kbd>C</kbd> down, <kbd>Shift</kbd> faster.')
         + '<div class="card"><span class="t">Damage</span><span class="seg" id="gmDmg">' + [1, 2, 5, 10, 100].map((m) => '<button data-m="' + m + '"' + ((+(SV && SV.get('dmgMul')) || 1) === m ? ' class="on"' : '') + '>&times;' + m + '</button>').join('') + '</span><span class="d">How hard your shots hit, in every fight.</span></div>'
         + tog('gmOne', g('oneHit'), 'One-hit kill', 'Anything you hit goes down at once. The final boss still takes you through each of its planes.')
         + '</div><h2>Debug</h2><div class="agrid">' + go('gmPos', 'Return current position', '') + '<pre id="gmPosOut" class="posout" hidden></pre>'
-        + '</div><h2>Scenes</h2><div class="agrid">' + go('gmScn0', 'Pool lever', '') + go('gmScn1', 'Pool flood', '') + go('gmScn2', 'Pool flooded', '') + go('gmScn3', 'Up from the pool', '') + go('gmScn4', 'Sewer drift', '') + go('gmScn5', 'Machine abyss', '') + go('gmScn6', 'Projection booth', '') + go('gmScn7', 'Spire vision', '') + go('gmScn8', 'Moon gantry', '') + go('gmScn9', 'Hospital twist', '') + go('gmScn10', 'Door 413', '') + go('gmScn11', 'Cable car', '') + go('gmScn12', 'Broken hub', '') + go('gmScn13', 'Dawn', '')
+        + '</div><h2>Scenes</h2><div class="agrid">' + go('gmScn0', 'Pool lever', '') + go('gmScn1', 'Pool flood', '') + go('gmScn2', 'Pool flooded', '') + go('gmScn3', 'Up from the pool', '') + go('gmScn4', 'Sewer drift', '') + go('gmScn5', 'Machine abyss', '') + go('gmScn6', 'Projection booth', '') + go('gmScn7', 'Spire vision', '') + go('gmScn8', 'Moon gantry', '') + go('gmScn9', 'Hospital twist', '') + go('gmScn10', 'Door 413', '') + go('gmScn11', 'Cable car', '') + go('gmScn12', 'Broken hub', '') + go('gmScn13', 'Dawn', '') + go('gmScn14', 'Earthfall', '')
         + '</div><h2>Jump to</h2><div class="agrid">'
         + go('gmTV', 'TV maze', '')
         + go('gmHosp', 'Hospital', 'Straight to the hospital, past its opening.')
@@ -306,6 +307,7 @@
       };
       P.querySelector('#gmItems').onchange = (e) => allItems(!!e.target.checked);
       [['#gmBrC', 'pool'], ['#gmBrS', 'sat'], ['#gmBrH', 'hub']].forEach(([sel, id]) => { P.querySelector(sel).onchange = (e) => { if (window.SCF_BREACH) { SCF_BREACH.set(id, !!e.target.checked); if (e.target.checked) used(); } }; });
+      P.querySelector('#gmEF').onchange = (e) => { if (SV) { SV.set('earthfall', !!e.target.checked); if (e.target.checked) SV.set('kernelDown', false); } };   // (user 2026-12-17; js/moonstation.js reads it when the station loads)
       P.querySelector('#gmHP').onchange = (e) => { if (SV) { SV.set('infHP', !!e.target.checked); if (e.target.checked) used(); } };
       P.querySelectorAll('#gmDmg button').forEach((b) => { b.onclick = () => { if (SV) { SV.set('dmgMul', +b.dataset.m); if (+b.dataset.m !== 1) used(); } P.querySelectorAll('#gmDmg button').forEach((x) => x.classList.toggle('on', x === b)); }; });
       P.querySelector('#gmOne').onchange = (e) => { if (SV) { SV.set('oneHit', !!e.target.checked); if (e.target.checked) used(); } };
@@ -320,7 +322,7 @@
       P.querySelector('#gmPos').onclick = () => posShow(P.querySelector('#gmPosOut'));
       // Scenes: straight into one moment, in a sandbox (js/save.js SCF_SAVE.sandbox): nothing it writes stays in this save once you leave it.
       // ?dbg=<time> makes the page load again even when only the # differs from where you are.
-      [['playroom.html', '#lever'], ['playroom.html', '#flood'], ['playroom.html', '#floodfull'], ['sewer.html', '#frompool'], ['sewer.html', '#drift'], ['sewer.html', '#abyss'], ['store.html?booth', ''], ['backstage.html?vision', ''], ['moonstation.html?gantry', ''], ['hospital.html', '#twist'], ['hospital.html', '#deep'], ['towertop.html', '#ride'], ['spire.html', '#hub'], ['ending.html', '']].forEach(([u, h], i) => { P.querySelector('#gmScn' + i).onclick = () => { if (SV && SV.sandbox) SV.sandbox(u); const url = u + (u.includes('?') ? '&' : '?') + 'dbg=' + Date.now() + h; if (window.scfGo) scfGo(url); else location.href = url; }; });   // (no adminUsed: nothing of it stays)
+      [['playroom.html', '#lever'], ['playroom.html', '#flood'], ['playroom.html', '#floodfull'], ['sewer.html', '#frompool'], ['sewer.html', '#drift'], ['sewer.html', '#abyss'], ['store.html?booth', ''], ['backstage.html?vision', ''], ['moonstation.html?gantry', ''], ['hospital.html', '#twist'], ['hospital.html', '#deep'], ['towertop.html', '#ride'], ['spire.html', '#hub'], ['ending.html', ''], ['earthfall.html', '']].forEach(([u, h], i) => { P.querySelector('#gmScn' + i).onclick = () => { if (SV && SV.sandbox) SV.sandbox(u); const url = u + (u.includes('?') ? '&' : '?') + 'dbg=' + Date.now() + h; if (window.scfGo) scfGo(url); else location.href = url; }; });   // (no adminUsed: nothing of it stays)
       P.querySelector('#gmSWC').onclick = () => goTo('sewer.html?dbg=' + Date.now() + '#console');   // the sewer's control room, at the console (user 2026-12-16)
       P.querySelector('#gmSW').onclick = () => goTo('sewer.html');   // the brick sewer (js/sewer.js); sewer.html#fork, #bridge, #back, #branch = other places to start
       return;

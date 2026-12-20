@@ -947,7 +947,7 @@ function updateCross(dt){
   if(!k.swapped&&s>-0.075){k.swapped=true;P.w=1-P.w;}
   if(k.swapped&&s<0.075)s=0.075;
   P.x=k.wx+k.nx*s-k.nz*lat;P.z=k.wz+k.nz*s+k.nx*lat;P.pitch*=1-Math.min(1,dt*3);
-  if(k.t>=1){xing=null;G.cool=0.4;if(P.w===1)G.told=true;} // once you have been through to the red side, the line at the top of the screen stays
+  if(k.t>=1){xing=null;G.cool=0.4;SCF_SAVE.set('windowCrossed',true);if(P.w===1)G.told=true;} // once you have been through to the red side, the line at the top of the screen stays
 }
 function target(){ // what E would act on right now: a planet in reach, then the red door, then a mini door
   const sm=P.size<0.6,layer=P.g>0?0:1;let no=null;
@@ -1132,22 +1132,25 @@ function updatePlay(dt){
     if(Math.abs(lat)<DOOR_W/2&&dOut>-0.22){G.mode='leaving';keys.clear();G.hint=0;Snd.win();}}
 }
 /* ---------- the one who shows the way ---------- */
-// At the first window you can cross (first chamber only), a shadow shaped like a person stands with its back to the glass, watching the room,
-// and walks backwards into the window and through it into the red room. That is how the crossing is done. It does it once each time the place
-// comes into view: look away, look back, and it is there again.
+// A shadow shaped like a person stands with its back to the glass, watching you, and walks backwards into the window and through it
+// into the red room. That is how the crossing is done. (user 2026-12-17) It is not tied to one window: the first time you come up to
+// any window that looks into the red room (type 3) and it is in front of your eyes, it shows up there. There is only ever one. It keeps
+// doing this, window after window, until you have crossed through a window yourself once (save key 'windowCrossed', set where a crossing
+// ends); then it never comes again. Look away before it is through and it is gone; after each walk it waits until no such window is
+// before your eyes, then shows at the next one you come up to.
 const GH_IN=0.55,GH_V=0.8,GH_END=0.85,GH_STEP=0.40; // seconds to gather, metres a second, how far past the glass it gets, length of a step
-function placeGhost(){
-  G.gh=null;if(G.li!==0)return;
-  const L=lvl,W=L.W,dist=bfsDist(L,L.start);let best=null;
-  for(let c=0;c<W*L.H;c++){if(dist[c]<0||blockedAt(L,c,0,0))continue;const x=c%W,y=(c/W)|0;
-    for(let d=0;d<4;d++){if(wget(L,x,y,d)!==3)continue;const nx=x+DX[d],ny=y+DY[d];if(!inb(L,nx,ny)||blockedAt(L,ny*W+nx,0,1))continue;
-      if(!best||dist[c]<best.k)best={c,d,k:dist[c]};}}
-  if(!best)return;
-  const c=best.c,d=best.d,x=c%W,y=(c/W)|0,nx=DX[d],nz=DY[d],bx=x-nx,by=y-nz;
-  // room to start from further back if the cell behind is open and has a floor
-  const deep=!wget(L,x,y,(d+2)%4)&&inb(L,bx,by)&&!blockedAt(L,by*W+bx,0,0)&&L.st[c]<0&&L.st[by*W+bx]<0;
-  G.gh={c,nx,nz,wx:(x+0.5)*CELL+nx*CELL/2,wz:(y+0.5)*CELL+nz*CELL/2,lat:0.27,s0:deep?-2.45:-1.3,t:-1,armed:true};
-}
+const GH_NEAR=3.6,GH_MIN=1.0,GH_SIDE=2.2; // how close to the glass you have to come (metres, straight out from it), how close is too close, how far to the side
+function placeGhost(){G.gh=null;}
+// the window by you that it would come out at, if there is one: your side of the glass, the red room free on the far side
+function ghostWindow(){
+  const L=lvl,W=L.W,c0=curCell();if(c0<0)return null;const x0=c0%W,y0=(c0/W)|0;let best=null;
+  for(let y=y0-1;y<=y0+1;y++)for(let x=x0-1;x<=x0+1;x++){if(!inb(L,x,y))continue;const c=y*W+x;if(blockedAt(L,c,0,0))continue;
+    for(let d=0;d<4;d++){if(wget(L,x,y,d)!==3)continue;const nx=DX[d],nz=DY[d],ox=x+nx,oy=y+nz;
+      if(!inb(L,ox,oy)||blockedAt(L,oy*W+ox,0,1))continue;
+      const wx=(x+0.5)*CELL+nx*CELL/2,wz=(y+0.5)*CELL+nz*CELL/2,out=-((P.x-wx)*nx+(P.z-wz)*nz),side=(P.x-wx)*-nz+(P.z-wz)*nx;
+      if(out<GH_MIN||out>GH_NEAR||Math.abs(side)>GH_SIDE)continue;
+      const k=Math.hypot(out,side);if(!best||k<best.k)best={c,nx,nz,wx,wz,out,k};}}
+  return best;}
 // can a straight line be drawn across the floor plan without meeting a wall? (arches count as open, windows as walls)
 function losClear(x0,z0,x1,z1){const L=lvl,n=Math.max(1,Math.ceil(Math.hypot(x1-x0,z1-z0)/0.2));let cx=Math.floor(x0/CELL),cy=Math.floor(z0/CELL);
   if(!inb(L,cx,cy))return false;
@@ -1156,17 +1159,24 @@ function losClear(x0,z0,x1,z1){const L=lvl,n=Math.max(1,Math.ceil(Math.hypot(x1-
     if(ny!==cy){if(!inb(L,cx,ny)||wget(L,cx,cy,ny>cy?2:0))return false;cy=ny;}}
   return true;}
 // is the place where it walks in front of your eyes? (wide: or anywhere near them — used to tell when you have really looked away)
-function ghostSeen(wide){const g=G.gh;
+function ghostSeen(wide,g){g=g||G.gh;
   if(P.w!==0||P.g<0||G.climb||flip||xing)return false;
-  const tx=g.wx-g.nx*0.8-g.nz*g.lat,tz=g.wz-g.nz*0.8+g.nx*g.lat,ey=eyeH()+P.jy,dx=tx-P.x,dy=0.9-ey,dz=tz-P.z,dd=Math.hypot(dx,dy,dz);
+  const a=Math.max(g.s0,-0.8),tx=g.wx+g.nx*a-g.nz*g.lat,tz=g.wz+g.nz*a+g.nx*g.lat,ey=eyeH()+P.jy,dx=tx-P.x,dy=0.9-ey,dz=tz-P.z,dd=Math.hypot(dx,dy,dz);
   if(dd>12)return false;if(dd<0.5)return true;
   const cp=Math.cos(P.pitch);if((dx*Math.sin(P.yaw)*cp+dy*Math.sin(P.pitch)+dz*Math.cos(P.yaw)*cp)/dd<(wide?0.42:0.70))return false;
   return losClear(P.x,P.z,tx,tz);}
-function updateGhost(dt){const g=G.gh;if(!g)return;
-  const near=ghostSeen(true);
-  if(g.t<0){if(!near)g.armed=true;else if(g.armed&&ghostSeen(false)){g.t=0;g.armed=false;}return;}
-  if(!near){g.t=-1;g.armed=true;return;} // you looked away: it is gone, and will start again when you look back
-  g.t+=dt;if(g.s0+Math.max(0,g.t-GH_IN)*GH_V>=GH_END)g.t=-1; // it has gone through; nothing more until you look away and back
+function updateGhost(dt){
+  if(SCF_SAVE.get('windowCrossed')){G.gh=null;return;} // you have done the crossing yourself: it is not needed any more
+  let g=G.gh;
+  if(!g){ // nobody now: wait until you come up to a window into the red room with it before your eyes
+    if(P.w!==0||P.g<0||G.climb||flip||xing){G.ghWait=false;return;}
+    const w=ghostWindow();
+    const c=w&&{c:w.c,nx:w.nx,nz:w.nz,wx:w.wx,wz:w.wz,lat:0.27,s0:-clamp(w.out-1.1,0.45,1.3),t:0};
+    if(!c||!ghostSeen(true,c)){G.ghWait=false;return;} // no such window before your eyes: the next one may have it
+    if(!G.ghWait&&ghostSeen(false,c))G.gh=c;
+    return;}
+  if(!ghostSeen(true)){G.gh=null;return;} // you looked away before it was through: it is gone, and comes back when you look again
+  g.t+=dt;if(g.s0+Math.max(0,g.t-GH_IN)*GH_V>=GH_END){G.gh=null;G.ghWait=true;} // through: not again at once at this same glass, only once you have looked away
 }
 // one ellipsoid of the figure: it hangs from a joint (jx,jy,jz in the figure's own space: x to its side, y up, z the way it faces),
 // swung forward by f radians, len long and rx by rz thick; bx,by,bz and th set the whole figure down in the room

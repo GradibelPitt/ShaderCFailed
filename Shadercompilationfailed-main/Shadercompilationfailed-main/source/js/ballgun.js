@@ -81,16 +81,22 @@
   function hudBuild() {
     if (hud || !document.body) return;
     const st = document.createElement('style');
-    st.textContent = "#ballgun{position:fixed;right:28px;bottom:128px;z-index:8;display:flex;align-items:center;gap:7px;padding:3px 8px 3px 5px;pointer-events:none;user-select:none;color:#000;background:#ffffe1;border:1px solid #000;box-shadow:2px 2px 0 rgba(0,0,0,.35);font:600 15px/1 'SCF Pixel',Tahoma,Arial,sans-serif}"
-      + "#ballgun[hidden]{display:none}#ballgun i{display:block;width:14px;height:14px;border-radius:50%;border:1px solid #000;background:conic-gradient(#d993c2 0 25%,#c4d232 0 50%,#7fe3a8 0 75%,#e8742e 0)}#ballgun.zero{color:#8a8a8a}#ballgun.zero i{opacity:.35}"
-      + "#ballgun.pop{animation:bg_pop .22s}@keyframes bg_pop{50%{transform:scale(1.18)}}";
+    // (user 2026-12-16) key hints like the size gun's and the grapple's: the same yellow tips in the same place, over the item bar
+    // (bottom = --scf-tipb from js/hudtheme.js), always there while it is in your hand; the ammo count is the lowest tip
+    st.textContent = "#ballgun{position:fixed;right:28px;bottom:var(--scf-tipb,150px);z-index:8;display:flex;flex-direction:column;align-items:flex-end;gap:3px;pointer-events:none;user-select:none;color:#fff;text-shadow:0 0 2px #000,1px 1px 0 #000,-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000;font:400 13px/1 'SCF Pixel',Tahoma,Arial,sans-serif}"
+      + "#ballgun[hidden]{display:none}#ballgun>span{display:inline-flex;align-items:center;padding:3px 0}"
+      + "#ballgun kbd{display:inline-block;min-width:12px;margin:0 6px 0 0;padding:1px 5px;text-align:center;color:#000;text-shadow:none;background:#c0c0c0;border:2px solid;border-color:#fff #000 #000 #fff;box-shadow:inset -1px -1px #808080;font:600 11px/14px 'SCF Pixel',Tahoma,Arial,sans-serif}"
+      + "#ballgun .am{gap:7px;padding:3px 0;font-weight:600;font-size:15px}#ballgun i{display:block;width:14px;height:14px;border-radius:50%;border:1px solid #000;background:conic-gradient(#d993c2 0 25%,#c4d232 0 50%,#7fe3a8 0 75%,#e8742e 0)}"
+      + "#ballgun.zero .am{color:#8a8a8a}#ballgun.zero i{opacity:.35}"
+      + "#ballgun .am.pop{animation:bg_pop .22s}@keyframes bg_pop{50%{transform:scale(1.18)}}";
     document.head.appendChild(st);
-    hud = document.createElement('div'); hud.id = 'ballgun'; hud.hidden = true; hud.innerHTML = '<i></i><b>0</b>'; document.body.appendChild(hud);
+    hud = document.createElement('div'); hud.id = 'ballgun'; hud.hidden = true;
+    hud.innerHTML = '<span><kbd>LMB</kbd>Fire</span><span><kbd>RMB</kbd>Suck</span><span class="am"><i></i><b>0</b></span>'; document.body.appendChild(hud);
   }
   function hudSet(pop) {
     hudBuild(); if (!hud) return; const n = ammo();
     hud.hidden = !inHand() || !!window.SCF_BALLGUN.noBadge || !!(window.SCF_INSPECT && window.SCF_INSPECT.busy && window.SCF_INSPECT.busy()); hud.querySelector('b').textContent = String(n); hud.classList.toggle('zero', n === 0);
-    if (pop) { hud.classList.remove('pop'); void hud.offsetWidth; hud.classList.add('pop'); }
+    if (pop) { const a = hud.querySelector('.am'); a.classList.remove('pop'); void a.offsetWidth; a.classList.add('pop'); }
   }
 
   /* ---------- the balls in the air (flying in, flying out, the bits of a burst) ---------- */

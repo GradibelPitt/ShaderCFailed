@@ -12,6 +12,7 @@
     off: /[?&]rematch\b/.test(Q),
     go() {
       if (this.off || going) return !this.off; going = true;
+      try { if (window.SCF_SAVE) window.SCF_SAVE.set('kernelDown', true); } catch (e) {}   // THE KERNEL is beaten: the red, broken world of after Earthfall is lifted (window.SCF_RUIN, js/save.js)
       const el = document.createElement('div');
       el.style.cssText = 'position:fixed;inset:0;background:#fff;opacity:0;transition:opacity 2.6s ease-in;z-index:2147482000;pointer-events:none';
       document.body.appendChild(el); requestAnimationFrame(() => requestAnimationFrame(() => { el.style.opacity = '1'; }));

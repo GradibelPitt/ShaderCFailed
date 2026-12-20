@@ -117,6 +117,15 @@
   })();
   // Admin settings > Unlimited health (无限血量): true while this save takes no damage. Every combat scene asks this in its damage().
   window.SCF_INFHP = () => !!(window.SCF_SAVE && window.SCF_SAVE.get('infHP'));
+  // (user 2026-12-18) After the Earthfall cutscene (save key 'earthfall', set by js/satellite.js) the world stays as the final fight shows
+  // it, red and broken (the Moon Station, the relay's windows, the level-select hall with the pod's wreck), until THE KERNEL is beaten
+  // (save key 'kernelDown', set by js/endingroute.js). Every scene asks here. ?red forces it for a look, ?nored never.
+  window.SCF_RUIN = () => {
+    const q = location.search;
+    if (/[?&]nored(&|=|$)/.test(q)) return false;
+    if (/[?&]red(&|=|$)/.test(q)) return true;
+    const s = window.SCF_SAVE; return !!(s && s.get('earthfall') && !s.get('kernelDown'));
+  };
   // Story difficulty (this save's 'diff'): outside boss fights you are hardly hurt (each scene's damage() asks SCF_STORY()) and health comes
   // back by itself after a short pause (SCF_STORY_REGEN(hp, max, seconds since the last hit, dt)). THE KERNEL fight is the same in both.
   window.SCF_STORY = () => !!(window.SCF_SAVE && window.SCF_SAVE.get('diff') === 'story');

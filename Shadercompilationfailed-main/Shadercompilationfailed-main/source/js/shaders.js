@@ -585,7 +585,7 @@ void main(){
   float r2=dot(cc,cc);
   vec2 uv=0.5+cc*(1.0-0.012*r2);
   if(uPix>0.003){ // the deeper you go, the less of the picture is left
-    vec2 g=uLow/(1.0+uPix*12.0);uv=(floor(uv*g)+0.5)/g;
+    vec2 g=uLow/(1.0+uPix*3.5);uv=(floor(uv*g)+0.5)/g;
     float tear=step(1.0-0.045*uPix,h21(vec2(floor(vUV.y*34.0),floor(uTime*7.0))));uv.x+=tear*0.03*sin(uTime*47.0+vUV.y*9.0);}
   vec3 col;
   if(uShock>0.01){ // colour tears apart and the picture is sucked toward the centre

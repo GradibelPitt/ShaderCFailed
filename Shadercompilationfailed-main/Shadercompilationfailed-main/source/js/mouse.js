@@ -14,6 +14,7 @@
   //    locked on this page it stays with the element that has it, and the scene that asked is simply told it has it: document.pointerLockElement
   //    answers with the element that asked last, and a pointerlockchange goes round as if it had moved. Mouse movement comes to window either way.
   const proto = Element.prototype, plain = proto.requestPointerLock;
+  const shown = (el) => !!el && el.isConnected && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
   const pleDesc = Object.getOwnPropertyDescriptor(Document.prototype, 'pointerLockElement');
   let virt = null;   // the element the game thinks has the pointer, when that is not the one that really has it
   if (plain && pleDesc && pleDesc.get) {
@@ -25,10 +26,33 @@
     document.addEventListener('pointerlockchange', (e) => { if (e.isTrusted) virt = null; }, true);   // a real change (taken, or let go): no stand-in
     Object.defineProperty(proto, '__scfHandOver', { configurable: true, value: function () {
       const r = real(); if (!r || !this.isConnected) return false;
+      if (!shown(this) && shown(document.pointerLockElement)) return true;   // a scene that is off screen asking (its canvas hidden): the one on screen keeps it
       const was = virt || r, now = this === r ? null : this;
       if ((now || r) !== was) { virt = now; document.dispatchEvent(new Event('pointerlockchange')); }
       return true;
     } });
+  }
+  // 3. after a change of scene on the same page the pointer can stay with the canvas that just went off screen (the scene before, or one
+  //    that took it after an Esc): every mouse event then goes to that hidden canvas, the scene now on screen never hears that it has the
+  //    pointer, and the view will not turn, nor does clicking help (the click goes to the hidden canvas too). So when the element holding it
+  //    is no longer shown, the pointer is handed to the canvas on screen (the first canvas under the middle of the screen), and a click
+  //    that lands on the hidden one is passed on to that canvas.
+  if (pleDesc && pleDesc.get && Element.prototype.__scfHandOver) {
+    const real = () => pleDesc.get.call(document);
+    const follow = () => {
+      const cur = document.pointerLockElement; if (!cur || shown(cur)) return;
+      let to = null; try { to = document.elementsFromPoint(innerWidth / 2, innerHeight / 2).find((el) => el.tagName === 'CANVAS' && el !== cur && shown(el)); } catch (e) {}
+      if (to) to.__scfHandOver();
+    };
+    addEventListener('mousemove', follow, true);
+    for (const t of ['mousedown', 'mouseup', 'click', 'auxclick', 'dblclick', 'contextmenu']) addEventListener(t, (e) => {
+      if (!e.isTrusted) return;
+      const r = real(); if (!r || e.target !== r || shown(r)) return;
+      follow();
+      const cur = document.pointerLockElement; if (!cur || cur === r || !shown(cur)) return;
+      e.stopImmediatePropagation();
+      if (!cur.dispatchEvent(new MouseEvent(t, e))) e.preventDefault();
+    }, true);
   }
   if (plain) {
     let raw = true;   // becomes false once the browser has said it cannot

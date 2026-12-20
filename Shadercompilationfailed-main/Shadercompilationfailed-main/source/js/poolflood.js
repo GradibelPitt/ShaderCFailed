@@ -15,6 +15,7 @@
 // its underside with Snell's window, falling streams, splashes and spray, foam where the streams land, and everything under water
 // tinted by how much water you look through, with caustics playing on it (patched into the room's own materials, see patchMaterials).
 import * as THREE from 'three';
+import { loadStreamVAT, vatUniforms, VAT_VERT } from './fluidvat.js';   // (the baked water, see below)
 
 const V3 = THREE.Vector3;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -279,7 +280,7 @@ export function makePoolFlood(o) {
   /* the rising water                                                  */
   /* ---------------------------------------------------------------- */
   const FL = { state: 0, y: WATER_Y, t: 0, startY: WATER_Y };
-  const WU = { uWLevel: { value: -99 }, uWDen: { value: 0.34 }, uWCol: { value: new THREE.Color(0.02, 0.16, 0.15) }, uWBox: { value: new THREE.Vector4(-RX - 0.6, RX + 0.6, Z0 - 0.6, Z2 + 0.3) }, uWT: { value: 0 },
+  const WU = { uWLevel: { value: -99 }, uWDen: { value: 0.34 }, uWCol: { value: new THREE.Color(0.04, 0.15, 0.2) }, uWBox: { value: new THREE.Vector4(-RX - 0.6, RX + 0.6, Z0 - 0.6, Z2 + 0.3) }, uWT: { value: 0 },
     uWWet: { value: [0, 1].map((k) => { const r = (o.wet || [])[k]; return r ? new THREE.Vector4(r[0], r[1], r[2], r[3]) : new THREE.Vector4(1e5, -1e5, 1e5, -1e5); }) } };   // the slide tunnels behind the walls fill too (js/playroom.js passes them as o.wet)
   const IMP = []; for (let i = 0; i < NIMP; i++) IMP.push(new THREE.Vector4(0, 0, 0, 0.05));
   const SU = { uT: WU.uWT, uImp: { value: IMP } };
@@ -317,7 +318,7 @@ export function makePoolFlood(o) {
       float edge = smoothstep(0.0, 0.25, rf.y) * win;
       float c = caus(vW.xz * 0.5, uT * 0.5);
       float lit = pfLit(vW);
-      vec3 mirror = vec3(0.02, 0.16, 0.16) * (0.35 + 0.5 * lit) + vec3(0.3, 0.6, 0.55) * c * 0.12;
+      vec3 mirror = vec3(0.02, 0.075, 0.1) * (0.35 + 0.5 * lit) + vec3(0.35, 0.6, 0.65) * (pow(caus(vW.xz * 1.1 + n.xz * 3.0, uT * 0.6), 0.5) * 0.22 + c * 0.08) * (0.4 + 0.4 * min(lit, 2.0));
       vec3 sky = vec3(0.7, 0.95, 0.88) * (0.18 + 0.5 * lit) * (0.7 + 0.6 * c);
       float a = mix(0.93, 0.18, edge);
       gl_FragColor = vec4(mix(mirror, sky, edge), a);
@@ -352,25 +353,36 @@ export function makePoolFlood(o) {
   // the streams: from cracks all over the ceiling, and the big one through the hole
   const streamMat0 = new THREE.ShaderMaterial({
     uniforms: { uT: SU.uT, uLen: { value: 1 }, uR0: { value: 0.01 }, uR1: { value: 0.02 }, uOn: { value: 0 }, uSeed: { value: 0 }, uTurb: { value: 0 } },
-    vertexShader: `uniform float uT, uLen, uR0, uR1, uOn, uSeed, uTurb; varying float vS; varying vec3 vW, vN; varying float vA; ${NOISE}
+    // (user 2026-12-17: falling water like a fluid simulation) a free-falling jet: the water speeds up under gravity, v = sqrt(v0^2 + 2gd),
+    // so by continuity a thin leak narrows (r ~ sqrt(v0 / v)) and its ripples grow until it pinches off into drops (Plateau-Rayleigh);
+    // the big torrent takes in air and spreads white. Every surface feature is carried with the water (looked up at the time it left
+    // the ceiling, t - tau(d)), so it stretches as it falls instead of sliding down a fixed tube.
+    vertexShader: `uniform float uT, uLen, uR0, uR1, uOn, uSeed, uTurb; varying float vS, vTau; varying vec3 vW, vN; varying float vA; ${NOISE}
     void main(){
       float s = -position.y, d = s * uLen, ang = atan(position.z, position.x);
-      float r = mix(uR0, uR1, pow(s, 0.55)) * uOn;
+      float v0 = mix(0.45, 1.6, uTurb), v = sqrt(v0 * v0 + 19.6 * d), tau = (v - v0) / 9.8;
+      float rJet = uR0 * max(sqrt(v0 / v), 0.45);
+      float rAir = mix(uR0, uR1 * 1.2, sqrt(s));
+      float r = mix(rJet, rAir, smoothstep(0.35, 0.9, uTurb)) * uOn;
       vec2 ca = vec2(cos(ang), sin(ang)) * 1.3;   // (noise round the stream without a seam)
-      float lump = pfN(ca + vec2(d * 5.0 - uT * 9.0 + uSeed, uSeed)) - 0.5, lump2 = pfN(ca * 2.2 + vec2(d * 11.0 - uT * 16.0, uSeed * 3.0)) - 0.5;
-      r *= 1.0 + (0.08 + s * (0.35 + 0.5 * uTurb)) * lump + s * (0.2 + 0.3 * uTurb) * lump2;
+      float ph = uT - tau;                          // when this bit of water left the ceiling
+      float grow = min(exp(tau * 6.0) * 0.03, 0.9); // ripples grow on the way down
+      float lump = pfN(ca * 0.6 + vec2(ph * 9.0 + uSeed, uSeed)) - 0.5, lump2 = pfN(ca * 2.2 + vec2(ph * 23.0, uSeed * 3.0)) - 0.5;
+      float neck = sin(ph * 38.0 + uSeed * 5.0);    // varicose necking of the thin jets
+      r *= 1.0 + (0.1 + grow * (1.0 - 0.75 * uTurb)) * lump * 1.4 + grow * (1.0 - uTurb) * 0.8 * neck + s * 0.45 * uTurb * lump2;
       vec3 p = vec3(position.x * r, -d, position.z * r);
-      float sway = s * s * (0.02 + uTurb * 0.04);
-      p.x += sin(uT * 6.3 + d * 2.9 + uSeed) * sway; p.z += cos(uT * 5.1 + d * 2.3 + uSeed * 1.7) * sway;
-      vec4 w = modelMatrix * vec4(p, 1.0); vW = w.xyz; vN = normalize(vec3(position.x, 0.0, position.z)); vS = s; vA = ang;
+      float sway = tau * tau * (0.05 + uTurb * 0.12);
+      p.x += sin(ph * 2.1 + uSeed) * sway; p.z += cos(ph * 1.7 + uSeed * 1.7) * sway;
+      vec4 w = modelMatrix * vec4(p, 1.0); vW = w.xyz; vN = normalize(vec3(position.x, 0.0, position.z)); vS = s; vA = ang; vTau = tau;
       gl_Position = projectionMatrix * viewMatrix * w;
     }`,
-    fragmentShader: `uniform float uT, uLen, uOn, uSeed, uTurb; varying float vS; varying vec3 vW, vN; varying float vA; ${NOISE} ${LIT}
+    fragmentShader: `uniform float uT, uLen, uOn, uSeed, uTurb; varying float vS, vTau; varying vec3 vW, vN; varying float vA; ${NOISE} ${LIT}
     void main(){
-      float d = vS * uLen;
-      float st = pfF(vec2(vA * 2.2 + uSeed, d * 2.4 - uT * 7.5));
-      float st2 = pfN(vec2(vA * 6.0 - uSeed, d * 7.0 - uT * 13.0));
-      if (vS > 0.6 && pfN(vec2(vA * 4.0 + uSeed, d * 10.0 - uT * 15.0)) < (vS - 0.6) * (1.4 - uTurb * 0.8)) discard;   // breaking up into drops near the bottom
+      float d = vS * uLen, ph = uT - vTau;
+      float st = pfF(vec2(vA * 2.2 + uSeed, ph * 9.0));
+      float st2 = pfN(vec2(vA * 6.0 - uSeed, ph * 24.0));
+      float grow = min(exp(vTau * 6.0) * 0.03, 1.0);
+      if (grow > 0.25 && pfN(vec2(vA * 3.0 + uSeed, ph * 30.0)) < (grow - 0.25) * (1.2 - uTurb * 0.9)) discard;   // pinching off into drops
       vec3 v = normalize(cameraPosition - vW);
       float fres = pow(1.0 - abs(dot(v, vN)), 2.2);
       float streak = smoothstep(0.5, 0.85, st) * 0.7 + smoothstep(0.6, 0.95, st2) * 0.5;
@@ -397,6 +409,20 @@ export function makePoolFlood(o) {
     s.mesh = new THREE.Mesh(streamGeo, s.mat); s.mesh.position.set(s.x, H - 0.005, s.z); s.mesh.visible = false; s.mesh.frustumCulled = false; s.mesh.renderOrder = 3; scene.add(s.mesh);
     if (!s.big) { const sg = new THREE.PlaneGeometry(0.5, 0.5); sg.rotateX(Math.PI / 2); s.stain = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ map: stainTex, transparent: true, depthWrite: false, opacity: 0 })); s.stain.position.set(s.x, H - 0.008, s.z); s.stain.rotation.y = rnd() * 6; s.stain.visible = false; scene.add(s.stain); }
   }
+  // baked water (user 2026-12-18): each stream plays a loop simulated once in Blender (js/fluidvat.js, bake_fluid/ in the game folder)
+  // instead of the jet shader above, which stays as it is until the bake has loaded (or if it can't be)
+  const vatFrag = streamMat0.fragmentShader.split('\n').filter((l) => !l.includes('pinching off into drops')).join('\n')
+    .replace('varying float vA;', 'varying float vA; varying float vR;').replace('void main(){', 'void main(){ if (vR < 0.0012) discard;')
+    .replace('pow(1.0 - abs(dot(v, vN)), 2.2)', 'pow(max(1.0 - abs(dot(v, vN)), 0.0), 2.2)')   // (a baked normal can face the eye a hair past 1: no NaN)
+    .replace('12.0) * lit * 0.3;', '12.0) * min(lit, 1.8) * 0.3;')
+    .replace('gl_FragColor = vec4(col, a);', 'vec4 o = vec4(clamp(col, 0.0, 2.0), clamp(a, 0.0, 1.0)); if (any(equal(floatBitsToUint(o) & uvec4(0x7f800000u), uvec4(0x7f800000u)))) discard; gl_FragColor = o;');   // (and never a NaN pixel)   // (baked normals tilt up to the lamps: keep the glint from blowing out into bloom squares)
+  for (const [name, big] of [['pour_big', true], ['pour_leak', false]]) loadStreamVAT(name).then((v) => {
+    for (const s of streams) { if (!!s.big !== big) continue;
+      const m = new THREE.ShaderMaterial({ uniforms: Object.assign({}, s.mat.uniforms, vatUniforms(v, big ? 1 : s.r0 / v.meta.inR, Math.random() * v.meta.nf, Math.random() * 6.283)),
+        vertexShader: VAT_VERT, fragmentShader: vatFrag, transparent: true, depthWrite: false });
+      s.mat.dispose(); s.mat = m; s.mesh.material = m; s.mesh.geometry = v.geo; }
+  }).catch((e) => console.warn('baked water not loaded, the jet shader stays', e));
+
 
   // spray and splashes: one pool of droplets, moved here, drawn as soft round sprites
   const NP = 3600, pMax = new Float32Array(NP), pPos = new Float32Array(NP * 3), pVel = new Float32Array(NP * 3), pLife = new Float32Array(NP), pAge = new Float32Array(NP), pSize = new Float32Array(NP), pA = new Float32Array(NP), pFloor = new Float32Array(NP);
@@ -448,6 +474,11 @@ export function makePoolFlood(o) {
   /* ---------------------------------------------------------------- */
   /* everything under the water: tinted by the water you look through, caustics on it */
   /* ---------------------------------------------------------------- */
+  // the water's optical constants (absorption, scattering per metre; ambient light; lamp glow strength), shared by everything under it
+  const MEDIUM = `#define PF_SA vec3(0.32, 0.075, 0.045)
+#define PF_SS vec3(0.030, 0.050, 0.070)
+#define PF_AMB 0.2
+#define PF_LAMPK 0.14`;
   const patched = new Set();
   function patchMaterials(root) {
     root.traverse((m) => {
@@ -468,26 +499,45 @@ export function makePoolFlood(o) {
               pfw = instanceMatrix * pfw;
               #endif
               vPfWP = (modelMatrix * pfw).xyz; }`);
-          sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vPfWP; uniform float uWLevel, uWDen, uWT; uniform vec3 uWCol; uniform vec4 uWBox; uniform vec4 uWWet[2];\nbool pfIn(vec4 b, vec3 p) { return p.x > b.x && p.x < b.y && p.z > b.z && p.z < b.w; }\n${CAUSTIC}`)
+          sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vPfWP; uniform float uWLevel, uWDen, uWT; uniform vec3 uWCol; uniform vec4 uWBox; uniform vec4 uWWet[2];\nbool pfIn(vec4 b, vec3 p) { return p.x > b.x && p.x < b.y && p.z > b.z && p.z < b.w; }\n${CAUSTIC}\n${LIT}\n${MEDIUM}`)
             .replace('#include <fog_fragment>', `#include <fog_fragment>
             if (uWLevel > -50.0 && (pfIn(uWBox, vPfWP) || pfIn(uWWet[0], vPfWP) || pfIn(uWWet[1], vPfWP))) {
               vec3 cp = cameraPosition, fp = vPfWP; float L = uWLevel, dd = distance(cp, fp), path = 0.0;
               if (cp.y < L) path = fp.y < L ? dd : dd * (L - cp.y) / max(fp.y - cp.y, 1e-4);
               else if (fp.y < L) path = dd * (L - fp.y) / max(cp.y - fp.y, 1e-4);
-              if (${lit ? 'fp.y < L' : 'false'}) {   // caustics: brighter on what faces up, fading with depth
+              // (user 2026-12-17: no more flat coat of teal) water as a medium, the way offline and game renderers do it:
+              // light is absorbed per colour (pure water: red ~0.3/m, green ~0.06/m, blue ~0.03/m) and scattered a little,
+              // so near things keep their own colours, far things sink into the water's glow, and deep things get less light
+              if (${lit ? 'fp.y < L' : 'false'}) {   // caustics: bright moving light lines, on what faces up most, fading with depth
                 vec3 nW = ${lit ? 'inverseTransformDirection(normal, viewMatrix)' : 'vec3(0.0, 1.0, 0.0)'};
                 float dep = L - fp.y, c = caus((fp.xz + nW.xz * 0.2) * 0.55 + fp.y * 0.2, uWT * 0.55) + 0.6 * caus(fp.xz * 0.33 + 0.4, uWT * 0.4 + 1.3);
-                float k = (0.35 + 0.65 * max(nW.y, 0.0)) * exp(-dep * 0.45) * smoothstep(0.0, 0.08, dep);
-                gl_FragColor.rgb *= vec3(0.80, 0.95, 0.93) + vec3(0.6, 1.0, 0.9) * c * 0.75 * k;
+                float k = (0.3 + 0.7 * max(nW.y, 0.0)) * exp(-dep * 0.3) * smoothstep(0.0, 0.08, dep);
+                gl_FragColor.rgb *= 0.9 + vec3(0.95, 1.0, 1.0) * c * 1.1 * k;
               }
-              // real water: red goes first, then green; the water's own glow is lit from above, darker the deeper the line of sight runs
-              vec3 a = 1.0 - exp(-uWDen * path * vec3(1.0, 0.62, 0.55));
-              float md = max(L - 0.5 * (min(fp.y, L) + min(cp.y, L)), 0.0);
-              vec3 wc = uWCol * (0.5 + 0.6 * exp(-md * 0.32));
-              gl_FragColor.rgb = gl_FragColor.rgb * (1.0 - a) + wc * a;
+              vec3 sA = PF_SA, sS = PF_SS, sT = sA + sS;
+              // the light that lit this point came down through the water first (lamps and hole are above it)
+              gl_FragColor.rgb *= exp(-sT * max(L - fp.y, 0.0) * 0.9);
+              // and on the way to your eye: what is left of it, plus the light the water itself scatters toward you
+              float t0 = 0.0, t1 = dd;
+              if (cp.y < L) { if (fp.y >= L) t1 = dd * (L - cp.y) / max(fp.y - cp.y, 1e-4); }
+              else t0 = dd * (cp.y - L) / max(cp.y - fp.y, 1e-4);
+              t1 = max(t1, t0); path = t1 - t0;
+              vec3 rd = (fp - cp) / max(dd, 1e-4);
+              vec3 ins = vec3(0.0);
+              float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+              float dt = path / 6.0;
+              for (int i = 0; i < 6; i++) {
+                float tt = t0 + (float(i) + jit) * dt; vec3 x = cp + rd * tt;
+                float dpx = max(L - x.y, 0.0);
+                // light shafts: the light coming down is broken up by the moving water above into slow vertical sheets
+                float sh = 0.45 + 0.55 * (0.5 + 0.5 * sin(x.x * 4.7 + sin(x.z * 2.9 + uWT * 0.35) * 1.6)) * (0.5 + 0.5 * sin(x.z * 3.9 - uWT * 0.22 + sin(x.x * 2.3) * 1.3));
+                vec3 e = vec3(PF_AMB) * (0.6 + 0.8 * sh) + PF_LAMPK * min(pfLit(x), 40.0) * sh;     // fill light from above + each lamp's own glow
+                ins += e * exp(-sT * (dpx * 0.9 + (tt - t0))) * dt;
+              }
+              gl_FragColor.rgb = gl_FragColor.rgb * exp(-sT * path) + sS * ins;
             }`);
         };
-        mat.customProgramCacheKey = () => (prevKey ? prevKey.call(mat) : '') + '|pfw2';
+        mat.customProgramCacheKey = () => (prevKey ? prevKey.call(mat) : '') + '|pfw3';
         mat.needsUpdate = true;
       }
     });

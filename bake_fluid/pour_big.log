@@ -1,0 +1,11 @@
+blender 5.3.0 res 300 frames 240 cache C:\Users\Marsh\AppData\Local\Temp\scf_fluid_pour_big
+baked {'FINISHED'} 668 s
+frame 30 verts 100504 rings with water 256 rmax 0.42275169491767883
+frame 60 verts 101690 rings with water 256 rmax 0.3890904486179352
+frame 90 verts 107170 rings with water 256 rmax 0.45066070556640625
+frame 120 verts 105912 rings with water 256 rmax 0.5084730386734009
+frame 150 verts 96464 rings with water 256 rmax 0.3902406394481659
+frame 180 verts 95370 rings with water 256 rmax 0.3779268264770508
+frame 210 verts 102580 rings with water 256 rmax 0.4664977490901947
+frame 240 verts 96906 rings with water 256 rmax 0.40186262130737305
+wrote {"L": 6.4, "fps": 30, "inR": 0.26, "v0": 3.0, "res": 300, "rmax": 0.5381477475166321, "cmax": 0.3874744474887848, "nf": 120, "nr": 256, "ns": 48} total 782 s

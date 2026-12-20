@@ -421,7 +421,8 @@ function interact() {
     // after the look at it (js/inspect.js) and a breath: the vision; the hint and the objective once it has gone
     const after = () => { if (window.Equip) window.Equip.say('A cursor. Aim at the taped edges.', 4); if (window.SCF_OBJ) window.SCF_OBJ('Climb to the top'); };
     VIS.cb = after; if (VIS.done) visionEnd();
-    const taken = () => visionLater(1.6);
+    // (user 2026-12-18) first a line that the cinema puzzle is done (the pair of the Moon Station light wall's 'Area locked'), then the vision
+    const taken = () => { if (window.Equip) window.Equip.say('Puzzle solved.', 2.4); visionLater(2.6); };
     if (window.Equip) { window.Equip.add('grapple', { from: grapple, camera, onTaken: taken }); if (!window.SCF_INSPECT || !window.SCF_INSPECT.busy()) taken(); } else taken();
     tone(660, 0.12, 'triangle', 0.05); tone(990, 0.2, 'triangle', 0.04, 0.08);
     return;

@@ -279,8 +279,9 @@ void main(){
   }
   const LW = { frost: 0, bumpT: 0, passT: 0, sideIn: P.pos.z > ZE };
   // called from walkClamp (the car and you): without the grapple launcher, the light wall is a wall
+  // (user 2026-12-19: the light wall no longer checks for the grapple launcher; it is never a wall now, just light you walk through)
   window.__mxWall = (pos, m) => {
-    if (hasGrapple() || pos.y < -4) return;
+    return;
     const lim = ZE + 0.6 + (m || 0);
     if (pos.z < lim && pos.z > ZE - 40) { pos.z = lim; LW.bumpT = performance.now(); }
   };
@@ -314,6 +315,43 @@ void main(){
     const lp = []; for (let x = DX1 + 1; x < DX0; x += 4) for (const s of [-1, 1]) lp.push(x, DY + 0.08, ZG + s * (DHW - 0.15));
     const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
     const lps = new THREE.Points(lg, new THREE.PointsMaterial({ color: new THREE.Color(2.6, 1.8, 0.9), size: 2.4, sizeAttenuation: false, transparent: true, depthWrite: false })); lps.frustumCulled = false; scene.add(lps);
+  }
+
+  /* ---- the ladder (user 2026-12-19): from the platform's far end straight down its end face to the gantry's inner end ---- */
+  // E at its top (on the platform) climbs you down to the deck; E at its foot (on the deck) climbs you back up. Always first person.
+  const LAD = { x: XLP - 0.35, z: ZG, top: 0, on: null, t: 0, from: new V3(), y0: 0, yaw0: 0 };
+  {
+    const lp = [];
+    for (const s of [-1, 1]) {
+      lp.push(box(0.06, LAD.top + 1.1 - DY, 0.06, LAD.x, (DY + LAD.top + 1.1) / 2, ZG + s * 0.26));    // the rails, up past the edge as hand holds
+      lp.push(box(0.76, 0.06, 0.06, XLP + 0.03, LAD.top + 1.1, ZG + s * 0.26));                          // over the edge
+      lp.push(box(0.06, 1.1, 0.06, XLP + 0.38, LAD.top + 0.55, ZG + s * 0.26));                          // and down onto the platform
+      for (let y = DY + 2; y < LAD.top - 0.5; y += 4) lp.push(box(0.42, 0.06, 0.06, XLP - 0.14, y, ZG + s * 0.26));   // stand-offs to the slab
+    }
+    for (let y = DY + 0.3; y < LAD.top - 0.05; y += 0.3) lp.push(box(0.05, 0.05, 0.52, LAD.x, y, ZG));                // the rungs
+    mesh(mergeAll(lp), STEEL);
+  }
+  function ladderGo(dir) {   // dir -1: down, +1: up
+    LAD.on = dir; LAD.t = 0; LAD.from.copy(P.pos); LAD.yaw0 = P.yaw; P.vel.set(0, 0, 0);
+    if (window.Equip) window.Equip.prompt(null);
+  }
+  const LAD_V = 3.2;   // climbing speed, m/s
+  function ladderStep(dt) {   // true while climbing (the walking code is skipped)
+    if (!LAD.on) return false;
+    LAD.t += dt; const t = LAD.t, H = LAD.top - DY, tc = H / LAD_V, ex = 0.75, face = -Math.PI / 2;   // face: looking at the ladder (+x)
+    const sm = (u) => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
+    const yawTo = (k) => { let d = face - LAD.yaw0; d = Math.atan2(Math.sin(d), Math.cos(d)); P.yaw = LAD.yaw0 + d * sm(k); };
+    if (t < 0.7) {   // onto the ladder
+      const k = sm(t / 0.7), y = LAD.on < 0 ? LAD.top : DY;
+      P.pos.set(LAD.from.x + (LAD.x - ex - LAD.from.x) * k, LAD.from.y + (y - LAD.from.y) * k, LAD.from.z + (ZG - LAD.from.z) * k); yawTo(t / 0.7);
+    } else if (t < 0.7 + tc) {   // down (or up) the rungs
+      const k = (t - 0.7) / tc; P.pos.set(LAD.x - ex, LAD.on < 0 ? LAD.top - H * k : DY + H * k, ZG);
+      if (Math.floor((t - 0.7) * LAD_V / 0.6) !== Math.floor((t - 0.7 - dt) * LAD_V / 0.6)) blip('step');
+    } else if (t < 1.4 + tc) {   // off it: onto the deck, or up over the edge onto the platform
+      const k = sm((t - 0.7 - tc) / 0.7);
+      if (LAD.on < 0) P.pos.set(LAD.x - ex - 0.7 * k, DY, ZG); else P.pos.set(LAD.x - ex + (XLP + 1.5 - (LAD.x - ex)) * k, LAD.top, ZG);
+    } else { LAD.on = null; P.vel.set(0, 0, 0); if (P.pos.y < -4) safe = P.pos.clone(); return false; }
+    P.vel.set(0, 0, 0); P.ground = true; return true;
   }
 
   /* ================= 4. the launch rail and the pod ================= */
@@ -423,11 +461,13 @@ void main(){
     walkClamp(p, 0); lastOK.copy(p);
   }
   const GRS = { THREE, scene, camera };
-  function pull(dt) { return !!(window.SCF_PULL && window.SCF_PULL(GRS, P.pos, dt, P.vel, EYE)); }
+  function pull(dt) { if (ladderStep(dt)) return true; return !!(window.SCF_PULL && window.SCF_PULL(GRS, P.pos, dt, P.vel, EYE)); }
 
   /* ---------- E: what you are looking at, close by ---------- */
   const TGT = [
     { at: () => POD.group.localToWorld(new V3(1.75, 0, 0)), r: 3.8, ok: () => !podActive(), act: boardPod },
+    { at: () => new V3(XLP + 0.1, LAD.top + 0.8, ZG), r: 3.4, ok: () => !LAD.on && P.pos.y > -1, act: () => ladderGo(-1) },    // the ladder's top
+    { at: () => new V3(LAD.x, DY + 1.3, ZG), r: 3.4, ok: () => !LAD.on && P.pos.y < -4, act: () => ladderGo(1) },          // its foot
   ];
   let aimT = null;
   const _v = new V3(), _d = new V3();
@@ -447,6 +487,7 @@ void main(){
   }
   function e() {
     if (podActive()) return true;           // in the pod, E is the pod's (it rolls it)
+    if (LAD.on) return true;                // on the ladder
     if (CAR.on) return false;
     const t = pick(); if (!t) return false; t.act(); return true;
   }
@@ -454,8 +495,31 @@ void main(){
   /* ---------- every frame ---------- */
   let t0 = 0, crtT = 0, wasOut = outside(P.pos);
   const api = { pod: { pos: POD.pos, dir: POD.dir, group: POD.group }, hasGrapple, zHut: ZH, hut: { xP, uC, uE, zH: ZH }, deck: { y: DY, z: ZG, x0: DX0, x1: DX1 }, _grs: GRS, onDeck: onDeckXZ, setSafe(p) { safe = p.clone(); } };   // (setSafe: where a fall off the gantry puts you back; js/resume.js)
+  // the mark on the pod (user 2026-12-19): the same green box as the one on RELAY 0417 in js/podflight.js, so it can be seen from the tug
+  // on the way to the station's open end; until the pod is first flown to the relay (save relayDocked). No arrow at the screen's edge.
+  const pmk = document.createElement('div');
+  pmk.style.cssText = "position:fixed;pointer-events:none;z-index:6;display:none;width:46px;height:46px;margin:-23px 0 0 -23px;border:2px solid #5dff9e;box-shadow:0 0 12px rgba(93,255,158,.6),inset 0 0 8px rgba(93,255,158,.35);font-family:'Segoe UI',system-ui,sans-serif;text-shadow:0 0 6px rgba(0,0,0,.9)";
+  pmk.innerHTML = '<div style="position:absolute;left:54px;top:-4px;white-space:nowrap;font-size:13px;letter-spacing:.14em;color:#c9ffe0"></div>';
+  document.body.appendChild(pmk);
+  const pmkT = pmk.firstChild, _pm = new V3(), _pf = new V3();
+  const fmtD = (d) => d >= 1000 ? (d / 1000).toFixed(d >= 10000 ? 1 : 2) + ' km' : Math.round(d) + ' m';
+  function podMark() {
+    const show = !podActive() && !window.__satLive && !(SAVE && SAVE.get('relayDocked')) && !(window.SCF_G && window.SCF_G.isOpen());
+    if (!show) { pmk.style.display = 'none'; return; }
+    POD.group.getWorldPosition(_pm); const dist = _pm.distanceTo(camera.position);
+    const ahead = _pf.copy(_pm).sub(camera.position).dot(new V3(0, 0, -1).applyQuaternion(camera.quaternion)) > 0;
+    _pf.copy(_pm).project(camera);
+    const w = innerWidth, h = innerHeight, sx = (_pf.x * 0.5 + 0.5) * w, sy = (-_pf.y * 0.5 + 0.5) * h;
+    if (!ahead || dist < 5 || sx < 30 || sx > w - 30 || sy < 30 || sy > h - 30) { pmk.style.display = 'none'; return; }
+    const sz = clamp(46 + (dist < 600 ? (600 - dist) / 6 : 0), 46, 140);
+    pmk.style.display = 'block'; pmk.style.left = sx + 'px'; pmk.style.top = sy + 'px';
+    pmk.style.width = pmk.style.height = sz + 'px'; pmk.style.margin = (-sz / 2) + 'px 0 0 ' + (-sz / 2) + 'px';
+    pmkT.style.left = (sz + 8) + 'px';
+    const txt = 'TRANSFER POD<br>' + fmtD(dist); if (pmkT._t !== txt) { pmkT._t = txt; pmkT.innerHTML = txt; }
+  }
   function frame(dt) {
     t0 += dt;
+    podMark();
     if (window.__moon && !window.__moon.mx) window.__moon.mx = api;
     lwMat.uniforms.uTime.value = t0;
     // the CRT, a few times a second
@@ -467,20 +531,17 @@ void main(){
     cliffFace.visible = !inside;
     const kSun = inside ? 0 : 1; sun.intensity = LIT.sun * kSun; earth.intensity = LIT.earth * kSun; hemi.intensity = inside ? 0.05 : LIT.hemi;
     // the light wall: it glares as you come near it without the grapple; a shiver of light as you go through with it
-    const dz = P.pos.z - ZE, near = !hasGrapple() && !CAR.on ? clamp(1 - dz / 6, 0, 1) * (dz > -1 ? 1 : 0) : 0;
-    const carNear = !hasGrapple() && CAR.on ? clamp(1 - dz / 60, 0, 1) * 0.6 : 0;
+    const dz = P.pos.z - ZE, near = 0;   // (no glare: the wall lets everyone through, user 2026-12-19)
+    const carNear = 0;
     const bumped = performance.now() - LW.bumpT < 120;
-    if (bumped) { if (LW.frost < 0.9) { blip('wall'); say('You need the cursor to go on. Win the projection booth at the cinema: it lies backstage, behind the screen.', 5); } LW.frost = 1; }
+    if (bumped) { if (LW.frost < 0.9) { blip('wall'); say('Area locked. Solve the cinema puzzle to unlock the area ahead.', 5); } LW.frost = 1; }
     LW.frost = Math.max(near * 0.6, carNear, LW.frost - dt * 0.6);
     frostEl.style.opacity = LW.frost.toFixed(3);
     lwMat.uniforms.uNear.value = clamp(1 - Math.abs(dz) / 30, 0, 1);
     const out = outside(P.pos);
     if (out !== wasOut) { wasOut = out; if (Math.abs(dz) < 3) { LW.passT = 1; blip('seal'); } }
     LW.passT = Math.max(0, LW.passT - dt * 1.5); lwMat.uniforms.uPass.value = LW.passT;
-    // at the platform's far end, over the gantry: say how to get down (once each time you come to the edge)
-    const atEdge = !CAR.on && P.pos.y > -1 && P.pos.z < ZE && P.pos.x < XLP + 5;
-    if (atEdge && !LW.edgeSaid) { LW.edgeSaid = true; say(hasGrapple() ? 'A gantry hangs below. Aim at it and fire the cursor to get down.' : 'A gantry hangs below. You need the cursor to get down.', 5); }
-    if (!atEdge && P.pos.x > XLP + 12) LW.edgeSaid = false;
+    // (user 2026-12-19: no line at the platform's end about firing the grapple at the gantry any more: a ladder goes down there, see LAD)
     // the gantry: remember where you last stood; fall off and you are put back there
     if (P.ground && P.pos.y < -4 && onDeckXZ(P.pos)) { safe = P.pos.clone(); if (!deckSeen) { deckSeen = true; if (window.SCF_PROG) window.SCF_PROG.mark('moon.gantry'); } }
     if (P.pos.y < DY - 24 && !podActive()) respawn();

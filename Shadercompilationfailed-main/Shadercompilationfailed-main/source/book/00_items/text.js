@@ -3,27 +3,27 @@
 SCF_BOOK.items({
   grapple: {
     name: { en: 'Cursor', zh: '光标' },
-    desc: { en: 'An arrow pointer you can hold, pixel by pixel. Its point bites into the taped edges.', zh: '一个能握在手里的箭头指针，一个像素一个像素拼成。它的尖端能咬住贴了胶带的边缘。' },
+    desc: { en: 'An arrow pointer you can hold, pixel by pixel. Its point bites into the taped edges.', zh: '尽量把你拽到点击的位置' },
   },
   watch: {
     name: { en: 'Pocket watch', zh: '怀表' },
-    desc: { en: 'Gold, still warm. It ticks, and its hands run on from 4:17.', zh: '金色的，还带着余温。它在滴答作响，指针从 4:17 开始继续走。' },
+    desc: { en: 'Gold, still warm. It ticks, and its hands run on from 4:17.', zh: '任何玩家都无法拒绝的道具' },
   },
   gun: {
     name: { en: 'Size gun', zh: '缩放枪' },
-    desc: { en: 'A toy ray gun, light as a straw.', zh: '一把玩具射线枪，轻得像根吸管。' },
+    desc: { en: 'A toy ray gun, light as a straw.', zh: '上一任主人变小以后就再也没法按下按钮了' },
   },
   socket: {
     name: { en: 'Power strip', zh: '插线板' },
-    desc: { en: 'Four sockets and a long grey cable. The plug is worn, as if it was pulled out many times.', zh: '四个插孔，一根灰色长线。插头磨损了，像是被拔过很多次。' },
+    desc: { en: 'Four sockets and a long grey cable. The plug is worn, as if it was pulled out many times.', zh: '最好别去思考电是哪来的' },
   },
   pump: {
     name: { en: 'Air pump', zh: '打气筒' },
-    desc: { en: 'A hand pump for beach toys and paddling pools. The hose still smells of new plastic.', zh: '给沙滩玩具和充气泳池打气的手动气筒。软管还带着新塑料的味道。' },
+    desc: { en: 'A hand pump for beach toys and paddling pools. The hose still smells of new plastic.', zh: '只是一个打气筒' },
   },
   rocket: {
     name: { en: 'Inflatable rocket', zh: '充气火箭' },
-    desc: { en: 'A blow-up toy rocket, taller than a child. It squeaks when you hold it.', zh: '一枚充气玩具火箭，比小孩还高。一抓就吱吱响。' },
+    desc: { en: 'A blow-up toy rocket, taller than a child. It squeaks when you hold it.', zh: '一枚充气玩具火箭' },
   },
   ballgun: {
     name: { en: 'Ball launcher', zh: '沙滩球发射器' },
@@ -31,9 +31,9 @@ SCF_BOOK.items({
   },
   pistol: {
     name: { en: 'Pistol', zh: '手枪' },
-    desc: { en: 'A 9 mm service pistol, cold and heavier than it looks. Three green dots glow on the sights. No serial number.', zh: '一把 9 毫米制式手枪，冰冷，比看上去更沉。准星上亮着三个绿点。没有序列号。' },
+    desc: { en: 'A 9 mm service pistol, cold and heavier than it looks. Three green dots glow on the sights. No serial number.', zh: '一把 9 毫米制式手枪，冰凉，比看上去沉。瞄具上亮着三个绿点。没有编号。' },
   },
   none: {
-    name: { en: 'Empty hand', zh: '空手' },
+    name: { en: 'Empty hand', zh: '空着手' },
   },
 });

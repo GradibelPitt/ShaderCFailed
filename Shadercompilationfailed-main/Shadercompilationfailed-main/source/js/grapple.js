@@ -47,7 +47,7 @@
     document.head.appendChild(st);
     hud = document.createElement('div'); hud.id = 'grapple'; hud.hidden = true;
     hud.innerHTML = '<svg width="46" height="40" viewBox="0 0 42 40" aria-hidden="true">' + '' + '</svg>'
-      + '<div class="rows"><span><kbd>LMB</kbd>Fire the hook</span><span><kbd>RMB</kbd><kbd>Space</kbd>Let go</span></div>';
+      + '<div class="rows"><span><kbd>LMB</kbd>Fire</span><span><kbd>RMB</kbd><kbd>Space</kbd>Release</span></div>';
     document.body.appendChild(hud);
     const NS = 'http://www.w3.org/2000/svg';
     svg = document.createElementNS(NS, 'svg'); svg.id = 'grline'; svg.setAttribute('hidden', '');
