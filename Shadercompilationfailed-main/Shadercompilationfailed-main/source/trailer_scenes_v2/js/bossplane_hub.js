@@ -190,7 +190,7 @@ export function buildPlane(T, opts = {}) {
   }
   // the hall's pixel type (js/hub.js has it from its page); fetched here by hand so that being offline is silent: the screen then keeps the fallback face
   try { const have = document.querySelector('link[href*="VT323"]');
-    (have ? Promise.resolve() : fetch('https://fonts.googleapis.com/css2?family=VT323&display=swap').then((r) => r.ok ? r.text() : Promise.reject()).then((css) => { const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st); }))
+    (have ? Promise.resolve() : new Promise((ok, no) => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = new URL('../../css/fonts/fonts.css', import.meta.url).href; l.onload = ok; l.onerror = no; document.head.appendChild(l); }))
       .then(() => document.fonts.load('112px "VT323"')).then(() => paint()).catch(() => {}); } catch (e) {}
 
   /* ---------- light for the boss page's own things (the anchors, the drones, what falls) ---------- */

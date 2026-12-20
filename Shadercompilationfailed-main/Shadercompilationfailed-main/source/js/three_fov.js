@@ -3,8 +3,8 @@
 // narrowed by the player's setting (window.SCF_FOVK() from js/settings.js: 1 = as the scene was made). camera.fov itself is left as the
 // scene wrote it; the fov really on screen is camera.fovEff (use that for any screen-size maths).
 // Cameras that must not follow it (held-item / gun view cameras, security-camera screens) set camera.userData.fovUser = false.
-export * from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
-import { PerspectiveCamera } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+export * from '../vendor/three/build/three.module.js';
+import { PerspectiveCamera } from '../vendor/three/build/three.module.js';
 const P = PerspectiveCamera.prototype, up = P.updateProjectionMatrix, live = new Set();
 const K = () => (typeof window !== 'undefined' && window.SCF_FOVK ? window.SCF_FOVK() : 1);
 P.updateProjectionMatrix = function () {
