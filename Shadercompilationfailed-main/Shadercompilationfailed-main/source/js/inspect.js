@@ -20,7 +20,7 @@
   if (window.SCF_INSPECT) return;
   const ITEMS = {
     grapple: { name: 'Cursor', desc: 'An arrow pointer you can hold, pixel by pixel. Its point bites into the taped edges.', d: 0.42, look: [1.25, 0.5, 0], model: grappleModel, held: true },
-    watch: { name: 'Pocket watch', desc: 'Gold, still warm. It ticks, and its hands run on from 4:17.', d: 0.27, look: [0.2, -0.35, 0], model: watchModel, hand: [0.35, -0.35, 0.15], hs: 1.3 },
+    watch: { name: 'Pocket watch', desc: 'An item no player can refuse.', d: 0.27, look: [0.2, -0.35, 0], model: watchModel, hand: [0.35, -0.35, 0.15], hs: 1.3 },
     gun: { name: 'Size gun', desc: 'A toy ray gun, light as a straw.', d: 0.24, look: [0.2, 1.2, 0], model: sizeGunModel, held: true, hold: [0.12, 0.5, 0.06], hs: 1.4 },
     socket: { name: 'Power strip', desc: 'Four sockets and a long grey cable. The plug is worn, as if it was pulled out many times.', d: 0.62, look: [0.75, 0.35, 0.1], model: socketModel },
     pump: { name: 'Air pump', desc: 'A hand pump for beach toys and paddling pools. The hose still smells of new plastic.', d: 0.78, look: [0.12, 0.5, 0], model: pumpModel },

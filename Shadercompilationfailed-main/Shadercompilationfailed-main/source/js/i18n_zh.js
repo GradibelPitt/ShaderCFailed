@@ -97,7 +97,7 @@
     'Air pump': '打气筒', 'Empty hand': '空着手', 'Inflatable rocket': '充气火箭', 'Look closer': '拿近看看', 'Pistol': '手枪',
     'Ball launcher': '沙滩球发射器', 'This thing is way better than a gun.': '这东西可比枪好用多了', 'Absorb shots': '吸收子弹', 'Break the boards sealing the slide holes': '打碎封住滑梯口的木板', 'Fire': '发射', 'Suck': '吸入', 'With the ball launcher equipped, hold RMB to absorb incoming bullets.': '装备沙滩球发射器时按住右键可以吸收射来的子弹',
     'An arrow pointer you can hold, pixel by pixel. Its point bites into the taped edges.': '尽量把你拽到点击的位置',
-    'Gold, still warm. It ticks, and its hands run on from 4:17.': '任何玩家都无法拒绝的道具',
+    'An item no player can refuse.': '任何玩家都无法拒绝的道具',
     'A toy ray gun, light as a straw.': '上一任主人变小以后就再也没法按下按钮了',
     'Four sockets and a long grey cable. The plug is worn, as if it was pulled out many times.': '最好别去思考电是哪来的',
     'A hand pump for beach toys and paddling pools. The hose still smells of new plastic.': '只是一个打气筒',

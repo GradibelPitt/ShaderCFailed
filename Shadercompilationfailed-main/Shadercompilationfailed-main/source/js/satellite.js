@@ -805,7 +805,7 @@ const watch = { g: new THREE.Group(), stand: null, taken: false, insp: null };
 const inspEl = document.createElement('div');
 inspEl.style.cssText = "position:fixed;left:50%;bottom:9%;transform:translateX(-50%);z-index:9;width:min(620px,86vw);text-align:center;pointer-events:none;user-select:none;color:#e8dcd8;text-shadow:0 0 6px rgba(0,0,0,.9);opacity:0;transition:opacity .3s";
 inspEl.innerHTML = "<div style=\"font:400 22px/1 'Times New Roman',Georgia,serif;letter-spacing:.24em;text-transform:uppercase\">Pocket watch</div>"
-  + "<div style=\"margin:10px 0 14px;font:400 14px/1.5 'Segoe UI',system-ui,sans-serif;letter-spacing:.06em;opacity:.85\">Gold, still warm. It ticks, and its hands run on from 4:17.</div>"
+  + "<div style=\"margin:10px 0 14px;font:400 14px/1.5 'Segoe UI',system-ui,sans-serif;letter-spacing:.06em;opacity:.85\">An item no player can refuse.</div>"
   + "<div style=\"display:flex;gap:22px;justify-content:center;font:400 12px/1 'Segoe UI',system-ui,sans-serif;letter-spacing:.1em\"><span><kbd style=\"display:inline-block;margin-right:7px;padding:3px 6px;border:1px solid rgba(255,230,220,.6);background:rgba(10,8,10,.55);color:#fff;font:600 11px/1 'Segoe UI',system-ui,sans-serif\">E</kbd>Take</span><span style=\"opacity:.55\">Move the mouse to turn it</span></div>";
 document.body.appendChild(inspEl);
 let tickT = 0; const TICK_FAR = 26;   // how far off you can hear it (metres)

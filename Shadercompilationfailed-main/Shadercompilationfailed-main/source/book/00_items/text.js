@@ -7,7 +7,7 @@ SCF_BOOK.items({
   },
   watch: {
     name: { en: 'Pocket watch', zh: '怀表' },
-    desc: { en: 'Gold, still warm. It ticks, and its hands run on from 4:17.', zh: '任何玩家都无法拒绝的道具' },
+    desc: { en: 'An item no player can refuse.', zh: '任何玩家都无法拒绝的道具' },
   },
   gun: {
     name: { en: 'Size gun', zh: '缩放枪' },
