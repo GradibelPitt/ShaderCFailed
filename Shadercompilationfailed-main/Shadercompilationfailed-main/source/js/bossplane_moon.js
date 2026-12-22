@@ -28,7 +28,7 @@ const BDEF = '\n#ifndef BLOOD\n#define BLOOD 1\n#endif\n';
 /* ---------------- measures (metres), as in the Moon Station ---------------- */
 const XL = -4300, XR = 4800, ZB = 3000, ZE = -9000, TOPY = 11800;   // cliff side, frame side (at the floor), back wall, the open end, where frames meet the cliff
 const PAR_H = 150, PAR_D = 120, STRIP_Y = 70;                        // the low wall at the open end, and its line of light
-const PZ1 = ZE - 600, XLP = XL - 5200;                                 // the white platform beyond the end of the hall: its outer edge, and its far (left) end
+const PZ1 = ZE - 600;                                 // the white platform beyond the end of the hall: its outer edge, and its far (left) end
 const DOOR = { x: 600, w: 1.1, h: 2.25 };                             // the door you came in by, in the back wall
 const SL = Math.hypot(XR - XL, TOPY), SD = [(XL - XR) / SL, TOPY / SL], SN = [-SD[1], SD[0]];   // the frames' line: along it (up to the cliff), and across it into the hall
 // (SN points down and left, into the hall)

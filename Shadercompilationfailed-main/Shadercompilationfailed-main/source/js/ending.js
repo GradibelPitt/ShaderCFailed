@@ -9,6 +9,7 @@
 // Test: ending.html?stay=yes / ?stay=no (overrides the save), ?t=30 (start the clock at 30 s), ?lite (weak graphics cards).
 // ending.html?oldroom plays the first version instead (js/ending_v1.js: the rectangular control room).
 import * as THREE from 'three';
+import './lightcull.js';   // (each pixel skips the lamps that do not reach it: same picture, shorter shaders)
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -35,8 +36,9 @@ if (window.SCF_SAVE) window.SCF_SAVE.set('ending', 'dawn');
 /* ---------------- renderer (as in js/spire.js: the same room must look the same) ---------------- */
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-const LITE = /[?&]lite\b/.test(QS);
-renderer.setPixelRatio(LITE ? 1 : Math.min(devicePixelRatio, 1.75));
+const LOW = !!(window.SCF_QUALITY && window.SCF_QUALITY.low), LITE = /[?&]lite\b/.test(QS) || LOW;   // LOW: a machine js/loading.js already found slow
+const pickPR = () => LITE ? Math.min(devicePixelRatio, 1) : Math.min(devicePixelRatio, 1.75);
+renderer.setPixelRatio(pickPR());
 renderer.setSize(innerWidth, innerHeight, false);
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -45,6 +47,7 @@ const scene = new THREE.Scene(); scene.background = new THREE.Color(0x000000);
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.08, 7000); camera.rotation.order = 'YXZ';
 const PR = renderer.getPixelRatio();
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(Math.round(innerWidth * PR), Math.round(innerHeight * PR), { type: THREE.HalfFloatType, samples: LITE ? 0 : 4 }));
+composer.setSize(innerWidth, innerHeight);   // (the target above is already in real pixels: without this every pass was made pixelRatio times too big)
 composer.addPass(new RenderPass(scene, camera));
 const bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.5, 0.62, 0.9); composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
@@ -66,7 +69,7 @@ const GRADE = new ShaderPass({
   }`,
 });
 composer.addPass(GRADE);
-addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight, false); composer.setSize(innerWidth, innerHeight); });
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setPixelRatio(pickPR()); renderer.setSize(innerWidth, innerHeight, false); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth, innerHeight); });
 
 /* ---------------- small helpers ---------------- */
 const std = (o) => new THREE.MeshStandardMaterial(o);
@@ -549,17 +552,9 @@ const _c = new THREE.Color();
 let mx = 0, my = 0, lx = 0, ly = 0, moved = false;
 addEventListener('mousemove', (e) => { moved = true; mx = (e.clientX / innerWidth - 0.5) * 2; my = (e.clientY / innerHeight - 0.5) * 2; });
 
-let clock = qT ? parseFloat(qT[1]) : 0, last = -1, ended = false, achDone = false, backOn = false, time = 0, HOLD = null;
+let clock = qT ? parseFloat(qT[1]) : 0, last = -1, ended = false, achDone = false, backOn = false, time = 0, HOLD = null, blackAt = Infinity;
 const _p = new V3(), _n = new V3();
-function frame(now) {
-  requestAnimationFrame(frame);
-  const dt = last < 0 ? 0 : Math.min(0.05, (now - last) / 1000); last = now; time += dt;
-  if (!(window.SCF_LOADING && window.SCF_LOADING.active)) clock += dt;
-  const t = clock;
-
-  // eyes open out of the white the fight ended in
-  white.style.opacity = (1 - sstep(0.2, 3.2, t)).toFixed(3);
-
+function drawVault(t, dt) {
   applyState(t, dt);
 
   // you
@@ -581,9 +576,21 @@ function frame(now) {
   }
 
   composer.render(dt);
+}
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = last < 0 ? 0 : Math.min(0.05, (now - last) / 1000); last = now; time += dt;
+  if (!(window.SCF_LOADING && window.SCF_LOADING.active)) clock += dt;
+  const t = clock;
+
+  // eyes open out of the white the fight ended in
+  white.style.opacity = (1 - sstep(0.2, 3.2, t)).toFixed(3);
+
+  const out = time - blackAt > 2;   // the black has closed over everything (1.6 s, ending.html): no need to go on drawing the vault behind it
+  if (!out) drawVault(t, dt);
 
   // the end: black, the name, the achievement, then a way out
-  if (t > T_END && !ended) { ended = true; black.classList.add('on'); }
+  if (t > T_END && !ended) { ended = true; blackAt = time; black.classList.add('on'); }
   if (t > T_END + 2.2) title.classList.add('on');
   if (t > T_END + 3.2 && !achDone) { achDone = true; if (window.SCF_ACH) window.SCF_ACH.unlock('dawn'); }
   if (t > T_END + 7 && !backOn) { backOn = true; back.classList.add('on'); }

@@ -12,6 +12,8 @@ import { MeshBVH } from 'three-mesh-bvh';
 import { buildRiverHall } from './riverhall.js';
 import { buildMirror } from './ps2mirror.js';
 import { makePoolFlood } from './poolflood.js';
+import { warmShaders } from './shaderwarm.js';
+import './lightcull.js';   // (a pixel passes over the lamps that do not reach it)
 let MIR = null;   // the mirror pool behind the glass at the end of the low pink tube (js/ps2mirror.js), made once the room is built
 
 /* ------------------------------------------------------------------ */
@@ -37,6 +39,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPrefer
 function pickPR() { const w = innerWidth, h = innerHeight; return Math.min(window.devicePixelRatio || 1, Math.sqrt(2.4e6 / Math.max(1, w * h)), 1.5); }
 renderer.setPixelRatio(pickPR());
 renderer.setSize(innerWidth, innerHeight, false);
+const LOW = !!(window.SCF_QUALITY && window.SCF_QUALITY.low);   // a slow computer (js/loading.js): lighter shadows and edges from the start
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate = false;
@@ -337,7 +340,7 @@ function lamp(x, z, { shadow = 2048, power = 1 } = {}) {
   const col = 0xf1fff3;
   const ra = new THREE.RectAreaLight(col, 40 * power, 0.58, 0.58); ra.position.set(x, H - 0.02, z); ra.rotation.x = -Math.PI / 2; scene.add(ra);
   const sp = new THREE.SpotLight(col, 46 * power, 24, 1.25, 1.0, 2); sp.position.set(x, H - 0.06, z); sp.target.position.set(x, 0, z); scene.add(sp); scene.add(sp.target);
-  if (shadow) { sp.castShadow = true; sp.shadow.mapSize.set(shadow, shadow); sp.shadow.camera.near = 0.25; sp.shadow.camera.far = 22; sp.shadow.bias = -0.0006; sp.shadow.normalBias = 0.03; }
+  if (shadow) { sp.castShadow = true; sp.shadow.mapSize.setScalar(LOW ? shadow / 2 : shadow); sp.shadow.camera.near = 0.25; sp.shadow.camera.far = 22; sp.shadow.bias = -0.0006; sp.shadow.normalBias = 0.03; }
   const bounce = new THREE.PointLight(0xc4efd0, 6 * power, 0, 2); bounce.position.set(x, -2.5, z); scene.add(bounce);
   const fg = new THREE.PlaneGeometry(0.6, 0.6); fg.rotateX(Math.PI / 2); ceilMeshes.push(add(fg, M.frameDark, x, H - 0.003, z, { cast: false, recv: false }));
   const pg = new THREE.PlaneGeometry(0.55, 0.55); pg.rotateX(Math.PI / 2);
@@ -1202,7 +1205,7 @@ function nearestOnSlide(sl, p, maxD) {
 function startRide(sl, s, v0) {
   ride.sl = sl; ride.s = clamp(s, sl.rideStart, sl.L - 0.2); ride.v = Math.max(v0, 1.4); ride.t = 0;
   const T = sl.curve.getTangentAt(ride.s / sl.L, _tv); ride.heading = Math.atan2(-T.x, -T.z);
-  player.mode = 'ride'; player.crouch = true; player.swim = false; player.vel.set(0, 0, 0);
+  player.mode = 'ride'; player.crouch = true; player.swim = false; player.mantle = null; player.vel.set(0, 0, 0);
 }
 function endRide() {
   const sl = ride.sl, T = sl.curve.getTangentAt(1, _tv), P = sl.curve.getPointAt(1, _tv2);
@@ -1418,11 +1421,11 @@ if (window.SCF_G) window.SCF_G.setPages(() => (inPool() ? POOL_PAGES : []));
 // user 2026-12-14: the old "Press G for help" line is now a Tips box (js/objective.js SCF_OBJ.tip), once per visit, until the G book has been opened here
 let gTipT = 0, gTipDone = false;
 let gRead = !!SAVE.get('gRead') || (Array.isArray(SAVE.get('found')) && SAVE.get('found').includes('pool.book'));
-function gHint() {
+function gHint(dt) {
   if (!gRead && window.SCF_G && window.SCF_G.isOpen() && inPool()) { gRead = true; SAVE.set('gRead', true); }
   if (gTipDone) return;
   const on = !gRead && inPool() && !player.frozen && !(window.SCF_LOADING && window.SCF_LOADING.active) && !(window.SCF_G && window.SCF_G.isOpen());
-  gTipT = on ? gTipT + 1 / 60 : 0;
+  gTipT = on ? gTipT + dt : 0;
   if (gTipT < 1.5 || !window.SCF_OBJ || !window.SCF_OBJ.tip) return;
   gTipDone = true; window.SCF_OBJ.tip('Tips', [['G', 'Help']], 6000);
 }
@@ -1495,7 +1498,7 @@ function ballStep(dt) {
     if (tk >= 0) {
       const T = TUN[tk], dirn = bOut[i] ? -1 : 1;
       bv[o] += T.ix * 3.2 * dirn * dt; bv[o + 2] += T.iz * 3.2 * dirn * dt;        // something draws it in, then lets it go
-      if (!bIn[i]) { bIn[i] = 1; tintBall(i, 0.015); if (!bOut[i] && !(MIR && MIR.on)) { if (dread >= DREAD_N - 1 && grade.uniforms.uGray.value > 0.97) startTeleport(); dread++; glitchKick(); if (dread === 1) { musicDead = true; tapeStop(); grade.uniforms.uGray.value = 0.38; grade.uniforms.uHappy.value = 0; } try { wail(tk); } catch (e) { /* sound is optional */ } } }
+      if (!bIn[i]) { bIn[i] = 1; tintBall(i, 0.015); if (!bOut[i] && !(MIR && MIR.on) && !PF.flooding()) { if (dread >= DREAD_N - 1 && grade.uniforms.uGray.value > 0.97) startTeleport(); dread++; glitchKick(); if (dread === 1) { musicDead = true; tapeStop(); grade.uniforms.uGray.value = 0.38; grade.uniforms.uHappy.value = 0; } try { wail(tk); } catch (e) { /* sound is optional */ } } }
       if (!bOut[i] && (bp[o] - T.mx) * T.ix + (bp[o + 2] - T.mz) * T.iz > BALL_D) {
         const B = TUN[1 - tk], u = (bp[o] - T.mx) * -T.iz + (bp[o + 2] - T.mz) * T.ix, sp = Math.max(2.4, Math.hypot(bv[o], bv[o + 2]));
         bp[o] = B.mx + B.ix * BALL_D + B.iz * u; bp[o + 2] = B.mz + B.iz * BALL_D - B.ix * u; bv[o] = -B.ix * sp; bv[o + 2] = -B.iz * sp; bOut[i] = 1;
@@ -1747,7 +1750,7 @@ function startMusic() {
   if (userTrack) {
     const el = new Audio(URL.createObjectURL(userTrack)); el.loop = true; const me = { el }; music = me;
     if (live) { try { const ch = musicChain(0.5); AC.createMediaElementSource(el).connect(ch.bus); Object.assign(me, ch); } catch (e) { el.volume = 0.3; } } else el.volume = 0.3;
-    el.play().catch(() => { if (music === me) music = null; }); return;
+    el.play().catch(() => { if (music === me) haltMusic(); }); return;
   }
   if (!live) return;
   if (ambBuf) {   // the rendered loop, sample-accurate and seamless
@@ -2114,7 +2117,8 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 /* post-processing                                                     */
 /* ------------------------------------------------------------------ */
 const pr0 = renderer.getPixelRatio();
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(Math.round(innerWidth * pr0), Math.round(innerHeight * pr0), { type: THREE.HalfFloatType, samples: 4 }));
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(Math.round(innerWidth * pr0), Math.round(innerHeight * pr0), { type: THREE.HalfFloatType, samples: LOW ? 2 : 4 }));
+composer.setSize(innerWidth, innerHeight);   // (given its own target it takes real pixels for size, and the bloom would run pixelRatio times too large)
 composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.38, 0.75, 0.92); composer.addPass(bloom);
 composer.addPass(new OutputPass());
@@ -2224,7 +2228,7 @@ const PTL = (() => {
       _uc.copy(wUni.uCam.value); const prevRT = renderer.getRenderTarget();
       for (let k = 0; k < 2; k++) {
         if (!vis[k]) continue; const p = P[k];
-        if (!p.rt) p.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 });
+        if (!p.rt) p.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: LOW ? 2 : 4 });
         else if (p.rt.width !== w || p.rt.height !== h) p.rt.setSize(w, h);
         _pm.multiplyMatrices(p.M, camera.matrixWorld); _pm.decompose(pcam.position, pcam.quaternion, pcam.scale);
         pcam.updateMatrixWorld(); pcam.matrixWorldInverse.copy(pcam.matrixWorld).invert();
@@ -2260,14 +2264,18 @@ PF.bind({ player, bvh, small: () => small, toast: (t, ms) => toast(t, ms),
     fix: (i, x, y, z, s) => { bfix[i] = 1; bsleep[i] = 1; bp[i * 3] = x; bp[i * 3 + 1] = y; bp[i * 3 + 2] = z; bv[i * 3] = bv[i * 3 + 1] = bv[i * 3 + 2] = 0; bscl[i] = s; ballDirty = true; },
     findColour: (c) => { for (let i = 0; i < NB; i++) if (!bfix[i] && !bgone[i] && i !== held && ballPal[i] === c && bp[i * 3 + 2] < Z1) return i; return -1; } } });
 PF.patchMaterials(scene);   // under the water when the hall floods: tinted by the water you look through, caustics on everything
+const cubeRT = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType }), pm = new THREE.PMREMGenerator(renderer);
+scene.environment = pm.fromCubemap(cubeRT.texture).texture;   // still black, so it adds nothing: the shaders are built once with a reflection in, not once without and again with
+let started = false;
+if (window.SCF_LOADING) window.SCF_LOADING.hold(() => started && frameNo > 3);
+await warmShaders(renderer, scene, camera);   // every shader handed to the driver at once and built side by side, behind the loading screen
 {
-  const cubeRT = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
   const cubeCam = new THREE.CubeCamera(0.1, 60, cubeRT); cubeCam.position.set(0.4, 1.6, -0.2); scene.add(cubeCam);
   for (const p of panels) p.visible = false;
   wUni.uCam.value.copy(cubeCam.position);
   renderer.shadowMap.needsUpdate = true;
   cubeCam.update(renderer, scene);
-  const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromCubemap(cubeRT.texture).texture; pm.dispose();
+  const black = scene.environment; scene.environment = pm.fromCubemap(cubeRT.texture).texture; black.dispose(); pm.dispose();
   for (const p of panels) p.visible = true;
   scene.remove(cubeCam);
 }
@@ -2387,7 +2395,7 @@ function stareFov() {
 /* loop                                                                */
 /* ------------------------------------------------------------------ */
 
-let last = -1, time = 0, frameNo = 0, gunHint = false, riverSeen = false, _pfq = null;
+let last = -1, time = 0, frameNo = 0, gunHint = false, riverSeen = false, _pfq = null, floodWas = 0;
 const markVisited = (id) => { const v = Array.isArray(SAVE.get('visited')) ? SAVE.get('visited').slice() : []; if (!v.includes(id)) { v.push(id); SAVE.set('visited', v); } };   // the level-select hall shows a line for every place you have been to
 // playroom.html#river (the level-select hall's RIVER line): start up in the river hall, by the near end
 // playroom.html#mirror (the level-select hall's MIRROR POOL line): start in the reflection, just out of the glass
@@ -2427,6 +2435,7 @@ window.__cinemaReturn = (st) => {   // walked back down the corridor behind the 
   for (const k in keys) keys[k] = false; for (const k of st.held || []) keys[k] = true;
   last = -1; initAudio(); if (music && music.el) music.el.play().catch(() => {});
   canvas.style.display = 'block'; requestAnimationFrame(frame);
+  if (document.pointerLockElement && !locked()) { try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (err) { /* a click takes it back */ } }   // the mouse was caught in the cinema (its canvas, hidden now): this one takes it over
 };
 // playroom.html#cinemadoor: arriving from the cinema's corridor on another page (the level pages have the store too)
 if (location.hash === '#cinemadoor') { openRiverDoor(true); player.pos.copy(RH.corrPoint(RH.CORR.W0 - 0.4, 0, 0.005)); player.yaw = RH.CORR.yawIn + Math.PI; player.pitch = 0; player.vel.set(0, 0, 0); placeCamera(0); loadStore(); }
@@ -2461,6 +2470,7 @@ if (window.SCF_RESUME) {
     placeCamera(0);
   }
 }
+const epShow = (v) => { v.project(camera); epEl.style.display = 'block'; epEl.style.left = ((v.x * 0.5 + 0.5) * innerWidth) + 'px'; epEl.style.top = ((-v.y * 0.5 + 0.5) * innerHeight) + 'px'; gunHint = true; };   // the E over a thing you can use
 function frame(now) {
   if (awayStore) return;   // the cinema has the screen
   requestAnimationFrame(frame);
@@ -2482,9 +2492,11 @@ function frame(now) {
   }
   PF.update(dt, time);
   updateMazeLamps(dt);
-  if (PF.flooding()) {   // the balls float up with the water as it reaches them
-    const L = PF.level();
-    for (let i = 0; i < NB; i++) if (bsleep[i] && !bfix[i] && bp[i * 3 + 1] - BR < L && bp[i * 3 + 1] > L - 1.5 && Math.abs(bp[i * 3]) < RX && bp[i * 3 + 2] > Z0 && bp[i * 3 + 2] < Z2) wake(i);
+  if (PF.flooding() && floodWas !== 2) {   // the balls float up with the water as it reaches them (once the hall is full they may come to rest up there)
+    const L = PF.level(), full = PF.FL.state === 2 && floodWas === 0;   // full: a save opened with the hall under water already (user 2026-12-22: they are up there then too)
+    for (let i = 0; i < NB; i++) if (bsleep[i] && !bfix[i] && bp[i * 3 + 1] - BR < L && (full || bp[i * 3 + 1] > L - 1.5) && Math.abs(bp[i * 3]) < RX && bp[i * 3 + 2] > Z0 && bp[i * 3 + 2] < Z2) wake(i);
+    if (full) { ballsAwake = 1; for (let k = 0; k < 360 && ballsAwake > 0; k++) ballStep(1 / 60); }   // risen before the loading screen goes
+    floodWas = PF.FL.state;
   }
   if (moving || ballsAwake > 0 || ballDirty) syncBalls();
   if (lifebuoy) { lifebuoy.position.y = Math.min(PF.level(), H - 0.12) + 0.03 + Math.sin(time * 1.3) * 0.012; lifebuoy.rotation.y = Math.sin(time * 0.4) * 0.05; lifebuoy.rotation.z = time * 0.05; }
@@ -2496,16 +2508,16 @@ function frame(now) {
   if (music) { const gn = music.out && music.out.gain; const mq = MIR && MIR.on ? 0 : 1;   /* no music at all in the mirror */ if (gn) { if (music.g0 === undefined) music.g0 = gn.value; gn.value = music.g0 * (1 - 0.85 * RH.k) * mq; } else if (music.el) music.el.volume = 0.3 * (1 - 0.85 * RH.k) * mq; }   // the playroom's music is far away up here
   wUni.uTime.value = time; wUni.uCam.value.copy(cp);
   grade.uniforms.uTime.value = time; grade.uniforms.uUnder.value = under; grade.uniforms.uFade.value = leaving ? grade.uniforms.uFade.value : Math.max(fade, pfFade);
-  gHint();   // the G Tips box, until the G book has been opened here once
+  gHint(dt);   // the G Tips box, until the G book has been opened here once
   if (grate.glow) { const k = 0.5 + 0.5 * Math.sin(time * 2.1); const gi = 0.04 + 0.15 * k * k; for (const m of grate.glow) m.emissiveIntensity = gi; }   // the round door: a faint slow shimmer, never bright
   if (grate.open && grate.t < 1) { grate.t = Math.min(1, grate.t + dt / 1.2); const e = 1 - Math.pow(1 - grate.t, 3); grate.pivot.rotation.y = -1.95 * e - Math.sin(e * Math.PI) * 0.12; }
   if (gun.group) { gun.group.rotation.y = time * 0.9; gun.group.position.y = gun.y + Math.sin(time * 1.7) * 0.012; }
-  if (gunNear()) { _bp.set(gun.x, gun.y + 0.05, gun.z).project(camera); epEl.style.display = 'block'; epEl.style.left = ((_bp.x * 0.5 + 0.5) * innerWidth) + 'px'; epEl.style.top = ((-_bp.y * 0.5 + 0.5) * innerHeight) + 'px'; gunHint = true; }
-  else if (ballgunNear()) { _bp.copy(BGUN.at).project(camera); epEl.style.display = 'block'; epEl.style.left = ((_bp.x * 0.5 + 0.5) * innerWidth) + 'px'; epEl.style.top = ((-_bp.y * 0.5 + 0.5) * innerHeight) + 'px'; gunHint = true; }
-  else if (grateNear()) { _bp.set(GR.x, GR.y + GR.r + 0.05, PZ1).project(camera); epEl.style.display = 'block'; epEl.style.left = ((_bp.x * 0.5 + 0.5) * innerWidth) + 'px'; epEl.style.top = ((-_bp.y * 0.5 + 0.5) * innerHeight) + 'px'; gunHint = true; }
-  else if ((_pfq = PF.prompt())) { _bp.copy(_pfq).project(camera); epEl.style.display = 'block'; epEl.style.left = ((_bp.x * 0.5 + 0.5) * innerWidth) + 'px'; epEl.style.top = ((-_bp.y * 0.5 + 0.5) * innerHeight) + 'px'; gunHint = true; }
-  else if (chairNear()) { _bp.copy(chairAt).project(camera); epEl.style.display = 'block'; epEl.style.left = ((_bp.x * 0.5 + 0.5) * innerWidth) + 'px'; epEl.style.top = ((-_bp.y * 0.5 + 0.5) * innerHeight) + 'px'; gunHint = true; }
-  else if (RH.doorNear(cp, camera.getWorldDirection(_cd))) { _bp.copy(RH.doorAt).project(camera); epEl.style.display = 'block'; epEl.style.left = ((_bp.x * 0.5 + 0.5) * innerWidth) + 'px'; epEl.style.top = ((-_bp.y * 0.5 + 0.5) * innerHeight) + 'px'; gunHint = true; }
+  if (gunNear()) epShow(_bp.set(gun.x, gun.y + 0.05, gun.z));
+  else if (ballgunNear()) epShow(_bp.copy(BGUN.at));
+  else if (grateNear()) epShow(_bp.set(GR.x, GR.y + GR.r + 0.05, PZ1));
+  else if ((_pfq = PF.prompt())) epShow(_bp.copy(_pfq));
+  else if (chairNear()) epShow(_bp.copy(chairAt));
+  else if (RH.doorNear(cp, camera.getWorldDirection(_cd))) epShow(_bp.copy(RH.doorAt));
   else if (gunHint) { gunHint = false; epEl.style.display = 'none'; }
   if (MIR.on && epEl.style.display === 'block') epEl.style.left = (innerWidth - parseFloat(epEl.style.left)) + 'px';   // in the mirror the picture is the other way round
   grade.uniforms.uHappy.value += ((dread === 0 ? 1 : 0) - grade.uniforms.uHappy.value) * Math.min(1, dt * 6);
@@ -2513,10 +2525,10 @@ function frame(now) {
   updateDread(dt, now);
   grade.uniforms.uDark.value += (inTunnel - grade.uniforms.uDark.value) * Math.min(1, dt * 3);
   if (CL) updateCollapse(dt, now);
-  if (moving || ballsAwake > 0 || frameNo < 6 || CL || PF.flooding()) renderer.shadowMap.needsUpdate = true;
+  if (moving || ballsAwake > 0 || frameNo < 6 || CL || (PF.flooding() && (PF.FL.state === 1 || frameNo % 6 === 0))) renderer.shadowMap.needsUpdate = true;
   stareFov(); MIR.frame(dt, time, { gray: grade.uniforms.uGray.value, under, fade: grade.uniforms.uFade.value }, () => { PTL.render(); composer.render(); });   // in the mirror, the PS2 picture instead
 }
-requestAnimationFrame(frame);
+started = true; requestAnimationFrame(frame);
 // playroom.html#smalldoor / #slots / #lever / #flood / #floodfull: test starts for the small door, the slot room, the lever, the flood (js/poolflood.js)
 {
   const h = location.hash, D = PF.door, put = (x, y, z, yaw, pitch) => { player.pos.set(x, y, z); player.vel.set(0, 0, 0); player.yaw = yaw; player.pitch = pitch; player.mode = 'walk'; placeCamera(0); };

@@ -424,9 +424,9 @@ export function initDeep(T) {
     { const g = new THREE.CylinderGeometry(0.04, 0.04, 1.0, 6); g.rotateX(Math.PI / 2); g.translate(-0.3, -1.3, -0.1); fk.geo(g, 3); }
     return { glass: gk, frame: fk.take() };
   })();
-  const PODS = [];   // { p, n (out into the room), row, i (instance), broken }
+  const PODS = [];   // { p, n (out into the room), row, broken, glass, gi (which block draws its glass, and where in it) }
   {
-    const add = (p, n, row) => PODS.push({ p, n, row, i: PODS.length, broken: false });
+    const add = (p, n, row) => PODS.push({ p, n, row, broken: false, glass: null, gi: 0 });
     for (const s of [-1, 1]) for (let z = 3.6; z > GATE_Z + 1.5; z -= 1.55) {
       if (Array.from({ length: N_ARCH }, (_, i) => archZ(i)).some((az) => Math.abs(z - az) < 1.75)) continue;
       for (let r = 0; r < 14; r++) add(new V3(s * 11.3, 1.55 + r * 3.1, z), new V3(-s, 0, 0), r);
@@ -438,15 +438,23 @@ export function initDeep(T) {
       for (let r = 0; r < 17; r++) { const y = 1.55 + r * 3.1; if (aout < 0.31 && y < 19.5) continue; add(new V3(C.x + Math.cos(a) * 31.2, y, C.z + Math.sin(a) * 31.2), new V3(-Math.cos(a), 0, -Math.sin(a)), r); }
     }
   }
-  const podGlass = new THREE.InstancedMesh(POD.glass, deepMat, PODS.length), podFrame = new THREE.InstancedMesh(POD.frame, deepMat, PODS.length);
+  // drawn in blocks (a side of the hall between a few arches, a slice of the chamber's wall), so that the ones behind you cost nothing:
+  // pd.glass is the block a pod's glass is in, pd.gi its place there
   {
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion();
-    for (const pd of PODS) { q.setFromUnitVectors(ZV, pd.n); m.compose(pd.p, q, new V3(1, 1, 1)); podGlass.setMatrixAt(pd.i, m); podFrame.setMatrixAt(pd.i, m); podGlass.setColorAt(pd.i, new THREE.Color(0, 0, 0)); }
-    podGlass.frustumCulled = podFrame.frustumCulled = false; deep.add(podGlass); deep.add(podFrame);
+    const blocks = new Map(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new V3(1, 1, 1), off = new THREE.Color(0, 0, 0);
+    for (const pd of PODS) {
+      const key = pd.p.z > GATE_Z ? (pd.p.x < 0 ? 'L' : 'R') + Math.floor(-pd.p.z / 24) : 'C' + Math.floor((wrapPi(Math.atan2(pd.p.z - ARENA.z, pd.p.x - ARENA.x)) + Math.PI) / TAU * 11.999);
+      if (!blocks.has(key)) blocks.set(key, []); blocks.get(key).push(pd);
+    }
+    for (const list of blocks.values()) {
+      const glass = new THREE.InstancedMesh(POD.glass, deepMat, list.length), frame = new THREE.InstancedMesh(POD.frame, deepMat, list.length);
+      list.forEach((pd, i) => { pd.glass = glass; pd.gi = i; q.setFromUnitVectors(ZV, pd.n); m.compose(pd.p, q, one); glass.setMatrixAt(i, m); frame.setMatrixAt(i, m); glass.setColorAt(i, off); });
+      glass.computeBoundingSphere(); frame.computeBoundingSphere(); deep.add(glass); deep.add(frame);
+    }
   }
   const _zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
-  function podCrack(pd, k) { podGlass.setColorAt(pd.i, new THREE.Color(k, 0, 0)); podGlass.instanceColor.needsUpdate = true; }
-  function podBreak(pd) { if (pd.broken) return; pd.broken = true; podGlass.setMatrixAt(pd.i, _zeroM); podGlass.instanceMatrix.needsUpdate = true;
+  function podCrack(pd, k) { pd.glass.setColorAt(pd.gi, new THREE.Color(k, 0, 0)); pd.glass.instanceColor.needsUpdate = true; }
+  function podBreak(pd) { if (pd.broken) return; pd.broken = true; pd.glass.setMatrixAt(pd.gi, _zeroM); pd.glass.instanceMatrix.needsUpdate = true;
     const c = pd.p.clone().addScaledVector(pd.n, 0.4); SND.shatter(c);
     for (let i = 0; i < 45; i++) spark(c.clone().add(new V3(rnd(-0.5, 0.5), rnd(-1.1, 1.1), rnd(-0.5, 0.5))), pd.n.clone().multiplyScalar(rnd(2, 6)).add(new V3(rnd(-2, 2), rnd(-1, 3), rnd(-2, 2))), [0.5, 0.42, 0.45], rnd(0.5, 1.2), 9.8, 0.3);   // glass
     for (let i = 0; i < 110; i++) spark(c.clone().add(new V3(rnd(-0.3, 0.3), rnd(-0.9, 0.6), rnd(-0.3, 0.3))), pd.n.clone().multiplyScalar(rnd(1, 3.5)).add(new V3(rnd(-0.6, 0.6), rnd(-0.5, 1.5), rnd(-0.6, 0.6))), [0.9, 0.05, 0.025], rnd(0.8, 1.8), 9.8, 1.1);   // the fluid
@@ -454,26 +462,28 @@ export function initDeep(T) {
 
   /* particles: sparks, glass, fluid, dust (one system: each with its own colour, size, weight) */
   const FXPTS = [];   // (the particles and the motes: the levels take them along into their own scenes)
-  const PN = 2600, PT = { i: 0, pos: new Float32Array(PN * 3), vel: new Float32Array(PN * 3), col: new Float32Array(PN * 3), life: new Float32Array(PN), max: new Float32Array(PN).fill(1), grav: new Float32Array(PN), size: new Float32Array(PN) };
+  const PN = 2600, PT = { i: 0, on: false, pos: new Float32Array(PN * 3), vel: new Float32Array(PN * 3), col: new Float32Array(PN * 3), life: new Float32Array(PN), max: new Float32Array(PN).fill(1), grav: new Float32Array(PN), size: new Float32Array(PN) };
   const ptGeo = new THREE.BufferGeometry(); ptGeo.setAttribute('position', new THREE.BufferAttribute(PT.pos, 3)); ptGeo.setAttribute('aC', new THREE.BufferAttribute(PT.col, 3)); ptGeo.setAttribute('aL', new THREE.BufferAttribute(new Float32Array(PN), 1)); ptGeo.setAttribute('aS', new THREE.BufferAttribute(PT.size, 1));
   { const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       vertexShader: 'attribute vec3 aC; attribute float aL, aS; varying vec3 vC; varying float vL; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); float z = -mv.z; vC = aC * smoothstep(0.4, 2.5, z); vL = aL; gl_PointSize = aL > 0.0 ? min(aS * (0.6 + 0.6 * aL) / z * 300.0, 90.0) : 0.0; gl_Position = projectionMatrix * mv; }',
       fragmentShader: 'varying vec3 vC; varying float vL; void main(){ vec2 c = gl_PointCoord - 0.5; float a = smoothstep(0.5, 0.0, length(c)); gl_FragColor = vec4(vC * a * min(1.0, vL * 2.0), 1.0); }' });
     const pts = new THREE.Points(ptGeo, m); pts.frustumCulled = false; pts.renderOrder = 6; deep.add(pts); FXPTS.push(pts); }
   function spark(p, v, col, life, grav, size) {
-    const i = PT.i = (PT.i + 1) % PN; PT.pos.set([p.x, p.y, p.z], i * 3); PT.vel.set([v.x, v.y, v.z], i * 3); PT.col.set(col, i * 3); PT.life[i] = PT.max[i] = life; PT.grav[i] = grav; PT.size[i] = size || 0.6;
+    PT.on = true; const i = PT.i = (PT.i + 1) % PN; PT.pos.set([p.x, p.y, p.z], i * 3); PT.vel.set([v.x, v.y, v.z], i * 3); PT.col.set(col, i * 3); PT.life[i] = PT.max[i] = life; PT.grav[i] = grav; PT.size[i] = size || 0.6;
   }
   function sparks(p, n, speed, dir, hot) { for (let k = 0; k < n; k++) { const v = new V3(rnd(-1, 1), rnd(-0.5, 1.2), rnd(-1, 1)).normalize().multiplyScalar(speed * rnd(0.3, 1)); if (dir) v.addScaledVector(dir, speed * 0.6); spark(p, v, hot === false ? [1.2, 0.5, 0.25] : [4, 2.2, 0.9], rnd(0.25, 0.8), 9.8, 0.35); } }
   function dust(p, n, r) { for (let k = 0; k < n; k++) { const a = rnd(0, TAU), rr = rnd(0, r); spark(p.clone().add(new V3(Math.cos(a) * rr, rnd(0, 0.6), Math.sin(a) * rr)), new V3(Math.cos(a) * rnd(1, 4), rnd(0.5, 2.5), Math.sin(a) * rnd(1, 4)), [0.09, 0.075, 0.07], rnd(1.5, 3.5), -0.25, rnd(2.5, 5)); } }
   function ptTick(dt) {
-    const L = ptGeo.attributes.aL.array;
+    if (!PT.on) return;   // (none in the air: nothing to move, nothing to send to the card)
+    const L = ptGeo.attributes.aL.array; let on = false;
     for (let i = 0; i < PN; i++) {
       if (PT.life[i] <= 0) { L[i] = 0; continue; }
       PT.life[i] -= dt; PT.vel[i * 3 + 1] -= PT.grav[i] * dt; const dr = PT.grav[i] < 0 ? Math.exp(-1.6 * dt) : 1; PT.vel[i * 3] *= dr; PT.vel[i * 3 + 2] *= dr;
       for (let c = 0; c < 3; c++) PT.pos[i * 3 + c] += PT.vel[i * 3 + c] * dt;
       if (PT.pos[i * 3 + 1] < 0.02 && PT.grav[i] > 0) { PT.pos[i * 3 + 1] = 0.02; PT.vel[i * 3 + 1] *= -0.25; PT.vel[i * 3] *= 0.5; PT.vel[i * 3 + 2] *= 0.5; }
-      L[i] = Math.max(0, PT.life[i] / PT.max[i]);
+      L[i] = Math.max(0, PT.life[i] / PT.max[i]); if (PT.life[i] > 0) on = true;
     }
+    PT.on = on;
     ptGeo.attributes.position.needsUpdate = true; ptGeo.attributes.aL.needsUpdate = true; ptGeo.attributes.aC.needsUpdate = true; ptGeo.attributes.aS.needsUpdate = true;
   }
   // motes in the air, drifting, all round you
@@ -800,7 +810,7 @@ export function initDeep(T) {
   }
   function bossShow(on) { BOSS.g.visible = on; for (const lg of BOSS.legs) lg.thigh.visible = lg.shin.visible = lg.core.visible = on; }
   function bossReset(drop) {
-    BOSS.pos.set(ARENA.x, 0, ARENA.z - 4); BOSS.yaw = 0; BOSS.down = false; BOSS.dead = false; BOSS.hp = BOSS.hpMax; BOSS.irisK = 0; BOSS.calls = 0; BOSS.act = null; BOSS.actT = 0; BOSS.beamHit = false;
+    BOSS.pos.set(ARENA.x, 0, ARENA.z - 4); BOSS.yaw = 0; BOSS.down = false; BOSS.dead = false; BOSS.hp = BOSS.hpMax; BOSS.irisK = 0; BOSS.calls = 0; BOSS.act = null; BOSS.actT = 0; BOSS.beamHit = false; BOSS.landed2 = false; BOSS.flash = 0; BOSS.blown = false; BOSS.eye.visible = true;   // (landed2: its last fall, heard and felt again in every fight)
     BOSS.cd = { sweep: 3.5, stomp: 2, call: 22, pulse: 6 }; BOSS.h = drop ? 70 : 13; BOSS.hT = 13; BOSS.st = drop ? 'drop' : 'idle'; BOSS.t = 0;
     for (const lg of BOSS.legs) { lg.hp = KNEE_HP; lg.dead = false; lg.st = -1; lg.coreMat.color.copy(KNEE_ON); lg.foot.copy(footRest(lg)); if (drop) lg.foot.y = 60; }
     BEAM.g.visible = false; AIM.visible = false; SHOCK.visible = false; MARK.visible = false; BOSS.ringR = -1; BOSS.eyeMat.color.setRGB(2, 0.15, 0.05);
@@ -842,7 +852,7 @@ export function initDeep(T) {
       if (B.t > 2.2) { B.st = 'down'; B.t = 0; B.down = true; SND.scream(bossBody()); B.flash = 1; B.cd.sweep = 2.5; B.cd.pulse = 6; B.cd.call = 10; }
       for (const lg of B.legs) lg.foot.lerp(footRest(lg), Math.min(1, dt * 2));
     } else if (B.st === 'dying') {
-      const k = B.t / 3.2; B.eyeMat.color.setRGB(8 + k * 30, 2 + k * 30, 1 + k * 30); B.g.position.x += rnd(-1, 1) * 0.05 * k; if (Math.random() < dt * 30) sparks(bossBody().add(new V3(rnd(-3, 3), rnd(-1, 2), rnd(-3, 3))), 10, 8);
+      const k = B.t / 3.2; if (Math.random() < dt * 30) sparks(bossBody().add(new V3(rnd(-3, 3), rnd(-1, 2), rnd(-3, 3))), 10, 8);
       if (B.t > 3.2 && !B.blown) { B.blown = true; SND.boom(bossBody(), true); SND.impact(bossBody()); B.flash = 4; shake(2.2); B.eye.visible = false; for (let i = 0; i < 6; i++) sparks(bossBody(), 80, 18); dust(new V3(B.pos.x, 0, B.pos.z), 200, 14); for (const lg of B.legs) lg.coreMat.color.copy(KNEE_OFF); bossBar(false); felled(); }
       if (B.t > 4) { B.st = 'dead'; B.t = 0; }
     } else if (B.st !== 'dead') {
@@ -890,7 +900,10 @@ export function initDeep(T) {
     B.g.position.set(B.pos.x, B.h + bob, B.pos.z); B.g.rotation.set(B.down ? 0.12 : 0.05, B.yaw, Math.sin(t * 0.9) * 0.03);
     // the iris: shut while it stands, open when it is down
     B.irisK += ((B.down && !B.dead ? 1 : 0) - B.irisK) * Math.min(1, dt * 2); for (const b of B.iris) { b.position.set(0.55 + B.irisK * 1.3, 0.55 + B.irisK * 0.6, 0); }
-    if (!B.blown) { const charge = B.act && (B.act.kind === 'sweep' || B.act.kind === 'pulse') && B.act.ph === 0 ? B.act.t / B.act.cT : 0; const k = 1.2 + charge * 4 + B.flash * 3 + (B.down ? 2.5 + Math.sin(t * 5) * 0.8 : 0); B.eyeMat.color.setRGB(2.0 * k, 0.15 * k, 0.05 * k); }
+    if (B.st === 'dying') {   // dying: its eye burns up to white, and it shakes harder and harder, until it bursts
+      const k = clamp(B.t / 3.2, 0, 1); B.eyeMat.color.setRGB(8 + k * 30, 2 + k * 30, 1 + k * 30);
+      if (dt > 0 && !B.blown) { B.g.position.x += rnd(-1, 1) * 0.12 * k; B.g.position.y += rnd(-1, 1) * 0.05 * k; B.g.position.z += rnd(-1, 1) * 0.12 * k; }
+    } else if (!B.blown) { const charge = B.act && (B.act.kind === 'sweep' || B.act.kind === 'pulse') && B.act.ph === 0 ? B.act.t / B.act.cT : 0; const k = 1.2 + charge * 4 + B.flash * 3 + (B.down ? 2.5 + Math.sin(t * 5) * 0.8 : 0); B.eyeMat.color.setRGB(2.0 * k, 0.15 * k, 0.05 * k); }
     B.flash = Math.max(0, B.flash - dt * 1.5);
     if (!B.snd && ac()) B.snd = loop('servo'); if (B.snd) B.snd.set(B.st === 'dead' ? 0 : 0.35, B.down ? 0.8 : 1, bossBody());
   }
@@ -1349,6 +1362,8 @@ export function initDeep(T) {
     if (P.pos.z < ARENA.z + 22 && GATE.open > 0.9) startArena();
   }
   function startArena() {
+    if (GATE.snd) { GATE.snd.stop(); GATE.snd = null; }   // (in before the leaves had quite stopped)
+    if (window.SCF_WATCH) window.SCF_WATCH.clear();        // (the gate shuts behind you: the watch does not carry you back through it)
     if (shepDown()) {   // (felled before, in this save: the chamber is empty and its round door opens)
       D.phase = 'after'; D.t = 5.5; D.checkpoint = 'arena'; D.look = null; for (const h of husks) if (!h.gone && h.st !== 'dead') { h.gone = true; deep.remove(h.root); }
       LV.foes.clear((f) => f.alive && f.tag && (f.tag[0] === 'W' || f.tag[0] === 'H')); for (const w of D.waves) w.st = 'done';
@@ -1464,6 +1479,7 @@ export function initDeep(T) {
     if (!inDeep()) return;
     const FZ = !!(window.SCF_WATCH && window.SCF_WATCH.frozen()), fdt = FZ ? 0 : dt, ft = window.SCF_WATCH ? window.SCF_WATCH.ft(t) : t;   // the pocket watch's time stop (js/watch.js): what fights you holds still
     if (D.phase === 'levels') { LV.tick(dt, t); ptTick(dt); MOTES.uniforms.uCam.value.copy(camera.position); return; }
+    if (D.phase === 'hall' && CAR.open < 1) carGate(Math.min(1, CAR.open + dt / 1.4));   // (you can walk before the car's gate has finished opening)
     LV.foes.tick(fdt, ft);   // (the soldiers of the deep: in the hall, on its catwalks and bulkheads)
     if (D.phase === 'hall') hallTick(dt, t, fdt, ft);
     else if (D.phase === 'boss') bossPhaseTick(dt, t, fdt, ft);
@@ -1478,6 +1494,11 @@ export function initDeep(T) {
 
   /* ================= what the fight asks of the deep (js/towercombat.js) ================= */
   const api = {
+    deepScene: deep,   // (for the warm-up, js/blacktower.js)
+    warmOne() {   // a sleeper, and the lift's car with its lamp, as when you arrive
+      const h = makeHusk(PODS[0], 99), was = CAR.g.parent, vis = CAR.g.visible; husks.splice(husks.indexOf(h), 1); deep.add(CAR.g); CAR.g.visible = true;
+      return () => { h.gone = true; deep.remove(h.root); CAR.g.visible = vis; if (was) was.add(CAR.g); else deep.remove(CAR.g); };
+    },
     get on() { return inDeep(); },
     get scene() { return D.phase === 'levels' && LV.scene() ? LV.scene() : deep; },
     mode() { return D.phase === 'tower' ? 'tower' : D.phase === 'ride' ? 'ride' : 'deep'; },

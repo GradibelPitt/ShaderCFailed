@@ -47,19 +47,21 @@
     veil = document.createElement('div'); veil.id = 'scfInspVeil'; document.body.appendChild(veil);
     txt = document.createElement('div'); txt.id = 'scfInsp'; document.body.appendChild(txt);
   }
+  // this canvas covers the whole screen and is drawn every frame while a hand holds something: no more than about 1440 lines' worth of pixels
+  const sharp = () => Math.min(devicePixelRatio || 1, 2, Math.sqrt(3.7e6 / Math.max(1, innerWidth * innerHeight)));
   function load() {
     if (loading) return loading;
     loading = import('three').then(async (m) => {
       T = m; dom();
       R = new T.WebGLRenderer({ canvas: cv, alpha: true, antialias: true, powerPreference: 'high-performance' });
-      R.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); R.setSize(innerWidth, innerHeight, false); R.setClearColor(0x000000, 0);
+      R.setPixelRatio(sharp()); R.setSize(innerWidth, innerHeight, false); R.setClearColor(0x000000, 0);
       R.outputColorSpace = T.SRGBColorSpace; R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = 1.05;
       SC = new T.Scene(); CAM = new T.PerspectiveCamera(50, innerWidth / innerHeight, 0.01, 20); CAM.userData.fovUser = false; CAM.updateProjectionMatrix();
       SC.add(new T.HemisphereLight(0xfff4e6, 0x505660, 1.6));
       const sun = new T.DirectionalLight(0xffffff, 2.6); sun.position.set(-0.7, 1.1, 0.9); SC.add(sun);
       const rim = new T.DirectionalLight(0xcfdcff, 1.2); rim.position.set(0.9, 0.3, -1); SC.add(rim);
       try { const { RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js'); const pm = new T.PMREMGenerator(R); SC.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose(); } catch (e) { /* plain lights are enough */ }
-      addEventListener('resize', () => { if (!R) return; R.setSize(innerWidth, innerHeight, false); CAM.aspect = innerWidth / innerHeight; CAM.updateProjectionMatrix(); });
+      addEventListener('resize', () => { if (!R) return; R.setPixelRatio(sharp()); R.setSize(innerWidth, innerHeight, false); CAM.aspect = innerWidth / innerHeight; CAM.updateProjectionMatrix(); });
       requestAnimationFrame(loop);
     }).catch((e) => { failed = true; console.warn('inspect: no three', e); });
     return loading;

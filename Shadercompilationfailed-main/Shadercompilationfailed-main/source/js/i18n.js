@@ -27,9 +27,10 @@
     return null;
   }
   // several sentences in one string (an objective body made of hints): translate each one, all or nothing
+  // (no lookbehind in the pattern: Safari before 16.4 cannot read it and would drop this whole file)
   function sents(core) {
     if (lang !== 'zh') return null;
-    var ps = core.split(/(?<=[.?!])\s+(?=\S)/); if (ps.length < 2) return null;
+    var ps = core.replace(/([.?!])\s+(?=\S)/g, '$1\u0000').split('\u0000'); if (ps.length < 2) return null;
     for (var i = 0; i < ps.length; i++) { var v = look(ps[i]); if (v == null) return null; ps[i] = v; }
     return ps.join('');
   }
@@ -51,10 +52,25 @@
   var SKIP = { SCRIPT: 1, STYLE: 1, TEXTAREA: 1, NOSCRIPT: 1, CODE: 0 };
   var ATTRS = ['title', 'aria-label', 'placeholder', 'alt'];
   var ORIG = new WeakMap(), MINE = new WeakMap(), AORIG = new WeakMap();
+  // ---- keys changed in Settings (js/settings.js SCF_KEYS): the scenes go on writing the default key (E, C, Space ...) in their hints and the
+  // key that really does it is shown. Key caps (kbd, b.key, b.kb, b.scf-key, a lone <b>E</b>), 'W A S D' and 'Press E ...' sentences.
+  // Something that already writes the real key itself (SCF_KEYS.key) goes inside an element with data-realkeys.
+  var KDEF = { W: 'fwd', S: 'back', A: 'left', D: 'right', SHIFT: 'run', SPACE: 'jump', C: 'crouch', E: 'use', I: 'look', G: 'book' };
+  function real(k) { var id = KDEF[k.toUpperCase()]; return id ? window.SCF_KEYS.key(id) : k; }
+  function keyed(p, t) {
+    if (!window.SCF_KEYS || !window.SCF_KEYS.changed()) return t;
+    var core = t.trim();
+    if (core.length < 16 && (p.nodeName === 'KBD' || (p.nodeName === 'B' && (core === 'E' || /(^|\s)(key|kb|scf-key)(\s|$)/.test(p.className))))) {
+      if (p.closest('[data-realkeys]')) return t;
+      return t.replace(/[^\s]+/g, real);
+    }
+    if (!/(Press|press|Try|按|试试) ?[EG](?![A-Za-z])/.test(t) || p.closest('[data-realkeys]')) return t;
+    return t.replace(/(Press |press |Try |按 ?|试试 ?)([EG])(?![A-Za-z])/g, function (m, a, k) { return a + real(k); });
+  }
   function doText(n) {
     var p = n.parentNode; if (!p || SKIP[p.nodeName] || (p.isContentEditable)) return;
     var cur = n.data; if (MINE.get(n) === cur) return;
-    ORIG.set(n, cur); var t = T(cur);
+    ORIG.set(n, cur); var t = keyed(p, T(cur));
     if (t !== cur) { MINE.set(n, t); n.data = t; } else MINE.delete(n);
   }
   function doAttr(el, a) {
@@ -103,6 +119,10 @@
   function setLang(l) {
     if (l !== 'en' && l !== 'zh') return; try { localStorage.setItem(KEY, l); } catch (e) { }
     if (l === lang) return; lang = l; cache.clear(); setLangAttr();
+    again();
+    try { window.dispatchEvent(new CustomEvent('scf-lang', { detail: lang })); } catch (e) { }
+  }
+  function again() {
     mo.disconnect();
     try {
       var w = document.createTreeWalker(document.documentElement, 5, null), n;
@@ -115,8 +135,8 @@
       }
     } catch (e) { }
     watch();
-    try { window.dispatchEvent(new CustomEvent('scf-lang', { detail: lang })); } catch (e) { }
   }
+  window.addEventListener('scf-settings', function (e) { if (e.detail && e.detail.k === 'keys') again(); });
 
   window.SCF_I18N = { add: add, rx: rx, T: T };
   window.SCF_T = T;

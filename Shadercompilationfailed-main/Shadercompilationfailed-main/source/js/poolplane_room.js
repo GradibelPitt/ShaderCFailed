@@ -51,7 +51,6 @@ function recordCeiling(m, z0, z1) {
 const V3 = THREE.Vector3;
 const H = 3.6, RX = 7.2, Z0 = -5, Z1 = 7, Z2 = 25, TILE = 0.12;
 const WATER_Y = -0.12, PX = 4.2, PZ0 = 10, PZ1 = 22, PSTEP = 11.6, PDEEP = -2.6, PSHALLOW = -1.25, PBOT = -2.64;
-const G = 13;
 const PIT = { x0: -1.1, x1: 1.9, z0: 0.7, z1: 3.3, rimH: 0.5, rimT: 0.32 };
 const LAMP1 = [-0.3, -1.1], LAMP2 = [-0.3, 13.9], LAMP3 = [-0.3, 20.5];
 
@@ -198,9 +197,7 @@ const palPool = { band: 13, bandCol: C.aqua, bandAccent: [C.white, C.teal], base
 /* ------------------------------------------------------------------ */
 /* build helpers + collider collection                                 */
 /* ------------------------------------------------------------------ */
-const colParts = []; let colVerts = 0;
 const ceilMeshes = [], wallGroups = [];   // the room shell, swapped for black-and-white blocks when the playroom caves in
-const _v = new V3();
 function addCollider() {}   // (no collision here: the boss page keeps the player on the floor)
 function solid(mesh) { return mesh; }
 function add(geom, mat, x = 0, y = 0, z = 0, o = {}) {
@@ -405,11 +402,11 @@ function buildSlide(ctrl, { w = 0.42, h = 0.26, r = 0.14, t = 0.045, seg = 96, r
   }
   const sl = { curve, L, mesh, samples, rideStart }; slides.push(sl); return sl;
 }
-const slide1 = buildSlide([
+buildSlide([
   [-1.5, 2.0, -5.02], [-1.5, 2.0, -4.6], [-1.42, 1.84, -4.15], [-1.15, 1.42, -3.55], [-0.78, 1.18, -2.95],
   [-0.36, 0.76, -2.3], [0.02, 0.42, -1.75], [0.33, 0.2, -1.3], [0.62, 0.1, -0.8],
 ], { rideStart: 0.45, legsAt: [0.36, 0.6] });
-const slide2 = buildSlide([
+buildSlide([
   [7.22, 2.0, 15], [6.8, 2.0, 15], [6.3, 1.8, 15], [5.7, 1.27, 15], [5.1, 0.74, 15], [4.6, 0.44, 15], [4.12, 0.34, 15],
 ], { rideStart: 0.3, legsAt: [0.42, 0.72] });
 
@@ -587,7 +584,6 @@ const causticMat = new THREE.ShaderMaterial({
     gl_FragColor = vec4(vec3(0.55, 1.0, 0.85) * c * 0.42 * min(lit, 1.6), 1.0);
   }`,
 });
-let lifebuoy;
 (function buildPool() {
   const rows = Math.round(-PBOT / TILE), lenCols = Math.round((PZ1 - PZ0) / TILE), widCols = Math.round(2 * PX / TILE);
   const brnd = mulberry32(77);
@@ -620,7 +616,7 @@ let lifebuoy;
     const c = new THREE.CatmullRomCurve3([new V3(x, 0, 9.35), new V3(x, 0.75, 9.4), new V3(x, 0.95, 9.75), new V3(x, 0.7, 10.3), new V3(x, -0.1, 11.2), new V3(x, -0.9, 11.55), new V3(x, -1.25, 11.6)]);
     add(new THREE.TubeGeometry(c, 60, 0.028, 12), M.chrome);
   }
-  lifebuoy = add(new THREE.TorusGeometry(0.36, 0.11, 18, 44), M.orange, -2.3, WATER_Y + 0.03, 17.6, { rx: Math.PI / 2 });
+  add(new THREE.TorusGeometry(0.36, 0.11, 18, 44), M.orange, -2.3, WATER_Y + 0.03, 17.6, { rx: Math.PI / 2 });
   const rg = new THREE.CapsuleGeometry(0.2, 1.1, 8, 28); rg.rotateZ(Math.PI / 2);
   add(rg, M.pink, -5.9, 0.2, 13.2, { ry: 0.25 }); add(rg, M.ygPad, -5.75, 0.2, 13.75, { ry: 0.12 });
   rbox(0.5, 0.045, 0.32, 0.02, M.mintPad, 5.6, 0.023, 19.4, { ry: 0.4, col: false });

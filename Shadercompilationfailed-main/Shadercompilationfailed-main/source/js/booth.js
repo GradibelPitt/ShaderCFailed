@@ -40,9 +40,9 @@ export function boothLayout(HALL, YD, DCOR) {
 }
 
 export function buildBooth(C) {
-  const { stage, renderer, camera, solid, solids, inR, HALL, L, player, scr, audio, save } = C;
+  const { stage, renderer, camera, solid, inR, HALL, L, player, scr, audio, save } = C;
   const YC = C.YD, YD = L.BF;   // YC: the service corridor's floor (the top row's height); YD here: the booth's floor, up by the ports
-  const { SX, ZF, BOOTH, WIN, DOOR, PASS } = L;
+  const { SX, ZF, BOOTH, WIN, PASS } = L;
   const std = (o) => new THREE.MeshStandardMaterial(o);
   const boxGeo = new THREE.BoxGeometry(1, 1, 1);
   function bx(x0, x1, y0, y1, z0, z1, mat, coll, parent = stage) {
@@ -95,7 +95,8 @@ export function buildBooth(C) {
   // the balls he throws
   const flying = [];
   const flyM = new THREE.Mesh(new THREE.SphereGeometry(0.086, 22, 16), PM.ball); flyM.castShadow = true;
-  function newBall(c) { const m = flyM.clone(); m.material = PM.ball.clone(); m.material.color.copy(c); PV.add(m); return m; }
+  const ballMs = BALLC.map((c) => { const m = PM.ball.clone(); m.color.copy(c); return m; });   // one material a colour, shared by every ball he throws
+  function newBall(i) { const m = flyM.clone(); m.material = ballMs[i % ballMs.length]; PV.add(m); return m; }
   let heldBall = null;
 
   // grey boxes: what the place is made of, underneath
@@ -142,7 +143,7 @@ export function buildBooth(C) {
       vcam.fov = camera.fov; vcam.aspect = camera.aspect || 1; vcam.near = 0.008; vcam.updateProjectionMatrix();
       vcam.position.set(WP.x, WP.y - 0.15, WP.z - 0.6); vcam.rotation.set(-0.35, Math.PI, 0); vcam.updateMatrixWorld();
       // stand-ins for what is only made later: a thrown ball, and one of everything in grey (instanced too, without colours)
-      const tmp = [newBall(BALLC[0]), new THREE.Mesh(new THREE.PlaneGeometry(1, 1), greyM), new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), greyPlain), new THREE.InstancedMesh(new THREE.SphereGeometry(0.05, 6, 4), greyPlain, 1)];
+      const tmp = [newBall(0), new THREE.Mesh(new THREE.PlaneGeometry(1, 1), greyM), new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), greyPlain), new THREE.InstancedMesh(new THREE.SphereGeometry(0.05, 6, 4), greyPlain, 1)];
       tmp.forEach((m, i) => { m.position.set(0.4 + i * 0.3, 1.5, -3.8); PV.add(m); });
       if (!stillRT) stillRT = new THREE.WebGLRenderTarget(512, 352, { type: THREE.HalfFloatType });
       if (rt.width < 16) rt.setSize(256, 160);
@@ -166,12 +167,12 @@ export function buildBooth(C) {
     m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', chunk); };
     m.customProgramCacheKey = () => 'scfSafeMap'; m.needsUpdate = true;
   }
+  const stillCam = new THREE.PerspectiveCamera(46, 512 / 352, 0.05, 60); stillCam.userData.fovUser = false; stillCam.updateProjectionMatrix(); stillCam.position.set(0.4, 3.1, -4.3); stillCam.lookAt(0.4, 0.6, 3.6);
   function makeStill(again) {   // again: once more, as the frame moves on (he walks out of it): the environment as it was
     if (!stillRT) stillRT = new THREE.WebGLRenderTarget(512, 352, { type: THREE.HalfFloatType });
-    const c = new THREE.PerspectiveCamera(46, 512 / 352, 0.05, 60); c.userData.fovUser = false; c.updateProjectionMatrix(); c.position.set(0.4, 3.1, -4.3); c.lookAt(0.4, 0.6, 3.6);
-    if (!again) PVB.captureEnv(); PVB.wUni.uCam.value.copy(c.position); renderer.shadowMap.needsUpdate = true;
+    if (!again) PVB.captureEnv(); PVB.wUni.uCam.value.copy(stillCam.position); renderer.shadowMap.needsUpdate = true;
     const prevT = renderer.getRenderTarget(), prevC = renderer.clippingPlanes;
-    renderer.clippingPlanes = [clipPlane]; renderer.setRenderTarget(stillRT); renderer.clear(); renderer.render(PV, c); renderer.setRenderTarget(prevT); renderer.clippingPlanes = prevC;
+    renderer.clippingPlanes = [clipPlane]; renderer.setRenderTarget(stillRT); renderer.clear(); renderer.render(PV, stillCam); renderer.setRenderTarget(prevT); renderer.clippingPlanes = prevC;
     if (scr.mesh) { const m = scr.mesh.material; safeMap(m); if (m.map !== stillRT.texture) { m.map = stillRT.texture; m.needsUpdate = true; } m.color.set(0xb0b4b8); }
   }
 
@@ -325,7 +326,6 @@ export function buildBooth(C) {
   /* ---------------------------------------------------------------- */
   /* the game                                                          */
   /* ---------------------------------------------------------------- */
-  // three rounds, always the same: steady, faster, then long-short-short
   const ROUNDS = [Array(6).fill(1.6)];   // one round of 6 balls and it is won (user 2026-12-19; was three rounds of 6, 18 in all)
   // Forgiving (the user: roughly in time is enough): a press anywhere from WINDOW before he lets go to WINDOW after the ball hits the glass
   // takes the earliest throw still open; a press far from any throw (STRAY) is a mistake; more than ALLOW mistakes in a round and it is lost.
@@ -340,7 +340,7 @@ export function buildBooth(C) {
   let tipShown = done || !!(save && save.get('tipBooth'));
   function boothTip() {
     tipShown = true; if (save) save.set('tipBooth', 1);
-    const K = window.SCF_KEYS, k = K && K.key ? K.key('use') : 'E';
+    const k = 'E';   // (js/i18n.js shows the player's own key)
     if (window.SCF_OBJ && window.SCF_OBJ.tip) window.SCF_OBJ.tip('Tips', [[k, 'Turn the CHANNEL knob to change the screen']], 9000);
   }
   function startRound() {
@@ -349,7 +349,7 @@ export function buildBooth(C) {
     for (let i = 0; i < iv.length; i++) { if (i) t += iv[i]; G.throws.push({ t, s: Math.min(1, (i ? iv[i] : 1.9) / 1.9), hit: false, judged: false, thrown: false, tx: WP.x + (r() - 0.5) * 2.4, ty: WP.y + (r() - 0.5) * 0.5 }); }
     G.miss = 0; G.hitN = 0; G.freeze = -1; setState('play');
     // every time the throwing starts (user 2026-12-19): a tip on when to press
-    const K = window.SCF_KEYS, k = K && K.key ? K.key('use') : 'E';
+    const k = 'E';   // (js/i18n.js shows the player's own key)
     if (window.SCF_OBJ && window.SCF_OBJ.tip) window.SCF_OBJ.tip('Tips', [[k, 'Press the button just as the ball hits the glass']], 8000);
   }
   const inside = (p) => (inR(BOOTH, p.x, p.z) && p.y > YD - 0.5 && p.y < BOOTH.c) || (inR(PASS, p.x, p.z) && p.y > YC - 0.5 && p.y < PASS.c);
@@ -365,13 +365,12 @@ export function buildBooth(C) {
   }
   function fail() { setState('fail'); G.freeze = time; }
   function win() { setState('win'); G.freeze = time; }
-  function abort() { G.stat = 0; G.portal = 0; G.tear = 0; G.look = 0; G.freeze = -1; clearFlying(); setState(G.state === 'done' ? 'done' : 'retry'); }
+  function abort() { G.stat = 0; G.portal = 0; G.tear = 0; G.look = 0; G.freeze = -1; clearFlying(); setState('retry'); }
   function clearFlying() { for (const b of flying) PV.remove(b.m); flying.length = 0; if (heldBall) { PV.remove(heldBall); heldBall = null; } }
   function useConsole() {
     clunk(); knobT = 0.25;
     if (G.state === 'idle') { G.ch = Math.min(4, G.ch + 1); G.chT = time; if (G.ch === 4) G.t0 = time; }
     else if (G.state === 'retry') { setState('static'); G.stat = 1; noiseHit(3000, 0.4, 0.4, 0.5); }
-    else if (G.state === 'done') { G.ch = (G.ch + 1) % 4; G.chT = time; }
   }
 
   // his throw, as a function of time from the release (u) and how hurried it is (s: 1 = unhurried)
@@ -401,7 +400,7 @@ export function buildBooth(C) {
       for (let i = 0; i < G.throws.length; i++) {
         const x = G.throws[i]; if (x.thrown) continue;
         const ux = (t - x.t) / x.s; if (ux <= -0.62) break;
-        if (!heldBall) heldBall = newBall(BALLC[(i + G.round * 3) % BALLC.length]);
+        if (!heldBall) heldBall = newBall(i + G.round * 3);
         heldBall.position.copy(_h);
         if (ux < 0) break;
         x.thrown = true; const Tf = Math.max(0.3, IMP - (t - x.t)), p0 = heldBall.position.clone(), tgt = new V3(x.tx, x.ty, WP.z + 0.05);
@@ -423,7 +422,7 @@ export function buildBooth(C) {
     }
   }
 
-  let capT = 0, knobT = 0, stillPending = false, lastMon = '';
+  let capT = 0, knobT = 0, lastMon = '';
   const _d = new V3(), _v = new V3();
   const { KNOB_P, BTN_P } = R;
   function aim(P) { if (!inBooth(player.pos)) return false; camera.getWorldDirection(_d); _v.copy(P).sub(camera.position); const d = _v.length(); return d < 1.1 && _v.dot(_d) / d > 0.8; }
@@ -460,6 +459,10 @@ export function buildBooth(C) {
       }`,
   });
   const slit = new THREE.Mesh(new THREE.PlaneGeometry(4.0, SY1 - STG), slitM); slit.position.set(SX, (STG + SY1) / 2, SZ - 0.03); slit.visible = false; slit.renderOrder = 3; stage.add(slit);
+  // hidden, never drawn: one of each thing the ending shows for the first time (grey, grey instanced, the black screen, the screen with the still), so
+  // js/store.js warmShaders(stage) has their shaders ready and nothing stalls as the screen tears open
+  { const still = new THREE.MeshBasicMaterial({ map: greyTex, side: THREE.DoubleSide }); safeMap(still);
+    for (const m of [new THREE.Mesh(boxGeo, hallGrey), new THREE.InstancedMesh(boxGeo, hallGrey, 1), new THREE.Mesh(boxGeo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), new THREE.Mesh(boxGeo, still)]) { m.visible = false; m.userData.standIn = true; stage.add(m); } }
   const manZ0 = man.position.z, manZ1 = -3.4;
   let steps = false, greyList = null, opened = false, gone = false, crackT = 0;
   const _m4 = new THREE.Matrix4(), _zero = new THREE.Matrix4().makeScale(0, 0, 0), _pw = new V3();
@@ -472,7 +475,7 @@ export function buildBooth(C) {
   function collectGrey() {   // everything in the hall that turns grey, and how far from the screen it is
     greyList = [];
     const inHall = (v) => v.x > HALL.x0 + 0.4 && v.x < HALL.x1 - 0.4 && v.z > HALL.z0 + 0.3 && v.z < HALL.z1 - 0.15 && v.y < 12;
-    const meshes = []; stage.traverse((o) => { if (o.isMesh && o !== slit && o !== scr.mesh && o.material !== hallGrey) meshes.push(o); });
+    const meshes = []; stage.traverse((o) => { if (o.isMesh && o !== slit && o !== scr.mesh && o.material !== hallGrey && !o.userData.standIn) meshes.push(o); });
     for (const o of meshes) {
       if (o.isInstancedMesh) {
         if (o.count < 8) continue;
@@ -491,7 +494,8 @@ export function buildBooth(C) {
       if (q.mesh) { if (!q.done && q.z > zt) { q.done = true; q.mesh.material = hallGrey; } continue; }
       let ch = false;
       while (q.n < q.items.length && q.items[q.n].z > zt) { const it = q.items[q.n++]; q.inst.getMatrixAt(it.i, _m4); const k = q.g.count; q.g.setMatrixAt(k, _m4); q.g.count = k + 1; q.inst.setMatrixAt(it.i, _zero); ch = true; }
-      if (ch) { q.inst.instanceMatrix.needsUpdate = true; q.g.instanceMatrix.needsUpdate = true; }
+      if (ch) { q.inst.instanceMatrix.needsUpdate = true; q.g.instanceMatrix.needsUpdate = true;
+        if (q.n === q.items.length) { q.g.computeBoundingSphere(); q.g.frustumCulled = true; if (q.n === q.inst.count) q.inst.visible = false; } }   // all of it grey: skipped when out of view, and nothing of the first one left to draw
     }
   }
   function goBackstage() {   // into the light: white, then the backstage page
@@ -532,8 +536,7 @@ export function buildBooth(C) {
     time = t; perf0 = performance.now();
     const p = player.pos, here = inside(p);
     if (here && !tipShown && G.state === 'idle') boothTip();
-    if (stillPending) { stillPending = false; G.look = 1; animateMan(t); goGrey(); makeStill(); }
-    if (!inBooth(p) && ['tostatic', 'static', 'reveal', 'play', 'fail', 'win'].includes(G.state)) abort();
+    if (!inBooth(p) && ['tostatic', 'static', 'reveal', 'play', 'fail'].includes(G.state)) abort();   // (not 'win': once won it plays out wherever you are, there is no round left to go back to)
     const e = time - G.t0;
     switch (G.state) {
       case 'idle': if (G.ch === 4 && e > 2.4) { setState('tostatic'); G.stat = 1; noiseHit(3000, 0.4, 0.5, 0.6); } break;
@@ -568,9 +571,7 @@ export function buildBooth(C) {
     else mon = ['SESSION 04', 'COMPLETE', ''];
     const ms = mon.join('|'); if (ms !== lastMon) { lastMon = ms; paintMon(mon, G.state === 'retry' || G.state === 'fail' || (G.state === 'win' && grey) ? '#ff7a5a' : '#9fe8a8'); }
     // the big screen
-    if (G.state === 'idle' && G.ch > 0 || G.state === 'done' && G.ch > 0) { if ((update.st = (update.st || 0) + dt) > 0.08) { update.st = 0; paintReel(G.ch, time - (G.chT || 0)); scr.light.intensity = scr.I * (0.75 + Math.random() * 0.25); } }
-    if (G.state === 'done' && scr.mesh && G.ch === 0 && (!stillRT || scr.mesh.material.map !== stillRT.texture)) makeStill();
-    if (G.state === 'done' && scr.mesh && G.ch > 0 && scr.mesh.material.map !== scr.tex) { scr.mesh.material.map = scr.tex; scr.mesh.material.color.set(0xc8d0dc); scr.mesh.material.needsUpdate = true; }
+    if (G.state === 'idle' && G.ch > 0) { if ((update.st = (update.st || 0) + dt) > 0.08) { update.st = 0; paintReel(G.ch, time - (G.chT || 0)); scr.light.intensity = scr.I * (0.75 + Math.random() * 0.25); } }
     // the man, the balls, the glass
     const looking = G.portal > 0.001 && here;
     if (looking || G.state === 'play') { animateMan(t); stepBalls(dt); }
@@ -599,7 +600,7 @@ export function buildBooth(C) {
     return false;
   }
   function promptPoint() { if (G.state === 'play') return null; if (aim(BTN_P)) return BTN_P; if (aim(KNOB_P)) return KNOB_P; return null; }
-  const ownsScreen = () => (G.state === 'idle' && G.ch > 0) || G.state === 'done' || AFTER.has(G.state);
+  const ownsScreen = () => (G.state === 'idle' && G.ch > 0) || AFTER.has(G.state);
   function go() { player.pos.set(SX + 0.3, YD + 0.01, ZF - 0.9); player.vel.set(0, 0, 0); player.yaw = Math.PI; player.pitch = -0.05; }
   window.__booth = { G, R, go, skip() { go(); G.ch = 4; G.stat = 0; setState('reveal'); }, win() { go(); G.round = ROUNDS.length - 1; startRound(); G.round = ROUNDS.length; win(); }, leave() { go(); G.ch = 0; G.freeze = -1; G.look = 1; goGrey(); makeStill(); setState('leave'); }, open() { setState('open'); }, enter() { player.pos.set(SX, 0.95, SZ - 0.6); }, reset() { if (save) save.set('boothSync', false); location.reload(); }, roar };
   (window.SCF_WATCH_BLOCK = window.SCF_WATCH_BLOCK || []).push(() => G.state === 'static' || G.state === 'play' || G.state === 'win' || G.state === 'fail');   // the pocket watch is off while a round runs (it keeps time with the throws: js/watch.js)

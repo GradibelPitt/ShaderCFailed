@@ -11,7 +11,7 @@
 // No boundaries: the floor follows the camera wherever it goes (ARENA.BOUNDLESS); ARENA.R is only how far out the boss's attacks reach.
 // API (the same as before): ARENA, ld(m), normalFromHeight(canvas, k), makeEnv(renderer), buildArena(scene, env, opts) ->
 // { root, U, screens, keyLight, rimLight, lights, floor, sky, storm, onThunder, enableShadows(renderer), tick(dt, t, stage) }.
-// opts: { steps (ray steps for the black hole, default 110) }.
+// opts: { steps (ray steps for the black hole, default 110), shadow (the key light's shadow map, default 2048) }.
 // tick: all motion from t (the world's time), so a time stop (t held) holds the disk still; stage 1 = phase 2 (the disk goes blood red
 // and spins faster).
 'use strict';
@@ -228,7 +228,7 @@ export function buildArena(scene, env, opts = {}) {
   // the disk: a warm key from the black hole's direction (shadows round the boss)
   const keyLight = new THREE.DirectionalLight(0xffb070, 2.4);
   keyLight.position.copy(ARENA.SUN).setY(0.22).normalize().multiplyScalar(160); keyLight.target.position.set(0, 0, 0); root.add(keyLight, keyLight.target);
-  keyLight.castShadow = true; keyLight.shadow.mapSize.set(2048, 2048);
+  keyLight.castShadow = true; keyLight.shadow.mapSize.set(opts.shadow || 2048, opts.shadow || 2048);
   Object.assign(keyLight.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 40, far: 320 }); keyLight.shadow.bias = -0.0004; keyLight.shadow.normalBias = 0.05;
   // the dark sky above: a faint cool fill so the boss's shadowed side still reads; and a dim warm bounce off the floor
   const rimLight = new THREE.DirectionalLight(0x6f84b0, 0.35); rimLight.position.set(0.3, 1, 0.6).multiplyScalar(100); root.add(rimLight, rimLight.target);

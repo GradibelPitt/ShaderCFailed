@@ -29,6 +29,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import './bloomguard.js';   // (a NaN pixel in the picture can no longer bloom into a black square over the view)
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createHPBar } from './hpbar.js';
+import { prepare, drawAll } from './firstlook.js';
 
 const V3 = THREE.Vector3;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -36,7 +37,6 @@ const lerp = (a, b, k) => a + (b - a) * k;
 const TEST = /[?&]test\b/.test(location.search);
 const SAVE = window.SCF_SAVE || { get: () => undefined, set() {} };
 const BREACH = () => window.SCF_BREACH;
-const breached = () => { try { const B = BREACH(); return B ? !!B.has('sat') : !!SAVE.get('breachSat'); } catch (e) { return false; } };
 // Done here = the fuses were really pulled in this room (save key relayFuse). The breach alone (Admin's Breaches toggles, say) does not
 // count: the room is always met whole, broadcasting, the first time, and its door stays shut until the four fuses are out.
 const relayDone = () => !!SAVE.get('relayFuse');
@@ -68,8 +68,10 @@ const CHC = 2.6, AHC = 3.0, PORT = 0.95, POD_Z = AZ1 + 1.9;   // ceilings, the p
 const EMBED = window.__SAT_EMBED || null;   // on the Moon Station page (see the top)
 let live = !EMBED;                           // there: nothing here runs or listens until enter()
 const canvas = EMBED ? EMBED.canvas : document.getElementById('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+// (antialias: every picture goes through the composer's own targets, so on the canvas itself it only cost memory and time)
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+const pickPR = () => Math.min(window.devicePixelRatio || 1, 1.5);   // (read again on every resize: js/loading.js SCF_QUALITY answers less on a slow computer)
+renderer.setPixelRatio(pickPR());
 renderer.setSize(innerWidth, innerHeight, false);
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 const scene = new THREE.Scene();
@@ -104,18 +106,6 @@ function hazardTex() {
   const [c, g] = cv(128, 32); g.fillStyle = '#1a1a1a'; g.fillRect(0, 0, 128, 32); g.fillStyle = '#d8a417';
   for (let k = -32; k < 160; k += 32) { g.beginPath(); g.moveTo(k, 32); g.lineTo(k + 16, 32); g.lineTo(k + 32, 0); g.lineTo(k + 16, 0); g.fill(); }
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t;
-}
-function moonTex() {
-  const [c, g] = cv(1024, 512), r = rnd(31);
-  g.fillStyle = '#a3a29d'; g.fillRect(0, 0, 1024, 512);
-  for (let i = 0; i < 3000; i++) { const v = 130 + r() * 60 | 0; g.fillStyle = `rgba(${v},${v},${v - 4},.12)`; g.fillRect(r() * 1024, r() * 512, 1 + r() * 6, 1 + r() * 6); }
-  for (let i = 0; i < 18; i++) { g.fillStyle = `rgba(58,58,62,${0.18 + r() * 0.22})`; g.beginPath(); g.ellipse(r() * 1024, 90 + r() * 330, 50 + r() * 150, 30 + r() * 90, r() * 3, 0, 7); g.fill(); }
-  for (let i = 0; i < 260; i++) {
-    const x = r() * 1024, y = 20 + r() * 472, s = 1.5 + Math.pow(r(), 4) * 34;
-    const gr = g.createRadialGradient(x + s * 0.2, y + s * 0.2, s * 0.1, x, y, s); gr.addColorStop(0, 'rgba(40,40,42,.35)'); gr.addColorStop(0.8, 'rgba(70,70,72,.18)'); gr.addColorStop(1, 'rgba(230,230,225,.22)');
-    g.fillStyle = gr; g.beginPath(); g.arc(x, y, s, 0, 7); g.fill();
-  }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 function labelTex(text, w = 512, h = 128, col = '#d9dde2') {
   const [c, g] = cv(w, h); g.clearRect(0, 0, w, h); g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, 0, w, h);
@@ -567,7 +557,7 @@ function afterBoard() {
   setTimeout(() => { (window.scfGo ? window.scfGo('moonstation.html?podmid', { bg: '#000' }) : (location.href = 'moonstation.html?podmid')); }, 300);
 }
 function leaveToMoon() {
-  live = false; keys.clear(); letGo(false); obj(null);
+  live = false; keys.clear(); letGo(false); obj(null); if (ac) ac.suspend().catch(() => {});   // (its hum and its wind stay here)
   HP.show(false); hud.style.opacity = '0'; pause.style.display = 'none'; try { window.Equip && window.Equip.prompt(null); } catch (e) {}
   canvas.style.display = 'none'; if (EMBED.moonCanvas) EMBED.moonCanvas.style.display = 'block';
   if (window.SCF_SAT) window.SCF_SAT.entered = false;
@@ -662,7 +652,7 @@ const fx = new ShaderPass({
     }`,
 });
 composer.addPass(fx);
-function resize() { renderer.setSize(innerWidth, innerHeight, false); composer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+function resize() { renderer.setPixelRatio(pickPR()); renderer.setSize(innerWidth, innerHeight, false); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize);
 
 /* ---------------- the HUD: health, depth, pause ---------------- */
@@ -691,13 +681,12 @@ function missingGrapple() {
 }
 
 /* ---------------- sound ---------------- */
-let ac = null, wind = null, master = null;
-function vol() { try { return window.SCF_SETTINGS ? +window.SCF_SETTINGS.get('vol') : 1; } catch (e) { return 1; } }
+let ac = null, wind = null, master = null;   // (the volume in Settings is already on every sound of the page: js/settings.js)
 function audio() {
   if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
   try {
     const C = window.AudioContext || window.webkitAudioContext; if (!C) return; ac = new C();
-    master = ac.createGain(); master.gain.value = vol(); master.connect(ac.destination);
+    master = ac.createGain(); master.connect(ac.destination);
     const len = ac.sampleRate * 2, buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0); let last = 0;
     for (let i = 0; i < len; i++) { last = last * 0.97 + (Math.random() * 2 - 1) * 0.03; d[i] = last * 6; }
     const src = ac.createBufferSource(); src.buffer = buf; src.loop = true;
@@ -787,7 +776,6 @@ function watchDial() {
   [['XII', 0], ['III', 3], ['VI', 6], ['IX', 9]].forEach(([t, h]) => { const a = h / 12 * Math.PI * 2; g.fillText(t, 128 + Math.sin(a) * 76, 128 - Math.cos(a) * 76); });
   g.font = '11px Georgia,serif'; g.fillText('S-0417', 128, 168);
   g.strokeStyle = '#2a2318'; g.beginPath(); g.arc(128, 92, 14, 0, 7); g.lineWidth = 1; g.stroke();   // the little seconds dial
-  const hand = (a, len, w) => { g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); g.moveTo(128, 128); g.lineTo(128 + Math.sin(a) * len, 128 - Math.cos(a) * len); g.stroke(); };
   g.fillStyle = '#2a2318'; g.beginPath(); g.arc(128, 128, 6, 0, 7); g.fill();
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
@@ -857,7 +845,6 @@ function watchTick(dt) {
 function lookAtWatch() {
   if (watch.taken || watch.insp) return;
   letGo(false); S.v.set(0, 0, 0);
-  const wp = watch.g.getWorldPosition(new V3()), wq = watch.g.getWorldQuaternion(new THREE.Quaternion());
   camera.updateMatrixWorld(); camera.attach(watch.g);   // from here on it moves with your eyes
   const q1 = new THREE.Quaternion();
   watch.insp = { mode: 'fly', k: 0, from: watch.g.position.clone(), to: new V3(0, -0.005, -0.22), away: new V3(0.32, -0.3, -0.5), q0: watch.g.quaternion.clone(), q1, rx: 0.15, ry: -0.25 };
@@ -1079,36 +1066,25 @@ function checkpoints() {
 }
 
 /* ---------------- one frame ---------------- */
-const tmpV = new V3();
-let last = -1, clock = 0, prevPhase = '', obClock = 0;   // obClock: the obstacles' own time, which the pocket watch can stop
+let last = -1, clock = 0, obClock = 0;   // obClock: the obstacles' own time, which the pocket watch can stop
 // the pocket watch (js/watch.js): its time stop holds the rotors, pistons, spinning plates and laser grids where they are (a grid that is on stays on);
 // with the watch in hand (mouse wheel) left click stops them, right click runs you back up the shaft 3 s (the rope lets go). Not while looking at the watch, dead, or on the way out.
 function joinWatch() { if (window.SCF_WATCH) window.SCF_WATCH.join({ stop: true,
   snap: () => [S.p.x, S.p.y, S.p.z],
   load(a) { S.p.set(a[0], a[1], a[2]); S.v.set(0, 0, 0); },
   onRewind() { letGo(false); },
-  canUse: () => live && started && !watch.insp && !(S.dead > 0) && !S.turn && S.phase !== 'gone',
+  canUse: () => live && started && !watch.insp && !(S.dead > 0) && !S.turn && S.phase !== 'gone' && !exitPod.on && !ARR.lock,
 }); }
-function step(dt) {
-  clock += dt; S.t += dt;
-  if (!(window.SCF_WATCH && window.SCF_WATCH.frozen())) obClock += dt;
-  for (const ob of OBS) if (ob.tick) ob.tick(obClock);
-  for (const L of LASERS) L.tick(obClock);
-  S.since = (S.since || 0) + dt; if (S.dead <= 0 && window.SCF_STORY_REGEN) S.hp = window.SCF_STORY_REGEN(S.hp, 100, S.since, dt);   // Story difficulty: health comes back
-  S.inv = Math.max(0, S.inv - dt); S.hurt = Math.max(0, S.hurt - dt * 1.8); S.glitch = Math.max(0, S.glitch - dt * 1.6);
-  watchTick(dt);
-  if (window.SCF_WATCH && window.SCF_WATCH.frame(dt)) return;   // (being carried back by the watch: no walking, no falling)
-  if (S.turn) {   // on landing the head turns to the fuse panel (the screens are beside it); any mouse movement and it is yours again
-    S.turn.t += dt; let d = S.turn.yaw - S.yaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
-    const k = Math.min(1, dt * 3); S.yaw += d * k; S.pitch += (-0.04 - S.pitch) * k; if (S.turn.t > 1.4) S.turn = null;
-  }
-  if (watch.insp || (window.SCF_INSPECT && window.SCF_INSPECT.busy())) return;   // (a thing held up close: no walking, no falling)
-  dockTick(dt); arrTick(dt); boardTick(dt);
-  if (exitPod.on) return;   // (getting into the pod: it moves you)
-  if (collar.jig > 0) { collar.jig = Math.max(0, collar.jig - dt); collar.lever.rotation.x = Math.sin(collar.jig * 40) * 0.25 * collar.jig; }
-  if (S.dead > 0) { S.dead -= dt; S.black = Math.min(1, S.black + dt * 2); if (S.dead <= 0) respawn(); return; }
-  if (S.phase !== 'gone') S.black = Math.max(0, S.black - dt * 1.2);
-
+// Admin settings: Noclip / Free fly (js/save.js SCF_FLY), three times your running speed: through walls, plates and red light, with no rope.
+// Not in the pod's seat or on the way out. Going past the shut hatch opens it, so the shaft and the room work as always.
+function flyTick(dt) {
+  if (ARR.lock || S.phase === 'gone' || !window.SCF_FLY || !window.SCF_FLY(S.p, S.yaw, S.pitch, dt, S.v, RUN * 3)) return false;
+  S.ground = false; S.gMove = false; S.turn = null; if (H.phase) letGo(false);
+  if (walkable(S.p.x, S.p.z)) { S.okX = S.p.x; S.okZ = S.p.z; }   // (where the walls put you back if it is switched off outside them)
+  if (!S.hatchOpen && S.p.y < -3) { grappleReady(); openHatch(); }
+  return true;
+}
+function moveTick(dt) {
   // moving: walk on what is under you, steer in the air
   const fw = new V3(-Math.sin(S.yaw), 0, -Math.cos(S.yaw)), rt = new V3(Math.cos(S.yaw), 0, -Math.sin(S.yaw)), wish = new V3();
   if (keys.has('KeyW')) wish.add(fw); if (keys.has('KeyS')) wish.sub(fw); if (keys.has('KeyD')) wish.add(rt); if (keys.has('KeyA')) wish.sub(rt);
@@ -1134,13 +1110,35 @@ function step(dt) {
   // red light: hurts while it is on (it does not stop you)
   const cy = S.p.y + HH;
   for (const L of LASERS) if (L.on && Math.abs(L.y - cy) < HH + 0.05) { if (S.inv <= 0) { snd('zap'); } damage(20, null); }
+}
+function step(dt) {
+  clock += dt; S.t += dt;
+  if (!(window.SCF_WATCH && window.SCF_WATCH.frozen())) obClock += dt;
+  for (const ob of OBS) if (ob.tick) ob.tick(obClock);
+  for (const L of LASERS) L.tick(obClock);
+  S.since = (S.since || 0) + dt; if (S.dead <= 0 && window.SCF_STORY_REGEN) S.hp = window.SCF_STORY_REGEN(S.hp, 100, S.since, dt);   // Story difficulty: health comes back
+  S.inv = Math.max(0, S.inv - dt); S.hurt = Math.max(0, S.hurt - dt * 1.8); S.glitch = Math.max(0, S.glitch - dt * 1.6);
+  watchTick(dt);
+  if (window.SCF_WATCH && window.SCF_WATCH.frame(dt)) return;   // (being carried back by the watch: no walking, no falling)
+  if (S.turn) {   // on landing the head turns to the fuse panel (the screens are beside it); any mouse movement and it is yours again
+    S.turn.t += dt; let d = S.turn.yaw - S.yaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
+    const k = Math.min(1, dt * 3); S.yaw += d * k; S.pitch += (-0.04 - S.pitch) * k; if (S.turn.t > 1.4) S.turn = null;
+  }
+  if (watch.insp || (window.SCF_INSPECT && window.SCF_INSPECT.busy())) return;   // (a thing held up close: no walking, no falling)
+  dockTick(dt); arrTick(dt); boardTick(dt);
+  if (exitPod.on) return;   // (getting into the pod: it moves you)
+  if (collar.jig > 0) { collar.jig = Math.max(0, collar.jig - dt); collar.lever.rotation.x = Math.sin(collar.jig * 40) * 0.25 * collar.jig; }
+  if (S.dead > 0) { S.dead -= dt; S.black = Math.min(1, S.black + dt * 2); if (S.dead <= 0) respawn(); return; }
+  if (S.phase !== 'gone') S.black = Math.max(0, S.black - dt * 1.2);
+
+  const flown = flyTick(dt); if (!flown) moveTick(dt);
   checkpoints(); footTick();
 
   // where the story is
-  if (S.phase === 'fall' && S.p.y < -FLOOR + 3 && S.ground) { S.phase = 'room'; obj(S.done ? 'Get in the pod' : 'Pull the fuses', S.done ? undefined : (4 - S.pulled) + ' left'); if (!S.done) { say('Four fuses. Pull them.', 3); const pp = room.panel.getWorldPosition(new V3()); S.turn = { yaw: Math.atan2(-(pp.x - S.p.x), -(pp.z - S.p.z)), t: 0 }; } }
+  if (S.phase === 'fall' && S.p.y < -FLOOR + 3 && (S.ground || (flown && S.p.y > -FLOOR - 0.5 && Math.hypot(S.p.x, S.p.z) < R))) { S.phase = 'room'; obj(S.done ? 'Get in the pod' : 'Pull the fuses', S.done ? undefined : (4 - S.pulled) + ' left'); if (!S.done) { say('Four fuses. Pull them.', 3); const pp = room.panel.getWorldPosition(new V3()); if (!flown) S.turn = { yaw: Math.atan2(-(pp.x - S.p.x), -(pp.z - S.p.z)), t: 0 }; } }
   if (room.opening && room.doorT < 1) { room.doorT = Math.min(1, room.doorT + dt / 1.8); room.door.position.y = -FLOOR + room.doorT * 2.9; }
   if (S.done && S.redAmb < 1) { S.redAmb = Math.min(1, S.redAmb + dt * 0.6); if (!S.wentRed) { S.wentRed = true; goRed(); } }
-  if (S.phase !== 'gone' && S.p.y < -FLOOR - 2.5) leave();
+  if (S.phase !== 'gone' && !flown && S.p.y < -FLOOR - 2.5) leave();
   if (S.phase === 'gone') { S.white = Math.min(1, S.white + dt * 0.55); if (S.white >= 1 && !S.went) { S.went = true; afterBoard(); } }   // (user 2026-12-19: walking off the platform instead of boarding went to the old stair void, so Earthfall never played and nothing turned red; now it goes where the pod goes)
   // fuses sliding out
   for (const f of room.fuses) if (!f.out) f.led.material.emissiveIntensity = Math.sin(clock * 6) > 0 ? 3 : 0.4;
@@ -1179,7 +1177,6 @@ function render(dt) {
   fx.uniforms.uBlack.value = S.black; fx.uniforms.uWhite.value = S.white; fx.uniforms.uSpeed.value = sp; const inRoom = clamp((R + 0.5 - Math.hypot(S.p.x, S.p.z)) / 1.5, 0, 1); fx.uniforms.uRedAmb.value = S.redAmb * 0.35 * inRoom;
   bloom.strength = S.p.y < -FLOOR + 6 ? lerp(0.12, 0.55, inRoom) : 0.55;   // (out on the platform the room's glow does not wash over the space)
   if (wind) { wind.gn.gain.value = lerp(wind.gn.gain.value, 0.02 + sp * sp * 0.5 + (S.phase === 'gone' ? 0.4 : 0), Math.min(1, dt * 4)); wind.bp.frequency.value = 300 + sp * 900; }
-  if (master) master.gain.value = vol();
   // the HUD
   HP.update(dt, S.hp, 100); HP.show(S.phase !== 'gone'); HP.dim(S.dead > 0);
   const depth = Math.max(0, Math.round(-S.p.y));
@@ -1187,12 +1184,16 @@ function render(dt) {
   hud.style.opacity = showDepth ? '1' : '0'; if (showDepth) { const t = 'RELAY 0417  ·  ' + depth + ' M'; if (hud.textContent !== t) hud.textContent = t; }
   const tg = started && S.dead <= 0 && !watch.insp ? target() : null;
   if (window.Equip) { if (tg) { const q = tg.p.clone().project(camera); window.Equip.prompt((q.x * 0.5 + 0.5) * innerWidth, (-q.y * 0.5 + 0.5) * innerHeight); } else window.Equip.prompt(null); }
-  composer.render(dt);
+  if (!shown) { shown = true; drawAll(scene, () => composer.render(dt)); } else composer.render(dt);
 }
 
+// every shader built before the first picture, also those for when the pod's own lamps come on outside the room (js/firstlook.js)
+let warm = false, shown = false;
+const warming = prepare(renderer, scene, camera, [() => { const v = exitPod.g.visible; exitPod.g.visible = !v; return () => { exitPod.g.visible = v; }; }]).then(() => { warm = true; });
 function frame(now) {
   if (!live) return;   // (back out in the pod on the Moon Station page: the relay stops until you dock again)
   requestAnimationFrame(frame);
+  if (!warm && window.SCF_LOADING && window.SCF_LOADING.active) return;   // (still building the shaders)
   if (last < 0) last = now; const dt = clamp((now - last) / 1000, 0, 1 / 20); last = now;
   const loading = !!(window.SCF_LOADING && window.SCF_LOADING.active);
   const menu = !!(window.SCF_G && window.SCF_G.isOpen && window.SCF_G.isOpen());
@@ -1262,15 +1263,15 @@ window.__sat = {
   look(yaw, pitch) { S.yaw = yaw; S.pitch = pitch; },
   fire, letGo, step, keys,
 };
-if (window.SCF_LOADING && window.SCF_LOADING.hold) { /* the opening wait also covers the first frames (shaders being built) */ }
 if (!EMBED) {
   if (/[?&#]dock\b/.test(location.search + location.hash)) ARR.mode = 'pod';
+  if (window.SCF_LOADING) window.SCF_LOADING.hold(warming);
   joinPage(); requestAnimationFrame(frame);
 } else {
   // on the Moon Station page: built, shaders compiled out of sight, then waiting for the pod (js/podflight.js handOver)
   const SAT = window.SCF_SAT = { ready: false, entered: false };
   SAT.enter = function () {
-    if (SAT.entered) return; SAT.entered = true; live = true; window.__satLive = true; keys.clear();
+    if (SAT.entered) return; SAT.entered = true; live = true; window.__satLive = true; keys.clear(); if (ac) audio();
     if (started) {   // docking again (after flying off in the pod): the same arrival, back in the airlock; the relay is as you left it
       Object.assign(ARR, { t: 0, c1: false, sit: 0, lock: false }); exitPod.on = false; exitPod.board = 0; exitPod.shutSnd = exitPod.left = false;
       S.v.set(0, 0, 0); S.dead = 0; S.white = 0; S.went = false; S.check = { y: 0, collar: true }; S.phase = S.hatchOpen ? 'fall' : 'collar';
@@ -1282,6 +1283,5 @@ if (!EMBED) {
     try { window.dispatchEvent(new CustomEvent('scf:relay-inside')); } catch (e) {}
     last = -1; requestAnimationFrame(frame);
   };
-  const done = () => { SAT.ready = true; };
-  try { const pr = renderer.compileAsync ? renderer.compileAsync(scene, camera) : (renderer.compile(scene, camera), null); if (pr && pr.then) pr.then(done, done); else done(); } catch (e) { done(); }
+  warming.then(() => { SAT.ready = true; });
 }

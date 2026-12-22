@@ -46,7 +46,7 @@
   function controlsPage() {
     const li = (k, t) => '<li><kbd>' + k + '</kbd> ' + t + '</li>';
     const K = (id, d) => (window.SCF_KEYS ? SCF_KEYS.key(id) : d);   // the keys as set in Settings (js/settings.js)
-    return { t: 'Controls', html: '<ul class="keys">' + li([K('fwd', 'W'), K('left', 'A'), K('back', 'S'), K('right', 'D')].join(' '), 'walk') + li(K('run', 'Shift'), 'run') + li(K('jump', 'Space'), 'jump') + li(K('crouch', 'C'), 'crouch')
+    return { t: 'Controls', html: '<ul class="keys" data-realkeys>' + li([K('fwd', 'W'), K('left', 'A'), K('back', 'S'), K('right', 'D')].join(' '), 'walk') + li(K('run', 'Shift'), 'run') + li(K('jump', 'Space'), 'jump') + li(K('crouch', 'C'), 'crouch')
       + li(K('use', 'E'), 'pick up, use') + li('Mouse', 'look (click the picture first)') + (hasGun() ? li('Right click', 'size gun in hand: change size (big / small)') : '') + li('Wheel', 'switch what is in your right hand') + li(K('look', 'I'), 'look at what is in your hand, up close')
       + '<li><kbd class="gk">' + K('book', 'G') + '</kbd> this book, any time</li></ul>' };
   }

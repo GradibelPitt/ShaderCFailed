@@ -334,8 +334,30 @@ export function pistolSolid() {
   m.geometry.computeBoundingBox(); m.updateMatrixWorld(true); return m;
 }
 // is p inside the solid? (rays three ways; inside if most cross its surface an odd number of times)
-const _rc = new THREE.Raycaster(), DIRS = [new V3(1, 0, 0), new V3(0, 1, 0), new V3(0, 0, 1)];
-export function insideSolid(m, p) { if (!m.geometry.boundingBox.containsPoint(p)) return false; let odd = 0; for (const d of DIRS) { _rc.set(p, d); if (_rc.intersectObject(m, false).length % 2) odd++; } return odd >= 2; }
+// (only the triangles whose box the ray's own box meets are looked at closely: there are thousands of rays, and most of the pistol is
+// nowhere near any one of them)
+const _ray = new THREE.Ray(), _ta = new V3(), _tb = new V3(), _tc = new V3(), _at = new V3();
+function triBoxes(m) {
+  if (m.userData.boxes) return m.userData.boxes;
+  const P = m.geometry.attributes.position, n = P.count / 3, B = new Float32Array(n * 6);
+  for (let t = 0; t < n; t++) for (let k = 0; k < 3; k++) { const a = P.getComponent(t * 3, k), b = P.getComponent(t * 3 + 1, k), c = P.getComponent(t * 3 + 2, k); B[t * 6 + k] = Math.min(a, b, c); B[t * 6 + k + 3] = Math.max(a, b, c); }
+  return (m.userData.boxes = B);
+}
+// the distances at which the ray from p along d (not further than far) goes through m's surface
+function crossings(m, p, d, far) {
+  const B = triBoxes(m), P = m.geometry.attributes.position, out = [], E = 1e-5, L = Math.min(far, 10);
+  const x = p.x + d.x * L, y = p.y + d.y * L, z = p.z + d.z * L;
+  const x0 = Math.min(p.x, x) - E, x1 = Math.max(p.x, x) + E, y0 = Math.min(p.y, y) - E, y1 = Math.max(p.y, y) + E, z0 = Math.min(p.z, z) - E, z1 = Math.max(p.z, z) + E;
+  _ray.set(p, d);
+  for (let i = 0; i < B.length; i += 6) {
+    if (B[i] > x1 || B[i + 3] < x0 || B[i + 1] > y1 || B[i + 4] < y0 || B[i + 2] > z1 || B[i + 5] < z0) continue;
+    const v = i / 2; _ta.fromBufferAttribute(P, v); _tb.fromBufferAttribute(P, v + 1); _tc.fromBufferAttribute(P, v + 2);
+    if (_ray.intersectTriangle(_ta, _tb, _tc, false, _at)) { const s = p.distanceTo(_at); if (s <= far) out.push(s); }
+  }
+  return out;
+}
+const DIRS = [new V3(1, 0, 0), new V3(0, 1, 0), new V3(0, 0, 1)];
+export function insideSolid(m, p) { if (!m.geometry.boundingBox.containsPoint(p)) return false; let odd = 0; for (const d of DIRS) if (crossings(m, p, d, Infinity).length % 2) odd++; return odd >= 2; }
 // move every vertex of g that is inside m out to just past m's surface, by the shortest of a few ways out (straight back into the hand along
 // minus its normal, or along an axis); returns the indices moved
 function pressOut(g, m) {
@@ -343,11 +365,10 @@ function pressOut(g, m) {
   for (let i = 0; i < P.count; i++) {
     p.fromBufferAttribute(P, i); if (!insideSolid(m, p)) continue;
     n.fromBufferAttribute(N, i).normalize().negate();
-    let best = null, bd = null; _rc.far = 0.06;
-    for (const d of [n, DIRS[0], DIRS[2], DIRS[0].clone().negate(), DIRS[1].clone().negate(), DIRS[2].clone().negate()]) { _rc.set(p, d);   // (never up: skin is not pushed out onto a top face)
-      const x = _rc.intersectObject(m, false)[0]; const w = d === n ? 0.8 : 1.0;   // (a slight preference for straight back into the hand)
+    let best = null, bd = null;
+    for (const d of [n, DIRS[0], DIRS[2], DIRS[0].clone().negate(), DIRS[1].clone().negate(), DIRS[2].clone().negate()]) {   // (never up: skin is not pushed out onto a top face)
+      const at = crossings(m, p, d, 0.06), x = at.length ? { distance: Math.min(...at) } : null; const w = d === n ? 0.8 : 1.0;   // (a slight preference for straight back into the hand)
       if (x && (!best || x.distance * w < best.distance * (bd === n ? 0.8 : 1.0))) { best = x; bd = d.clone(); } }
-    _rc.far = Infinity;
     if (best) { p.addScaledVector(bd, best.distance + 0.0007); P.setXYZ(i, p.x, p.y, p.z); moved.push(i); }
   }
   P.needsUpdate = true; return moved;

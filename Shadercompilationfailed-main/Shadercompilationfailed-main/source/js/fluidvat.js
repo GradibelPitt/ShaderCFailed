@@ -9,6 +9,7 @@ export function loadStreamVAT(name, base = 'models/fluid/') {
   if (cache[name]) return cache[name];
   const get = (f, t) => fetch(base + f).then((r) => { if (!r.ok) throw new Error(f + ' ' + r.status); return t === 'json' ? r.json() : r.arrayBuffer(); });
   cache[name] = Promise.all([get(name + '.json', 'json'), get(name + '_r.bin'), get(name + '_c.bin')]).then(([m, rb, cb]) => {
+    if (rb.byteLength !== m.ns * m.nr * m.nf || cb.byteLength !== m.nr * m.nf * 2) throw new Error(name + ': wrong size');   // (a cut-off or stand-in file: the caller keeps its own shader)
     const tr = new THREE.Data3DTexture(new Uint8Array(rb), m.ns, m.nr, m.nf);
     tr.format = THREE.RedFormat; tr.type = THREE.UnsignedByteType; tr.minFilter = tr.magFilter = THREE.LinearFilter;
     tr.wrapS = THREE.RepeatWrapping; tr.wrapT = THREE.ClampToEdgeWrapping; tr.wrapR = THREE.RepeatWrapping; tr.unpackAlignment = 1; tr.needsUpdate = true;

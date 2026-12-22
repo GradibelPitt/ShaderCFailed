@@ -50,7 +50,7 @@
     try {
       if (!AC) { AC = new (window.AudioContext || window.webkitAudioContext)(); OUT = AC.createGain(); OUT.__scfOwn = true; OUT.connect(AC.destination); }
       if (AC.state === 'suspended') AC.resume();
-      OUT.gain.value = window.SCF_SETTINGS ? +window.SCF_SETTINGS.get('vol') : 1;
+      OUT.gain.value = window.SCF_SETTINGS && AC.destination instanceof AudioDestinationNode ? +window.SCF_SETTINGS.get('vol') : 1;   // (js/settings.js already puts the volume in front of the speakers; twice made these too quiet)
       return AC.state === 'running' ? AC : null;
     } catch (e) { return null; }
   }
@@ -210,7 +210,16 @@
   wrap('SCF_FLY', (f) => function (p, yaw, pitch, dt, vel, base) { if (f.apply(this, arguments)) return true; return !!p && walk(p, vel, dt); });
   wrap('SCF_PULL', (f) => function (S, p, dt, vel, h) { if (p && !OFF && !(st.ex && now() - st.exSeen < 1) && walk(p, vel, dt)) return true; return f.apply(this, arguments); });
   wrap('SCF_FLYIN', (f) => function (base) { const r = f.apply(this, arguments); if (r || !FIN) return r; const F = FIN; return auto(F, F.snap, F.load, null) ? { f: 0, s: 0, u: 0, sp: 0 } : null; });
-  (function count() { st.fid++; requestAnimationFrame(count); })();
+  // the scene stopped asking while you play on (a cutscene, a ride): after a second with no step the powers end and their picture goes too,
+  // instead of the cold blue, the muffled sound and the slots staying over it. A pause (the G book, a thing up close, Esc) changes nothing.
+  const away = () => !!document.pointerLockElement && now() - st.seen > 1 && !(window.SCF_G && window.SCF_G.isOpen && window.SCF_G.isOpen()) && !(window.SCF_INSPECT && window.SCF_INSPECT.busy && window.SCF_INSPECT.busy());
+  let awayN = 0;
+  (function count() {
+    st.fid++;
+    if (!H || !away()) awayN = 0;
+    else if (++awayN === 5) { endStop(true); endRewind(); st.hist = []; H.box.style.display = 'none'; H.stop.classList.remove('on'); }
+    requestAnimationFrame(count);
+  })();
 
   /* ---------------- the boss fight's muffle (fb_audio.js setMuffle): while time stands still every sound of the page goes dull ---------------- */
   const MF = [];

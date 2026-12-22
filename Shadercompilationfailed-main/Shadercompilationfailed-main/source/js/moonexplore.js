@@ -4,16 +4,15 @@
 //     Through it, a short passage in the rock and a small room: a bed, a desk with a green CRT (the orbit of RELAY 0417, and a line
 //     that says it is broadcasting), a photo of the playroom pool taped over the bed, and a steel locker.
 //     (There was an EVA helmet in the locker; the user had it taken out on 2026-12-08: the grapple is what the way on needs.)
-//  2. The light wall. Across the open end of the hall, where the floor meets the white platform, a thin sheet of light. Without the
-//     grapple launcher you cannot go through it: it glares and pushes you back (the car too), and a line says what is missing and where
-//     it is (backstage at the cinema). With it you walk out, and outside the gravity is the Moon's: you jump high and come down slowly.
+//  2. The light wall. Across the open end of the hall, where the floor meets the white platform, a thin sheet of light: you walk (or drive)
+//     through it, and outside the gravity is the Moon's: you jump high and come down slowly. (It used to stop you without the grapple
+//     launcher; since 2026-12-19 nothing on the Moon Station checks for it.)
 //  3. The gantry. At the far left end of the platform, past the cliff, look down: a maintenance gantry hangs off the platform's end,
-//     out over the Moon. Standing at the edge, a line tells you to fire the grapple at it (js/grapple.js, which needs the scene to call
-//     SCF_PULL: done here, from the walking code). Fall off and you come back where you last stood, nothing worse.
+//     out over the Moon. A ladder goes down to it (E at its top or its foot; see LAD). Fall off and you come back where you last stood.
 //  4. The pod. At the gantry's outer end, on a launch rail pointing out into space, a one-seat transfer pod. E boards it: this calls
 //     window.__moon.pod.start({ pos, dir, group }) (the piloted flight, js/podflight.js) and sends the window event 'scf:moonpod'
 //     ({ detail: { pos, dir, group } }) either way. window.__moon.mx = { pod: { pos, dir, group }, hasGrapple() } for other modules.
-// Hooks used by moonstation.js: grav(pos), ground(pos), clamp(pos), pull(dt), e(), frame(dt), and window.__mxWall(pos, m) from walkClamp.
+// Hooks used by moonstation.js: grav(pos), ground(pos), clamp(pos), pull(dt), e(), frame(dt).
 // Test: moonstation.html?hut (start at the crack), ?gantry (start at the platform's far end, grapple given), ?podend (on the gantry).
 export function initExplore(C) {
   const { THREE, scene, camera, P, CAR, SAVE, EYE, GRAV, XL, ZE, PZ1, XLP, cliffOut, cliffFace, walkClamp } = C;
@@ -21,7 +20,7 @@ export function initExplore(C) {
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
   const Q = new URLSearchParams(location.search);
   const LOWG = 1.62;   // the Moon's gravity, outside the light wall
-  const hasGrapple = () => !!(window.Equip && window.Equip.has('grapple'));   // what gets you through the light wall
+  const hasGrapple = () => !!(window.Equip && window.Equip.has('grapple'));   // (for other modules)
   const podActive = () => !!(window.__moon && window.__moon.pod && window.__moon.pod.active);
 
   /* ---------- small helpers ---------- */
@@ -158,7 +157,7 @@ export function initExplore(C) {
     mesh(place(bl, u0 + 0.68, 0.54, mw), CLOTH, hut);
     mesh(place(new THREE.BoxGeometry(0.34, 0.1, 0.55, 3, 2, 3), u1 - 0.24, 0.57, mw), SHEET, hut);
   }
-  function mergeAll(arr) { const pos = [], nor = [], idx = []; let off = 0; for (const g0 of arr) { const g = g0.index ? g0 : g0; const p = g.attributes.position, n = g.attributes.normal; for (let i = 0; i < p.count; i++) { pos.push(p.getX(i), p.getY(i), p.getZ(i)); nor.push(n.getX(i), n.getY(i), n.getZ(i)); } const ix = g.index ? g.index.array : [...Array(p.count).keys()]; for (const k of ix) idx.push(k + off); off += p.count; } const m = new THREE.BufferGeometry(); m.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); m.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); m.setIndex(idx); return m; }
+  function mergeAll(arr) { const pos = [], nor = [], idx = []; let off = 0; for (const g0 of arr) { const g = g0; const p = g.attributes.position, n = g.attributes.normal; for (let i = 0; i < p.count; i++) { pos.push(p.getX(i), p.getY(i), p.getZ(i)); nor.push(n.getX(i), n.getY(i), n.getZ(i)); } const ix = g.index ? g.index.array : [...Array(p.count).keys()]; for (const k of ix) idx.push(k + off); off += p.count; } const m = new THREE.BufferGeometry(); m.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); m.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); m.setIndex(idx); return m; }
   // the photo over the bed: the playroom's pool (your own memory, used to furnish this place), a print taped to the rock
   {
     const ph = canvasTex(200, 240, (g, w, h) => {
@@ -218,7 +217,6 @@ export function initExplore(C) {
   }
   drawCRT(0);
   // the locker: green-grey steel, a shelf, the door hinged on the passage side (shut)
-  const LOCK = { open: false, a: 0, door: null };
   const LK = { u0: uC + 0.75, u1: uC + 1.4, w0: -RW + 0.13, w1: -RW + 0.69, h: 1.9 };
   {
     const mu = (LK.u0 + LK.u1) / 2, mw = (LK.w0 + LK.w1) / 2, du = LK.u1 - LK.u0, dw = LK.w1 - LK.w0;
@@ -230,7 +228,6 @@ export function initExplore(C) {
     const hd = box(0.02, 0.14, 0.03, 0, 0, 0); hd.translate(-du + 0.06, 1.05, 0.035); door.add(new THREE.Mesh(hd, STEEL));
     const label = canvasTex(128, 48, (g, w, h) => { g.fillStyle = '#e9e4d2'; g.fillRect(0, 0, w, h); g.fillStyle = '#2a2a2a'; g.font = 'bold 18px Consolas, monospace'; g.fillText('EVA  01', 18, 31); });
     const lb = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.045), new THREE.MeshStandardMaterial({ map: label, roughness: 0.8 })); lb.position.set(-du / 2, 1.5, 0.022); door.add(lb);
-    LOCK.door = door;
   }
   // what stands in the room, for walking (u0, u1, w0, w1), and the shape of the rooms
   const OBST = [[uC + 0.55, uC + 2.55, RW - 1.05, RW], [uE - 0.66, uE, -1.0, 0.3], [LK.u0, LK.u1, -RW, LK.w1]];
@@ -277,14 +274,8 @@ void main(){
     const xa = XL - 100, xb = C.XR + 400;   // across the whole open end (the cliff and frames cover the ends)
     const g = new THREE.PlaneGeometry(xb - xa, 160, 1, 1); g.translate((xa + xb) / 2, 80, ZE); const lw = mesh(g, lwMat); lw.raycast = () => {}; lw.frustumCulled = false; lw.renderOrder = 5;
   }
-  const LW = { frost: 0, bumpT: 0, passT: 0, sideIn: P.pos.z > ZE };
-  // called from walkClamp (the car and you): without the grapple launcher, the light wall is a wall
+  const LW = { passT: 0 };
   // (user 2026-12-19: the light wall no longer checks for the grapple launcher; it is never a wall now, just light you walk through)
-  window.__mxWall = (pos, m) => {
-    return;
-    const lim = ZE + 0.6 + (m || 0);
-    if (pos.z < lim && pos.z > ZE - 40) { pos.z = lim; LW.bumpT = performance.now(); }
-  };
 
   /* ================= 3. the gantry ================= */
   const ZG = (ZE + PZ1) / 2, DY = -16, DX0 = XLP - 0.05, DX1 = XLP - 34, DHW = 1.25;   // its line (z), deck top (8 m below the slab's underside), how far it runs (x), half width
@@ -388,31 +379,19 @@ void main(){
     const sm = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.22), new THREE.MeshStandardMaterial({ map: sg, roughness: 0.7 })); sm.position.set(1.61, -1.1, 0); sm.rotation.y = Math.PI / 2; rail.add(sm);
   }
 
-  /* ---------- on-screen bits: the visor, the frost, the fade ---------- */
+  /* ---------- on-screen bits: the fade ---------- */
   const st = document.createElement('style');
-  st.textContent = '#mxfrost{position:fixed;inset:0;pointer-events:none;z-index:4;opacity:0;background-size:cover;mix-blend-mode:screen}'
-    + '#mxfade{position:fixed;inset:0;pointer-events:none;z-index:5;background:#000;opacity:0;transition:opacity .35s}';
+  st.textContent = '#mxfade{position:fixed;inset:0;pointer-events:none;z-index:5;background:#000;opacity:0;transition:opacity .35s}';
   document.head.appendChild(st);
-  const frostEl = document.createElement('div'); frostEl.id = 'mxfrost'; document.body.appendChild(frostEl);
   const fadeEl = document.createElement('div'); fadeEl.id = 'mxfade'; document.body.appendChild(fadeEl);
-  {
-    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 288; const g = cv.getContext('2d');
-    const gr = g.createRadialGradient(256, 144, 60, 256, 144, 300); gr.addColorStop(0, 'rgba(200,225,255,0)'); gr.addColorStop(0.55, 'rgba(200,225,255,.25)'); gr.addColorStop(1, 'rgba(230,245,255,.85)'); g.fillStyle = gr; g.fillRect(0, 0, 512, 288);
-    frostEl.style.backgroundImage = 'url(' + cv.toDataURL() + ')';
-  }
   const say = (t, s) => { if (window.Equip) window.Equip.say(t, s || 3); };
 
   /* ---------- sound: the light wall, the edge ---------- */
-  let ac = null, breath = null, nextBreath = 0;
+  let ac = null;
   function audio() {
     try {
       if (!ac) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; ac = new A(); }
       if (ac.state === 'suspended') ac.resume();
-      if (!breath) {
-        const n = ac.sampleRate * 2, b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
-        const s = ac.createBufferSource(); s.buffer = b; s.loop = true; const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 850; f.Q.value = 0.6;
-        const gn = ac.createGain(); gn.gain.value = 0; s.connect(f); f.connect(gn); gn.connect(ac.destination); s.start(); breath = { gn, f };
-      }
     } catch (e) { return null; }
     return ac;
   }
@@ -432,7 +411,7 @@ void main(){
   /* ---------- where you are ---------- */
   const outside = (p) => p.z < ZE || p.y < -4;                                  // past the light wall (the platform, the gantry)
   const onDeckXZ = (p) => p.x <= DX0 && p.x >= DX1 - 0.4 && Math.abs(p.z - ZG) <= DHW + 0.05;
-  let lastOK = P.pos.clone(), safe = null, deckSeen = false, inHut = false;
+  let lastOK = P.pos.clone(), safe = null, deckSeen = false;
   function grav(p) { return outside(p) ? LOWG : GRAV; }
   function ground(p) {
     if (p.y > -4) return 0;
@@ -442,14 +421,13 @@ void main(){
   function clampPos(p) {
     if (p.y <= -4) {   // under the platform: the gantry, or nothing
       if (onDeckXZ(p) && p.y < DY + 1.15) { p.z = clamp(p.z, ZG - DHW + 0.3, ZG + DHW - 0.3); p.x = clamp(p.x, DX1 + 0.3, DX0 - 0.3); }
-      inHut = false; return;
+      return;
     }
     const u = xP - p.x, w = p.z - ZH;
     if (u > 0 && Math.abs(w) < RW + 0.4 && u < uE + 1) {   // in the outcrop, the passage, the room
       if (hutOK(u, w)) lastOK.copy(p); else { const tx = p.x, tz = p.z; p.z = lastOK.z; if (hutOK(xP - tx, p.z - ZH)) p.x = tx; else { p.x = lastOK.x; p.z = tz; if (!hutOK(xP - p.x, p.z - ZH)) p.z = lastOK.z; } lastOK.copy(p); }
-      inHut = true; return;
+      return;
     }
-    inHut = false;
     if (Math.abs(w) < 7 && p.z > ZE) {   // in the hall, close to the crack: up to the rock itself, and in at the crack
       let minX = surfAt(w) + 0.35;
       if (Math.abs(w) < 1.75) minX = Math.max(minX, xP + 0.3);
@@ -520,23 +498,15 @@ void main(){
   function frame(dt) {
     t0 += dt;
     podMark();
-    if (window.__moon && !window.__moon.mx) window.__moon.mx = api;
     lwMat.uniforms.uTime.value = t0;
     // the CRT, a few times a second
     crtT += dt; if (crtT > 0.2 && camera.position.distanceTo(hut.position) < 40) { crtT = 0; drawCRT(t0); }
-    // the locker door swings
-    LOCK.a += ((LOCK.open ? 1 : 0) - LOCK.a) * Math.min(1, dt * 4); LOCK.door.rotation.y = -LOCK.a * 1.85;
     // inside the rock: the cliff's face would be in front of you in the passage, so it is not drawn; and the sun does not reach in
     const cu = xP - camera.position.x, cw = camera.position.z - ZH, inside = cu > -0.05 && Math.abs(cw) < RW + 0.5 && cu < uE + 1 && camera.position.y < 4;
     cliffFace.visible = !inside;
     const kSun = inside ? 0 : 1; sun.intensity = LIT.sun * kSun; earth.intensity = LIT.earth * kSun; hemi.intensity = inside ? 0.05 : LIT.hemi;
-    // the light wall: it glares as you come near it without the grapple; a shiver of light as you go through with it
-    const dz = P.pos.z - ZE, near = 0;   // (no glare: the wall lets everyone through, user 2026-12-19)
-    const carNear = 0;
-    const bumped = performance.now() - LW.bumpT < 120;
-    if (bumped) { if (LW.frost < 0.9) { blip('wall'); say('Area locked. Solve the cinema puzzle to unlock the area ahead.', 5); } LW.frost = 1; }
-    LW.frost = Math.max(near * 0.6, carNear, LW.frost - dt * 0.6);
-    frostEl.style.opacity = LW.frost.toFixed(3);
+    // the light wall: a shiver of light as you go through
+    const dz = P.pos.z - ZE;
     lwMat.uniforms.uNear.value = clamp(1 - Math.abs(dz) / 30, 0, 1);
     const out = outside(P.pos);
     if (out !== wasOut) { wasOut = out; if (Math.abs(dz) < 3) { LW.passT = 1; blip('seal'); } }
@@ -544,7 +514,7 @@ void main(){
     // (user 2026-12-19: no line at the platform's end about firing the grapple at the gantry any more: a ladder goes down there, see LAD)
     // the gantry: remember where you last stood; fall off and you are put back there
     if (P.ground && P.pos.y < -4 && onDeckXZ(P.pos)) { safe = P.pos.clone(); if (!deckSeen) { deckSeen = true; if (window.SCF_PROG) window.SCF_PROG.mark('moon.gantry'); } }
-    if (P.pos.y < DY - 24 && !podActive()) respawn();
+    if (P.pos.y < DY - 24 && !podActive() && !(window.SCF_NOCLIP && window.SCF_NOCLIP())) respawn();   // (not while flying about with Admin's Noclip)
     // the pod's lamp, ready
     POD.lamp.visible = Math.sin(t0 * 4) > -0.2;
     // the E over what you look at

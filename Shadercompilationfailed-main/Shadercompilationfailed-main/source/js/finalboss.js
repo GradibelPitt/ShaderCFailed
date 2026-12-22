@@ -1,4 +1,4 @@
-// The final boss: the Grafted Mother. A level of its own for now (finalboss.html); nothing leads here yet.
+// The final boss: THE KERNEL (finalboss.html). The Spire's link chair leads here (js/spire.js); its death leads to the ending (js/endingroute.js).
 // A round deck high among the megastructures (js/fb_world.js); the boss (js/fb_boss.js) stands in the middle on its column of cables:
 // a towering winged Phyrexian, porcelain and chrome over sinew, six blade wings, a halo crown (an original design; no tentacles).
 // THE BODY IS NOW THE CUBE (js/cubeboss.js): a great red and black cube of 26 small cubes hanging over the floor. To attack it comes
@@ -7,7 +7,7 @@
 // wing, head or eyes, read: a striking cube, the core.
 // You fight it in first person with a Phyrexian machine gun (js/phyrexgun.js, hold to fire), and a time-stop device: the mouse wheel (or 1 / 2) switches
 // between them; left click with the device stops everything but you for 5 s; then 60 s, counted from when the stop ends, to recharge.
-// Shift is a dodge (a dash with a moment of invulnerability). The music never stops.
+// Shift is a run; the right mouse button is a blink. The music never stops.
 // The fight (sizes after the soulslikes: a ~68 m deck, a boss ~44 m tall, attacks shown well before they land, the player dead in three
 // or four heavy hits, three heals):
 //  - Phase 1: X lasers (two crossed beams at ankle height sweeping, roaming or scissoring, their speed changing at random; jump them),
@@ -20,6 +20,7 @@
 // wings unfold; an orchestra (js/fb_audio.js). After a death you start again at once, without the entrance.
 'use strict';
 import * as THREE from 'three';
+import './lightcull.js';   // (each pixel skips the lamps that do not reach it: same picture, shorter shaders)
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -27,8 +28,6 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import './bloomguard.js';   // (a NaN pixel in the picture can no longer bloom into a black square over the view)
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { buildPistol, buildHands, GUN } from './towergun.js';
 import { createPhyrexGun, PHYREX } from './phyrexgun.js';   // the boss fight's machine gun (its own thread's module)
 import { buildArena, makeEnv, ARENA, ld } from './bossarena.js';   // the arena: its own thread's module (js/fb_world.js was the first one)
 import { buildBoss } from './cubeboss.js';   // the body: the red and black cube (js/fb_boss.js, the winged one, is no longer used here)
@@ -57,6 +56,7 @@ const BAL = {
 /* ================= renderer, scene ================= */
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', logarithmicDepthBuffer: true });
+const LOW = !!(window.SCF_QUALITY && window.SCF_QUALITY.low);   // a machine js/loading.js already found slow: fewer steps for the black hole, smaller shadow maps
 const pickPR = () => Math.min(window.devicePixelRatio || 1, Math.sqrt(2.2e6 / Math.max(1, innerWidth * innerHeight)), 1.5);
 renderer.setPixelRatio(pickPR()); renderer.setSize(innerWidth, innerHeight, false);
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.95;   // (replaced below by the arena's shared post settings when it has them)
@@ -66,7 +66,7 @@ const scene = new THREE.Scene(); scene.background = new THREE.Color(0x05070b);
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 9000); camera.rotation.order = 'YXZ';
 const FAR0 = camera.far;
 const env = makeEnv(renderer);
-const arena = buildArena(scene, env);
+const arena = buildArena(scene, env, LOW ? { steps: 64, shadow: 1024 } : {});
 const _preBoss = new Set(scene.children);
 const BS = buildBoss(scene, env);
 const BS_ADDED = scene.children.filter((o) => !_preBoss.has(o));   // (its shell, splinters and grid sheets: copied for the clones)
@@ -204,7 +204,9 @@ let WT = 0;   // world time: everything that is not you; stands still while time
 const frozen = () => S.ts > 0;
 // The pocket watch (your time stop, R) is found at the bottom of Relay 0417 (js/satellite.js, save key watch, item 'watch'); Admin's Unlock all items gives it too.
 // Without it the watch slot and the rewind slot are hidden, and R (time stop) and E (rewind) do nothing. ?watch on the address gives it for testing.
-const hasWatch = () => { try { const v = window.SCF_SAVE; if (!v || /[?&]watch\b/.test(location.search)) return true; const it = v.get('items'); return !!(v.get('watch') || v.get('allItems') || (Array.isArray(it) && it.includes('watch'))); } catch (e) { return true; } };
+// (every read of the save parses all of it: what the HUD asks every frame is looked up four times a second)
+const remembered = (f) => { let at = -1e9, v; return () => { const n = performance.now(); if (n - at > 250) { at = n; v = f(); } return v; }; };
+const hasWatch = remembered(() => { try { const v = window.SCF_SAVE; if (!v || /[?&]watch\b/.test(location.search)) return true; const it = v.get('items'); return !!(v.get('watch') || v.get('allItems') || (Array.isArray(it) && it.includes('watch'))); } catch (e) { return true; } });
 
 /* ================= effects ================= */
 function makeParticles(n, hot, cold, grav, size) {
@@ -336,13 +338,14 @@ const xMat = (r, g, b) => new THREE.MeshBasicMaterial({ color: new THREE.Color(r
 const sheetTex = (() => { const c = document.createElement('canvas'); c.width = 4; c.height = 64; const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 64); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 4, 64); return new THREE.CanvasTexture(c); })();
 const XH = 0.35;   // how high the beams run (a jump clears them as soon as your feet are off the floor: see XCLEAR)
 const XCLEAR = 0.18;
+const xSheet = new THREE.PlaneGeometry(170, 1.4);
 function makeX(kind, c, dur, warn) {
   const g = new THREE.Group(); g.position.set(c.x, XH, c.z); scene.add(g); const arms = [];
   for (let i = 0; i < 2; i++) {
     const a = new THREE.Group(); g.add(a);
     const core = new THREE.Mesh(xBox, xMat(2.4, 0.6, 0.3)); core.scale.set(170, 0.06, 0.06); a.add(core);
     const halo = new THREE.Mesh(xBox, xMat(0.4, 0.04, 0.02)); halo.scale.set(170, 0.22, 0.22); a.add(halo);
-    const sheet = new THREE.Mesh(new THREE.PlaneGeometry(170, 1.4), new THREE.MeshBasicMaterial({ map: sheetTex, color: new THREE.Color(0.3, 0.03, 0.01), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })); a.add(sheet);
+    const sheet = new THREE.Mesh(xSheet, new THREE.MeshBasicMaterial({ map: sheetTex, color: new THREE.Color(0.3, 0.03, 0.01), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })); a.add(sheet);
     arms.push({ a, core, halo, sheet });
   }
   const src = new THREE.Mesh(xBox, xMat(1.2, 0.25, 0.12)); scene.add(src);
@@ -491,26 +494,32 @@ let hmT = 0; function hitmark(core) { HUD.hm.style.opacity = '1'; HUD.hm.style.f
 HUD.vhsTc = Q(HUD.vhs, '.tc');
 Q(HUD.slots, '.bl').insertAdjacentHTML('beforeend', '<span class="pips"><i class="pip on"></i><i class="pip on"></i><i class="pip on"></i></span>');
 HUD.white = el('fbWhite');
+// its pieces, found once; text(): written only when it changes (what is on the page is not compared: in Chinese js/i18n.js has put its own words there)
+const HB = { fill: Q(HUD.boss, '.fill'), lag: Q(HUD.boss, '.lag'), ph: Q(HUD.boss, '.ph') }, HS = {};
+for (const k of ['gun', 'ts', 'bg', 'gd', 'rw', 'bl']) { const e = Q(HUD.slots, '.' + k); HS[k] = { e, cdn: Q(e, '.cdn'), bar: Q(e, '.bar') }; }
+Object.assign(HS, { bn: Q(HS.bg.e, '.bn'), pips: [...HS.bl.e.querySelectorAll('.pip')], prog: Q(HS.ts.e, '.prog'), hand: Q(HS.ts.e, '.hand') });
+const shown = new Map();
+function text(e, t, html) { if (shown.get(e) === t) return; shown.set(e, t); if (html) e.innerHTML = t; else e.textContent = t; }
 const PHP = createHPBar({ heals: false });   // your health: the shared bar, lower left (js/hpbar.js)
 function hudTick(dt) {
   S.hpShown = S.hpShown > S.hp ? Math.max(S.hp, S.hpShown - dt * 30) : S.hp;
   PHP.update(dt, S.hp, BAL.playerHP);
   B.hpShown = B.hpShown > B.hp ? Math.max(B.hp, B.hpShown - dt * 260) : B.hp;
-  Q(HUD.boss, '.fill').style.transform = `scaleX(${B.hp / BAL.bossHP})`; { const lock = B.state === 'transition' || cloneLock() || B.hidden || !!PLANE || (B.planes < PLANE_ORDER.length && B.hp <= BAL.bossHP * (PLANE_AT(B.planes) - 0.03) + 0.5); HUD.boss.classList.toggle('lock', lock); }
-  { const ph = Q(HUD.boss, '.ph'), t = 'PHASE ' + ['I', 'II', 'III'][B.phase - 1]; if (ph.textContent !== t) ph.textContent = t; } Q(HUD.boss, '.lag').style.transform = `scaleX(${B.hpShown / BAL.bossHP})`;
-  const gs = Q(HUD.slots, '.gun'), ts = Q(HUD.slots, '.ts'); gs.classList.toggle('on', S.slot === 0); ts.classList.toggle('on', S.slot === 1);
-  { const bg = Q(HUD.slots, '.bg'), has = hasBallgun(); bg.style.display = has ? '' : 'none'; if (has) { bg.classList.toggle('on', S.slot === 2); const n = window.SCF_BALLGUN ? String(window.SCF_BALLGUN.ammo()) : '0'; const c = Q(bg, '.bn'); if (c.textContent !== n) c.textContent = n; } }   // the ball launcher: how many balls in it
-  ts.style.display = hasWatch() ? '' : 'none'; Q(HUD.slots, '.rw').style.display = hasWatch() ? '' : 'none';
+  HB.fill.style.transform = `scaleX(${B.hp / BAL.bossHP})`; { const lock = B.state === 'transition' || cloneLock() || B.hidden || !!PLANE || (B.planes < PLANE_ORDER.length && B.hp <= BAL.bossHP * (PLANE_AT(B.planes) - 0.03) + 0.5); HUD.boss.classList.toggle('lock', lock); }
+  text(HB.ph, 'PHASE ' + ['I', 'II', 'III'][B.phase - 1]); HB.lag.style.transform = `scaleX(${B.hpShown / BAL.bossHP})`;
+  const ts = HS.ts.e, watch = hasWatch(); HS.gun.e.classList.toggle('on', S.slot === 0); ts.classList.toggle('on', S.slot === 1);
+  { const bg = HS.bg.e, has = hasBallgun(); bg.style.display = has ? '' : 'none'; if (has) { bg.classList.toggle('on', S.slot === 2); text(HS.bn, window.SCF_BALLGUN ? String(window.SCF_BALLGUN.ammo()) : '0'); } }   // the ball launcher: how many balls in it
+  ts.style.display = HS.rw.e.style.display = watch ? '' : 'none';
   { const act = S.ts > 0, cool = !act && S.tsCD > 0, k = act ? S.ts / BAL.tsDur : cool ? 1 - S.tsCD / BAL.tsCD : 1;
     ts.classList.toggle('act', act); ts.classList.toggle('cool', cool);
-    { const gd = Q(HUD.slots, '.gd'); gd.classList.toggle('on', !!S.shield); gd.classList.toggle('cool', !S.shield && (S.shieldCD || 0) > 0); }
-    { const bl = Q(HUD.slots, '.bl'), n = S.blinkN ?? BLINKP.max, kb = n >= BLINKP.max ? 1 : 1 - (S.blinkCD || 0) / BLINKP.cd; bl.classList.toggle('cool', n <= 0); bl.querySelectorAll('.pip').forEach((e, i) => e.classList.toggle('on', i < n)); Q(bl, '.bar').style.transform = `scaleX(${kb.toFixed(3)})`; }
+    { const gd = HS.gd.e; gd.classList.toggle('on', !!S.shield); gd.classList.toggle('cool', !S.shield && (S.shieldCD || 0) > 0); }
+    { const bl = HS.bl.e, n = S.blinkN ?? BLINKP.max, kb = n >= BLINKP.max ? 1 : 1 - (S.blinkCD || 0) / BLINKP.cd; bl.classList.toggle('cool', n <= 0); HS.pips.forEach((e, i) => e.classList.toggle('on', i < n)); HS.bl.bar.style.transform = `scaleX(${kb.toFixed(3)})`; }
     // the seconds left on each one that is recharging (and on the watch while your stop runs)
-    { const cdn = (el2, v) => { const t = v > 0 ? (v < 1 ? v.toFixed(1) : String(Math.ceil(v))) : ''; const c = Q(el2, '.cdn'); if (c.textContent !== t) c.textContent = t; };
-      cdn(ts, act ? S.ts : cool ? S.tsCD : 0); cdn(Q(HUD.slots, '.bl'), (S.blinkN ?? BLINKP.max) <= 0 ? S.blinkCD || 0 : 0); cdn(Q(HUD.slots, '.rw'), S.recallCD || 0); cdn(Q(HUD.slots, '.gd'), S.shield ? 0 : S.shieldCD || 0); }
-    { const rw = Q(HUD.slots, '.rw'), kr = 1 - (S.recallCD || 0) / RECALL.cd; rw.classList.toggle('cool', kr < 1); Q(rw, '.bar').style.transform = `scaleX(${kr.toFixed(3)})`; }
-    Q(ts, '.prog').setAttribute('stroke-dasharray', `${(k * 100).toFixed(1)} 100`);
-    { const W = HUD.wclk || (HUD.wclk = { t: 0, at: 0 }), now = performance.now() / 1000; if (W.at && !act) W.t += Math.min(0.1, now - W.at); W.at = now; Q(ts, '.hand').setAttribute('transform', `rotate(${Math.floor(W.t) % 60 * 6} 19 24)`); } }   // (ticks; stands still while time is stopped, user 2026-12-16)
+    { const cdn = (s, v) => text(s.cdn, v > 0 ? (v < 1 ? v.toFixed(1) : String(Math.ceil(v))) : '');
+      cdn(HS.ts, act ? S.ts : cool ? S.tsCD : 0); cdn(HS.bl, (S.blinkN ?? BLINKP.max) <= 0 ? S.blinkCD || 0 : 0); cdn(HS.rw, S.recallCD || 0); cdn(HS.gd, S.shield ? 0 : S.shieldCD || 0); }
+    { const rw = HS.rw.e, kr = 1 - (S.recallCD || 0) / RECALL.cd; rw.classList.toggle('cool', kr < 1); HS.rw.bar.style.transform = `scaleX(${kr.toFixed(3)})`; }
+    HS.prog.setAttribute('stroke-dasharray', `${(k * 100).toFixed(1)} 100`);
+    { const W = HUD.wclk || (HUD.wclk = { t: 0, at: 0 }), now = performance.now() / 1000; if (W.at && !act) W.t += Math.min(0.1, now - W.at); W.at = now; HS.hand.setAttribute('transform', `rotate(${Math.floor(W.t) % 60 * 6} 19 24)`); } }   // (ticks; stands still while time is stopped, user 2026-12-16)
   if (hmT > 0) { hmT -= dt; if (hmT <= 0) HUD.hm.style.opacity = '0'; }
   if (S.msgT > 0) { S.msgT -= dt; if (S.msgT <= 0) HUD.msg.style.opacity = '0'; }
   if (S.subT > 0) { S.subT -= dt; if (S.subT <= 0) HUD.sub.style.opacity = '0'; }
@@ -520,7 +529,7 @@ function hudTick(dt) {
 }
 
 /* ================= in your hands: the machine gun (js/phyrexgun.js), and the time-stop device ================= */
-const VM = { scene: new THREE.Scene(), cam: (() => { const c = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.01, 10); c.userData.fovUser = false; return c; })(), rig: new THREE.Group(), ready: false, shells: [] };
+const VM = { scene: new THREE.Scene(), cam: (() => { const c = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.01, 10); c.userData.fovUser = false; return c; })(), rig: new THREE.Group() };
 VM.scene.add(VM.cam); VM.cam.add(VM.rig);
 const VL = { hemi: new THREE.HemisphereLight(0x5a6c90, 0x1a0806, 0.6), key: new THREE.DirectionalLight(0xff4a30, 1.2), sky: new THREE.DirectionalLight(0xa8c0ff, 0.5), muz: new THREE.PointLight(0xffb070, 0, 1.6, 2), dev: new THREE.PointLight(0x80d8ff, 0, 0.8, 2) };
 for (const k in VL) VM.scene.add(VL[k]); VL.muz.position.set(0.08, -0.05, -0.42); VM.cam.add(VL.muz); VL.dev.position.set(0.09, -0.04, -0.2); VM.cam.add(VL.dev);
@@ -529,19 +538,6 @@ VM.scene.environment = env; VM.scene.environmentIntensity = 0.35;
   // a guard before the bloom: any NaN pixel (a degenerate normal somewhere) would be smeared by it into a black square
   composer.insertPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main(){ vec4 c = texture2D(tDiffuse, vUv); if (!(c.r >= 0.0 && c.r < 6e4) || !(c.g >= 0.0 && c.g < 6e4) || !(c.b >= 0.0 && c.b < 6e4)) c = vec4(0.0, 0.0, 0.0, 1.0); gl_FragColor = c; }' }), 2); }
-const BASE = { x: 0.070, y: -0.060, z: -0.190, rx: 0.04, ry: 0.06 };
-const flashTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.translate(64, 64);
-  for (let i = 0; i < 7; i++) { g.rotate(TAU / 7 + Math.random() * 0.3); const r = g.createLinearGradient(0, 0, 60, 0); r.addColorStop(0, 'rgba(255,240,200,1)'); r.addColorStop(1, 'rgba(255,140,40,0)'); g.fillStyle = r; g.beginPath(); g.moveTo(0, -5); g.lineTo(58 * (0.6 + Math.random() * 0.4), 0); g.lineTo(0, 5); g.fill(); }
-  const r2 = g.createRadialGradient(0, 0, 0, 0, 0, 30); r2.addColorStop(0, 'rgba(255,250,230,1)'); r2.addColorStop(1, 'rgba(255,160,60,0)'); g.fillStyle = r2; g.beginPath(); g.arc(0, 0, 30, 0, TAU); g.fill(); return new THREE.CanvasTexture(c); })();
-VM.flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTex, color: new THREE.Color(1.8, 1.3, 0.8), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); VM.flash.visible = false;
-const shellGeo = (() => { const g = new THREE.CylinderGeometry(0.0049, 0.0049, 0.019, 14); g.rotateZ(Math.PI / 2); return g; })(), shellMat = new THREE.MeshStandardMaterial({ color: 0xb08a3a, metalness: 1, roughness: 0.3 });
-if (false) new GLTFLoader().loadAsync('models/right.glb').then(async (gR) => {   // the tower's pistol, no longer used here (kept for reference)
-  const gL = await new GLTFLoader().loadAsync('models/left.glb');
-  const Bp = buildPistol(true), H = buildHands(gR, gL); VM.P = Bp; VM.H = H;
-  const gunRig = new THREE.Group(); gunRig.add(Bp.group); gunRig.add(H.group); VM.rig.add(gunRig); VM.gun = gunRig;
-  Bp.group.add(VM.flash); VM.flash.position.set(0, GUN.boreY, -0.215); VM.flash.scale.setScalar(0.09);
-  VM.ready = true;
-}).catch((e) => console.warn('hands', e));
 // the machine gun (js/phyrexgun.js): its own model, hands, fire, reload and sound; hits are worked out here (fire(shot))
 const PG = createPhyrexGun(THREE, { camera, vmScene: VM.scene, worldScene: scene, audio: () => ({ ac: AU.ac, out: AU.sfx, verb: AU.verb }) });
 VM.rig.add(PG.root);
@@ -583,15 +579,11 @@ function vmTick(dt, t) {
   VM.run = lerp(VM.run || 0, run, Math.min(1, dt * 6));
   const bob = P.bob * Math.PI * 2 / 1.44, bk = clamp(hs / 2, 0, 1);
   S.kick = Math.max(0, S.kick - dt * 9); S.slide = Math.max(0, S.slide - dt * 16);
-  let x = BASE.x + swayX * 0.6 + Math.sin(bob * 0.5) * 0.006 * bk, y = BASE.y - swayY * 0.4 - Math.abs(Math.cos(bob * 0.5)) * 0.006 * bk - VM.run * 0.05, z = BASE.z + S.kick * 0.035;
-  let rx = BASE.rx + S.kick * 0.22 - VM.run * 0.55, ry = BASE.ry + swayX * 1.5 + VM.run * 0.3, rz = -swayX * 1.2 + VM.run * 0.25;
   // switching: the one in hand goes down, the other comes up; healing: lowered
   let low = 0;
   if (S.swap >= 0) { S.swap += dt; const k = S.swap / 0.36; if (k < 0.5) low = ease(k * 2); else { if (S.slot !== S.swapTo) { S.slot = S.swapTo; } low = 1 - ease((k - 0.5) * 2); } if (k >= 1) S.swap = -1; }
   if (S.draw >= 0) { S.draw += dt / 0.6; low = Math.max(low, 1 - ease(S.draw)); if (S.draw >= 1) S.draw = -1; }
   if (S.heal >= 0) low = Math.max(low, Math.sin(clamp(S.heal / BAL.healTime, 0, 1) * Math.PI) * 0.8);
-  y -= low * 0.22; rx -= low * 0.9;
-  if (VM.ready) VM.gun.visible = S.slot === 0;
   DEV.g.visible = S.slot === 1;
   ballView(S.slot === 2, low, swayX, swayY, bob, bk);
   if (S.slot === 1) { DEV.g.position.set(0.09 + swayX * 0.6, -0.075 - swayY * 0.4 - low * 0.2 - Math.abs(Math.cos(bob * 0.5)) * 0.006 * bk, -0.2); DEV.g.rotation.set(0.35 - low * 0.8 - VM.run * 0.4, -0.35 + swayX * 1.5, 0.15 - swayX); }
@@ -602,22 +594,6 @@ function vmTick(dt, t) {
     // aiming: the view closes in (the entrance sets its own fov; only touched in the fight)
     if (S.mode !== 'intro' && S.mode !== 'title') { const f = 2 * Math.atan(Math.tan((70 + 14 * (S.blinkFx || 0)) * Math.PI / 360) / PG.zoom) * 180 / Math.PI; if (Math.abs(camera.fov - f) > 0.01) { camera.fov = f; camera.updateProjectionMatrix(); } }
     HUD.xh.style.opacity = String(1 - clamp((PG.ads - 0.3) / 0.4, 0, 1)); }
-  if (!VM.ready) return;
-  const LH = VM.H.gL, mag = VM.P.mag; LH.position.set(0, 0, 0); mag.position.set(0, 0, 0); mag.visible = true;
-  if (S.reload >= 0) {
-    S.reload += dt; const r = S.reload, D = S.reloadEmpty ? 1.75 : 1.45;
-    const tilt = ease(r / 0.25) * (1 - ease((r - D + 0.3) / 0.3)); rz += tilt * 0.45; rx += tilt * 0.18; y += tilt * 0.015;
-    if (r > 0.2 && !S.r1) { S.r1 = true; SND.magOut(); }
-    if (r > 0.2 && r < 0.9) { mag.position.y = -ease((r - 0.2) / 0.25) * 0.2; mag.visible = r < 0.5; }
-    const away = ease((r - 0.15) / 0.3) * (1 - ease((r - 0.75) / 0.3)); LH.position.set(-0.04 * away, -0.16 * away, 0.05 * away);
-    if (r > 0.6 && r < 1.05) { mag.visible = true; mag.position.y = -(1 - ease((r - 0.6) / 0.45)) * 0.16; }
-    if (r > 1.05 && !S.r2) { S.r2 = true; SND.magIn(); }
-    if (S.reloadEmpty && r > D - 0.4 && !S.r3) { S.r3 = true; SND.slideRel(); S.slideLock = false; }
-    if (r >= D) { S.reload = -1; S.r1 = S.r2 = S.r3 = false; S.mag = MAG; S.slideLock = false; }
-  }
-  VM.gun.position.set(x, y, z); VM.gun.rotation.set(rx, ry, rz);
-  VM.P.slide.position.z = Math.max(S.slide, S.slideLock ? 0.85 : 0) * 0.026;
-  for (let i = VM.shells.length - 1; i >= 0; i--) { const s = VM.shells[i]; s.t += dt; s.v.y -= 9.8 * dt; s.m.position.addScaledVector(s.v, dt); s.m.rotation.x += s.w.x * dt; s.m.rotation.y += s.w.y * dt; s.m.rotation.z += s.w.z * dt; if (s.t > 0.7) { VM.cam.remove(s.m); VM.shells.splice(i, 1); } }
 }
 
 /* ================= the boss ================= */
@@ -785,7 +761,7 @@ const GIANT = { grow: 1.8, scale: 3, turn: 0.4, warn: 0.75, tip: 0.6, settle: 0.
 const GHALF = 1.5 * (BS.CUBE.S + BS.CUBE.SEAM);   // half the shut cube's width, at scale 1
 const stripMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 0.08, 0.04), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
 const stripGeo = (() => { const g = new THREE.PlaneGeometry(1, 1); g.rotateX(-Math.PI / 2); return g; })();
-const _gq = new THREE.Quaternion(), _gq2 = new THREE.Quaternion(), _gq3 = new THREE.Quaternion(), _gv = new V3(), _gv2 = new V3(), _gup = new V3(0, 1, 0), _ge = new THREE.Euler();
+const _gq = new THREE.Quaternion(), _gq2 = new THREE.Quaternion(), _gq3 = new THREE.Quaternion(), _gv = new V3(), _gup = new V3(0, 1, 0), _ge = new THREE.Euler();
 // the cube's own turn, as js/cubeboss.js sets it each frame (so it can be undone)
 const rootQ = (out) => out.setFromEuler(_ge.set(0.42 + Math.sin(WT * 0.23) * 0.07, WT * (B.phase > 1 ? 0.2 : 0.11), 0.30 + Math.sin(WT * 0.19 + 1) * 0.06, 'YXZ'));
 const giantA = (g) => GHALF * K * g;   // half its width now
@@ -868,7 +844,7 @@ const CLONE = { n: 9, hp: 90, hpReal: 180, tiers: [[5, 66, 24, 0], [3, 42, 68, 0
   }
 }
 function cloneShow(f, v) { f.alive = v; f.burst = false; f.hp = CLONE.hp; f.dieT = null; for (const o of f.parts) o.visible = v; }
-const _cm = new THREE.Matrix4(), _cp = new V3(), _cq = new THREE.Quaternion(), _cs = new V3();
+const _cp = new V3(), _cq = new THREE.Quaternion(), _cs = new V3();
 function cloneMirror() {   // after BS.update: each false one takes the real one's pose, moved to its place and scaled by its own S
   const src = CLONE.src, C = B.clone; if (!C) return; const frozen = C.leg === 'end';
   const rc = frozen ? C.rc : BS.ROOT.getWorldPosition(_cr);
@@ -970,7 +946,7 @@ function later(dt, fn) { EV.push({ at: WT + dt, fn }); }
 function evTick() { for (let i = 0; i < EV.length; i++) if (WT >= EV[i].at) { const e = EV[i]; EV.splice(i, 1); i--; e.fn(); } }
 
 function chooseAttack() {
-  const p2 = B.phase > 1, d = Math.hypot(P.pos.x, P.pos.z), alive = drones.filter((x) => x.dead < 0).length;
+  const p2 = B.phase > 1, d = Math.hypot(P.pos.x, P.pos.z);
   const opts = [
     ['slam', d < 28 ? 3 : 1.2], ['xspin', 1.7], ['xroam', 1.3], ['xscissor', p2 ? 1.4 : 0.8], ['feathers', 1.5], ['sweep', p2 ? 1.8 : 0.8], ['blink', B.blinkCD <= 0 ? (p2 ? 1.6 : 1.1) : 0], ['giant', (B.giantCD ?? 20) <= 0 ? (B.phase === 3 ? 4 : p2 ? 1.4 : 1.0) : 0],
     ['drones', 0]   /* no drones in this fight (the user's call) */, ['drag', 0],   // never by chance: see planeDue()
@@ -1117,7 +1093,7 @@ const DTH = (() => {
   }
   return { im, shafts, cubes: [] };
 })();
-const _dm = new THREE.Matrix4(), _dq = new THREE.Quaternion(), _dq2 = new THREE.Quaternion(), _dv = new V3(), _ds = new V3(), _dup = new V3(0, 1, 0);
+const _dm = new THREE.Matrix4(), _dq = new THREE.Quaternion(), _dup = new V3(0, 1, 0);
 const D_RISE = 2.5, D_BURST = 6.5;   // when the pieces come loose, when it bursts
 function deathClear() { DTH.im.visible = false; for (const m of DTH.shafts) m.visible = false; DTH.cubes = []; HUD.white.style.opacity = '0'; }
 function deathTick(dt) {
@@ -1271,7 +1247,7 @@ function makeAnchors() {
     anchors.push({ g, ax, k, hp: BAL.anchorHP, dead: false, y0: y, ph: Math.random() * TAU });
   }
 }
-function clearAnchors() { for (const a of anchors) scene.remove(a.g); anchors.length = 0; }
+function clearAnchors() { for (const a of anchors) { scene.remove(a.g); a.g.traverse((o) => { if (o.isInstancedMesh) { o.geometry.dispose(); o.dispose(); } }); } anchors.length = 0; }   // (each one's small cubes are its own copy: given back to the graphics card)
 function anchorTick(a, dt) {
   // a broken anchor shrinks away, but its light stays in the scene (at nothing) until you leave the plane: taking a light out changes
   // every shader in view, and the graphics card would stall to rebuild them all on each anchor you break
@@ -1285,7 +1261,7 @@ function hurtAnchor(a, p) {
     if (PLANE && PLANE.patchBroken) { try { PLANE.patchBroken(left, anchors.length); } catch (e) {} }
     if (left === 0) { S.plane.done = true; later(0.8, () => startTrans('out')); } }
 }
-function anchorHud() { const left = anchors.filter((x) => !x.dead).length; HUD.anch.innerHTML = `ANCHORS ${anchors.length - left} / ${anchors.length}<br><span style="font-size:11px;opacity:.7">break the anchors to tear your way out</span>`; HUD.anch.style.opacity = PLANE ? '1' : '0'; }
+function anchorHud() { const left = anchors.filter((x) => !x.dead).length; text(HUD.anch, `ANCHORS ${anchors.length - left} / ${anchors.length}<br><span style="font-size:11px;opacity:.7">break the anchors to tear your way out</span>`, true); HUD.anch.style.opacity = PLANE ? '1' : '0'; }
 function startDrag() {
   const te = freeTent().sort((a, b) => a.tipP.distanceTo(P.pos) - b.tipP.distanceTo(P.pos))[0] || WINGS[0];
   te.mode = 'grab'; te.t = 0; te.wind = 1.7; te.from = null; SND.roar(headW(), false); B.flare = 2; B.grabT = te;
@@ -1336,7 +1312,7 @@ function exitPlane(won) {
   clearHazards(); clearAnchors(); HUD.anch.style.opacity = '0';
   arena.root.visible = true; bossVisible(true);
   for (const te of WINGS) { te.mode = 'idle'; te.t = 0; te.glow.visible = false; te.from = null; idleTip(te, te.tipP); }
-  const a = Math.atan2(P.pos.x, P.pos.z) || 0; P.pos.set(Math.sin(B.yaw) * 27, 0, Math.cos(B.yaw) * 27); P.yaw = B.yaw; P.vel.set(0, 0, 0);
+  P.pos.set(Math.sin(B.yaw) * 27, 0, Math.cos(B.yaw) * 27); P.yaw = B.yaw; P.vel.set(0, 0, 0);
   B.dragCD = BAL.dragCD; B.state = 'fight'; B.next = won ? BAL.staggerTime + 1 : 2;
   if (won && B.planes >= PLANE_ORDER.length && !B.regenDone) { startRegen(); return; }   // back from the last plane: it mends itself at once (no exposed core first: it could die before it mended)
   if (won) { B.stagger = BAL.staggerTime; showMsg('CORE EXPOSED', '', 2.5); showSub('Shoot the core: double damage', BAL.staggerTime); SND.roar(headW(), false); }
@@ -1357,11 +1333,11 @@ function planeTick(dt) {
 }
 /* ================= firing ================= */
 const raySphere = (o, dir, c, r) => { const oc = o.clone().sub(c), b = oc.dot(dir), cc = oc.lengthSq() - r * r, h = b * b - cc; if (h < 0) return -1; const t = -b - Math.sqrt(h); return t > 0 ? t : (-b + Math.sqrt(h) > 0 ? 0 : -1); };
-function rayCylOut(o, d, R) { const a = d.x * d.x + d.z * d.z, b = 2 * (o.x * d.x + o.z * d.z), c = o.x * o.x + o.z * o.z - R * R, h = b * b - 4 * a * c; if (h < 0 || a < 1e-9) return Infinity; const t = (-b - Math.sqrt(h)) / (2 * a); return t > 0 ? t : Infinity; }
+
 // The ball launcher (js/ballgun.js, user 2026-12-14: usable here, with more damage; the wheel takes it out if you carry it). Slot 2.
 // A ball is BALL_MUL rounds of the machine gun on THE KERNEL (the plane marks still hold, as for the gun); a drone or a false copy dies of one.
 const BALL_MUL = 10;
-const hasBallgun = () => { try { const v = window.SCF_SAVE; if (!v) return false; const it = v.get('items'); return !!(v.get('allItems') || (Array.isArray(it) && it.includes('ballgun'))); } catch (e) { return false; } };
+const hasBallgun = remembered(() => { try { const v = window.SCF_SAVE; if (!v) return false; const it = v.get('items'); return !!(v.get('allItems') || (Array.isArray(it) && it.includes('ballgun'))); } catch (e) { return false; } });
 let BGV = null;
 function ballView(on, low, swayX, swayY, bob, bk) {   // held low on the right, funnel ahead, like the watch is held
   if (!BGV) { if (!on || !window.SCF_BALLGUN) return; BGV = new THREE.Group(); const m = window.SCF_BALLGUN.model(THREE); BGV.add(m); BGV.scale.setScalar(0.34); m.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; } }); VM.rig.add(BGV); }
@@ -1411,8 +1387,6 @@ function fire(shot) {   // one round from the machine gun: a ray (spread already
   else if (hit && hit.kind === 'anchor') hurtAnchor(hit.a, p);
   else if (best < 299) { SPK.emit(p, 7, 3); SND.ricochet(p); }
 }
-function startReload() { if (S.dead >= 0) return; PG.reload(); }
-function ejectShell() { if (!VM.ready) return; const m = new THREE.Mesh(shellGeo, shellMat); VM.cam.add(m); const port = VM.P.group.localToWorld(new V3(0.012, 0.012, -0.13)); VM.cam.worldToLocal(port); m.position.copy(port); VM.shells.push({ m, v: new V3(rnd(0.9, 1.3), rnd(1.1, 1.6), rnd(-0.1, 0.25)), w: new V3(rnd(-20, 20), rnd(-20, 20), rnd(-20, 20)), t: 0 }); }
 
 /* ================= time stop ================= */
 function useTimeStop() {
@@ -1435,12 +1409,6 @@ function tsTick(rdt) {
   S.stopK = lerp(S.stopK, S.ts > 0 || S.bossTS > 0 ? 1 : 0, 1 - Math.exp(-rdt * 10));
   S.stopY = lerp(S.stopY || 0, S.bossTS > 0 && !(S.ts > 0) ? 1 : S.ts > 0 ? 0 : S.stopY || 0, 1 - Math.exp(-rdt * 10)); grade.uniforms.uYel.value = S.stopY;
   S.tsWave += rdt * 1.6; grade.uniforms.uStop.value = S.stopK; grade.uniforms.uWave.value = S.tsWave;
-}
-function dodge() {
-  if (S.mode !== 'fight' || S.dead >= 0 || S.dodge >= 0 || S.dodgeCD > 0 || S.heal >= 0 || !P.ground) return;
-  let fw = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), st = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0); if (!fw && !st) fw = -1;   // no direction held: a step back
-  const sy = Math.sin(P.yaw), cy = Math.cos(P.yaw); S.dodgeDir.set(-sy * fw + cy * st, 0, -cy * fw - sy * st).normalize();
-  S.dodge = 0; S.dodgeCD = DODGE.dur + DODGE.cd; S.inv = Math.max(S.inv, DODGE.inv); S.dodgeTilt = st; SND.dodge();
 }
 // F: you blink to the floor where you are looking (the crosshair's ray to the floor, at most BLINKP.range away; looking level or up,
 // that far straight ahead). If the spot is not floor you can stand on (the pillar, past an edge, a wall in a plane) it comes back
@@ -1499,7 +1467,7 @@ function rewindTick(dt) {
 // stays lit (the glow it has when hit); light all nine of one side of the big cube and it gives you BAL.healAmt back, then that side
 // goes dark again. When your stop ends whatever is lit goes out. (js/cubeboss.js is not touched: this only keeps its own hit glow up.)
 const LIT = { on: new Map(), fade: 0, flashT: 0, face: '' };
-const _rq = new THREE.Quaternion(), _ln = new V3(), _ax = new V3(), _pq = new THREE.Quaternion();
+const _ln = new V3(), _ax = new V3();
 const AX = [['x', 0], ['y', 1], ['z', 2]];
 // the big cube's sides as they stand now, from where its small cubes are: the normal of each axis and the spacing of the cubes
 const FN = [new V3(), new V3(), new V3()], FSP = [2, 2, 2];
@@ -1530,7 +1498,7 @@ function litTick(dt) {
   for (const v of LIT.on.values()) { const c = BS.cubes[v.idx]; if (!c) continue; v.t += dt; const big = LIT.face === v.f ? LIT.flashT : 0; c.heat = Math.max(c.heat, (0.55 + 0.45 * Math.max(0, 1 - v.t * 4) + big * 0.45) * (1 - LIT.fade)); }
   // the count while your stop runs
   const show = S.ts > 0 && !PLANE && S.mode === 'fight'; HUD.lit.style.opacity = show ? '1' : '0';
-  if (show) { const t = `HEAL ${litBest()} / 9 <small>light one whole side of it</small>`; if (HUD.lit.innerHTML !== t) HUD.lit.innerHTML = t; }
+  if (show) text(HUD.lit, `HEAL ${litBest()} / 9 <small>light one whole side of it</small>`, true);
 }
 function swapTo(slot) { if (slot === 1 && !hasWatch()) return; if (slot === 2 && !hasBallgun()) return; if (slot === S.slot && S.swap < 0) return; if (PG.reloading || S.heal >= 0) return; PG.fireUp(); PG.aimUp(); S.swapTo = slot; S.swap = 0; SND.swap(); }
 
@@ -1745,6 +1713,7 @@ function toggleTP() { if (S.mode === 'intro' || S.mode === 'title') return; TP.o
 
 /* ================= being hurt, healing, dying ================= */
 function damage(n, from, inv) {
+  if (B.state === 'dead') return;   // it is dead: a shockwave or a bolt still on its way can no longer kill you and take the win back
   if (S.dead >= 0 || S.mode !== 'fight' || S.inv > 0 || S.rw) return;   // (nothing touches you while you rewind: E)
   if (window.SCF_INFHP && window.SCF_INFHP()) return;   // Admin settings: Unlimited health
   if (S.shield) { breakShield(); return; }   // Q: the shield takes this hit whole, from wherever it comes
@@ -1752,7 +1721,6 @@ function damage(n, from, inv) {
   S.hp -= n; S.hurtT = 1; S.inv = inv == null ? 0.6 : inv; S.shake = Math.max(S.shake, 1.0); SND.hurt();
   if (S.hp <= 0) { S.hp = 0; S.dead = 0; S.mode = 'dead'; showMsg('<span style="color:#b8201a;letter-spacing:.5em">YOU DIED</span>', '', 3.2); }
 }
-function heal() { if (S.heals <= 0 || S.heal >= 0 || S.hp >= BAL.playerHP || S.dead >= 0 || S.reload >= 0 || S.swap >= 0) return; S.heal = 0; S.heals--; S.healed = false; }
 // a rewind cut short (dragged into a plane, out of one, a restart): its tape effect goes with it
 function rwCancel() { if (S.rw) { P.vel.set(0, 0, 0); } S.rw = null; HUD.vhs.classList.remove('on'); if (!(PLANE && PLANE.glitch)) grade.uniforms.uGlitch.value = 0; }
 function resetFight() {
@@ -1807,16 +1775,18 @@ function introTick(dt) {
 }
 
 /* ================= input ================= */
+// take the mouse; where that is refused, holding the button down looks round instead
+function lockIt() { if (locked()) return; try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => { dragging = true; }); } catch (e) { dragging = true; } }
 function start() { AU.init(); if (S.mode === 'title') startIntro(); }
 canvas.addEventListener('mousedown', (e) => {
   AU.init();
-  if (!locked()) { try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => { dragging = true; }); } catch (err) { dragging = true; } }
+  lockIt();
   if (S.bossTS > 0) { if (e.button === 0 && S.slot === 1 && !paused()) useTimeStop(); return; }   // held in its time stop: only your own time stop (the watch in hand)
   if (e.button === 2) { if (!paused() && S.mode === 'fight') blinkTo(); return; }   // right button: the blink (no aiming down the sights in this fight)
   if (e.button !== 0 || paused() || !locked() || S.mode !== 'fight') return;
   if (S.slot === 0) PG.fireDown(); else if (S.slot === 1) useTimeStop();   // (slot 2, the ball launcher: js/ballgun.js has the click)
 });
-HUD.title.addEventListener('mousedown', () => { start(); try { canvas.requestPointerLock(); } catch (e) {} });
+HUD.title.addEventListener('mousedown', () => { start(); lockIt(); });
 addEventListener('mouseup', (e) => { dragging = false; if (e.button === 0) PG.fireUp(); if (e.button === 2) PG.aimUp(); });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('mousemove', (e) => {
@@ -1872,7 +1842,6 @@ function frame(now) {
     for (const b of bolts) boltTick(b, wdt); for (let i = bolts.length - 1; i >= 0; i--) if (bolts[i].gone) bolts.splice(i, 1);
     litTick(rdt); for (const a of anchors) anchorTick(a, wdt); for (let i = anchors.length - 1; i >= 0; i--) if (anchors[i].gone) anchors.splice(i, 1);
     SPK.tick(wdt); GORE.tick(wdt); DUST.tick(wdt); BLK.tick(rdt);
-    if (B.state === 'dead') B.t += 0;   // (its own clock runs in bossTick)
     planeTick(wdt); transTick(rdt);
     if (!PLANE) arena.tick(wdt, WT, B.phase > 1 ? 1 : 0); else if (PLANE.tick) PLANE.tick(wdt, WT);
     AU.musicTick();
@@ -1899,6 +1868,37 @@ requestAnimationFrame(frame);
 // a handle for testing from the console
 window.__bossPos = () => BOSS.position.toArray().map((v) => v.toFixed(1)).join(","); window.__R = renderer; window.__SC = scene; window.__boss = { CLONE, PG, P, S, B, anchors, litHit, LIT, canStand, BAL, BS, WINGS, camera, doAttack, startIntro, resetFight, damage, hurtBoss, enterPlane, exitPlane, startTrans, makeX, featherFall, phase2, TP, ME, get PLANE() { return PLANE; }, skip() { S.intro = INTRO_END - 0.01; } };
 
+// The same for the arena itself: what only shows up later in the fight (attacks, wings, shields, you from behind) is drawn once behind the
+// loading screen, under the lights the fight really has (a light under something hidden stays out: the number of lights is part of every shader).
+async function warmArena() {
+  const seen = (o) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
+  const feather = BS.makeFeather(), wait = [];
+  // everything shown while fn runs, then put back (never across a wait: the game's own frames go on behind the loading screen)
+  const allShown = (fn) => {
+    const dark = [], shown = [], loose = [];
+    scene.traverse((o) => { if (o.isLight && o.visible && !seen(o)) dark.push(o); });
+    for (const l of dark) l.visible = false;
+    for (const sc of [scene, VM.scene]) sc.traverse((o) => { if (!o.isLight && !o.visible) { shown.push(o); o.visible = true; } if (o.frustumCulled) { loose.push(o); o.frustumCulled = false; } });
+    try { fn(); } catch (e) { console.warn('warm arena', e); }
+    for (const o of loose) o.frustumCulled = true; for (const o of shown) o.visible = false; for (const l of dark) l.visible = true;
+  };
+  allShown(() => {
+    wait.push(compileFor(scene, camera), compileFor(VM.scene, VM.cam));
+    PG.root.visible = false; wait.push(compileFor(VM.scene, VM.cam)); PG.root.visible = true;   // the other things you hold: the gun's own lights are off
+  });
+  await Promise.all(wait);
+  allShown(() => composer.render());
+  scene.remove(feather);
+}
+// Shaders are compiled as they are drawn, into the composer's picture (linear, no tone mapping). Compiled for the bare canvas they are
+// other shaders, never used, and everything was compiled a second time on its first frame.
+async function compileFor(sc, cam) {
+  const was = renderer.getRenderTarget(); let done;
+  renderer.setRenderTarget(composer.renderTarget1);
+  try { done = renderer.compileAsync ? renderer.compileAsync(sc, cam) : renderer.compile(sc, cam); } finally { renderer.setRenderTarget(was); }
+  await done;
+}
+
 // Everything the planes need is made while the loading screen is still up, so being dragged into one mid-fight never stalls: each plane is
 // built, then put in the scene for a moment with its own sky, fog and lights (and an anchor), opened (enter), everything in it shown, its
 // shaders compiled, its textures uploaded and one frame drawn through the whole post chain; then it is closed (exit) and taken out again.
@@ -1917,7 +1917,7 @@ async function warmPlanes() {
       // as in a real plane: the deck and the boss gone (their lights too, which changes every shader), the plane's lights left as they are
       const shown = []; scene.traverse((o) => { if (!o.visible && !o.isLight) { shown.push(o); o.visible = true; } });
       arena.root.visible = false; bossVisible(false);
-      try { if (renderer.compileAsync) await renderer.compileAsync(scene, camera); else renderer.compile(scene, camera); } catch (e) { console.warn('warm ' + name, e); }
+      try { await compileFor(scene, camera); } catch (e) { console.warn('warm ' + name, e); }
       try { scene.traverse(upload); composer.render(); } catch (e) { console.warn('warm ' + name, e); }
       for (const o of shown) o.visible = false;
       try { pl.exit && pl.exit(); } catch (e) { console.warn(e); }
@@ -1927,6 +1927,7 @@ async function warmPlanes() {
   }
   arena.root.visible = true; bossVisible(bossVis);
   scene.background = saved.bg; scene.fog = saved.fog; camera.far = saved.far; camera.near = saved.near; camera.updateProjectionMatrix();
+  await warmArena();
   window.SCF_FB_WARM = true;
 }
 { const w = warmPlanes().catch((e) => console.warn('plane warm-up', e)); if (window.SCF_LOADING) SCF_LOADING.hold(w); }

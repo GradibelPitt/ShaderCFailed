@@ -13,6 +13,7 @@
 // ?nomaze keeps the old way: straight out onto the hall's grass behind the white screen (hub.html#backstage, placed by js/main.js).
 // Always first person. Debug: backstage.html?top (start at the top), ?mid, window.__bs.
 import * as THREE from 'three';
+import './lightcull.js';   // (each pixel skips the lamps that do not reach it)
 
 const V3 = THREE.Vector3;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -33,7 +34,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x101113);
 scene.fog = new THREE.Fog(0x101113, 26, 80);
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 200); camera.rotation.order = 'YXZ';
-addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+addEventListener('resize', () => { renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75)); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
 
 /* ---------------------------------------------------------------- */
 /* grey boxes                                                        */
@@ -368,9 +369,10 @@ function moveAxis(ax, d) {
 }
 let mantled = 0;
 const GR_SCENE = { THREE, scene, camera };
+let flown = false;   // this frame you were moved by noclip or the watch, not by your own weight: that is not a fall (trackSafe)
 function walkStep(dt) {
-  const p = player.pos;
-  if (window.SCF_FLY && SCF_FLY(p, player.yaw, player.pitch, dt, player.vel, WALK)) { player.onGround = false; return; }   // Admin: noclip
+  const p = player.pos; flown = false;
+  if (window.SCF_FLY && SCF_FLY(p, player.yaw, player.pitch, dt, player.vel, WALK)) { player.onGround = false; flown = true; return; }   // Admin: noclip
   if (window.SCF_PULL && SCF_PULL(GR_SCENE, p, dt, player.vel, H)) { player.onGround = false; return; }                // the grapple's line has you
   const f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0), s = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
   const sp = keys.has('ShiftLeft') || keys.has('ShiftRight') ? RUN : WALK;
@@ -404,7 +406,7 @@ function trackSafe(dt) {
     if (lv > player.best) { player.best = lv; startWalk(lv); if (lv >= 1) creak(); }
     if (lv === -1 && p.y < 1.0 && player.best < 0 && hasGrapple) startWalk(0);
   }
-  if (p.y < player.safe.y - 5.5 && respawnT <= 0) respawnT = 0.6;
+  if (!flown && p.y < player.safe.y - 5.5 && respawnT <= 0) respawnT = 0.6;
   if (respawnT > 0) { respawnT -= dt; if (respawnT <= 0.3 && respawnT + dt > 0.3) { if (window.SCF_GRAPPLE) SCF_GRAPPLE.drop(); p.copy(player.safe); player.vel.set(0, 0, 0); thud(0.4); } }
 }
 
@@ -412,6 +414,7 @@ function trackSafe(dt) {
 /* using things                                                      */
 /* ---------------------------------------------------------------- */
 const _d = new V3(), _v = new V3(), _pp = new V3();
+const DOOR_AT = new V3(DOOR.x - 0.05, DOOR.y + 1.0, DOOR.z), DOOR_E = new V3(DOOR.x - 0.05, DOOR.y + 1.2, DOOR.z);   // where to look to open the little door, where its E shows
 function looking(at, reach = 2.2, cos = 0.9) { camera.getWorldDirection(_d); _v.copy(at).sub(camera.position); const d = _v.length(); return d < reach && _v.dot(_d) / d > cos; }
 let leaving = 0;
 function interact() {
@@ -427,7 +430,7 @@ function interact() {
     tone(660, 0.12, 'triangle', 0.05); tone(990, 0.2, 'triangle', 0.04, 0.08);
     return;
   }
-  if (looking(new V3(DOOR.x - 0.05, DOOR.y + 1.0, DOOR.z), 2.4, 0.8)) openDoor();
+  if (looking(DOOR_AT, 2.4, 0.8)) openDoor();
 }
 /* ---------------------------------------------------------------- */
 /* the vision (2026-12-13): a moment after you take the launcher, the grey goes and for a few seconds you stand somewhere else: inside   */
@@ -452,7 +455,7 @@ if (!hasGrapple || VIS_DEBUG) {
     const cam = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 400); cam.rotation.order = 'YXZ';
     cam.position.set(0, 1.58, 2.4); cam.rotation.set(0.25, 0, 0); cam.updateMatrixWorld();
     if (V.showAll) V.showAll(true);
-    try { V.tick(0.016, 0, cam); renderer.shadowMap.needsUpdate = true; renderer.compile(vs, cam); } catch (e) { console.warn('vision warm', e); }
+    try { V.tick(0.016, 0, cam); renderer.shadowMap.needsUpdate = true; renderer.render(vs, cam); } catch (e) { console.warn('vision warm', e); }   // (drawn once behind the loading screen: its shaders and pictures are then ready, no stall as it bursts in)
     if (V.showAll) V.showAll(false);
     VIS.scene = vs; VIS.cam = cam; VIS.V = V; VIS.CZ = m.CZ; VIS.ready = true;
   }).catch((e) => { console.warn('vision', e); VIS.done = true; });
@@ -496,8 +499,13 @@ function stepVision(dt) {
   const back = (t > 2.05 && t < 2.13) || (t > 3.3 && t < 3.34);
   return !back;
 }
+function visionFree() {   // the vault is seen once: its meshes and pictures come off the card (they would go back up by themselves if it were drawn again)
+  if (!VIS.scene) return; const mats = new Set();
+  VIS.scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) for (const m of [].concat(o.material)) mats.add(m); });
+  for (const m of mats) { for (const k in m) { const v = m[k]; if (v && v.isTexture && !v.isRenderTargetTexture) v.dispose(); } m.dispose(); }
+}
 function visionEnd() {
-  hudHide(false); visSound(false); VIS.flash.style.opacity = '0'; renderer.toneMappingExposure = 1.05;
+  hudHide(false); visSound(false); VIS.flash.style.opacity = '0'; renderer.toneMappingExposure = 1.05; visionFree();
   if (VIS.cb) { const f = VIS.cb; VIS.cb = null; f(); }
 }
 function openDoor() {
@@ -561,7 +569,7 @@ function frame() {
   // the E over what can be used
   let ep = null;
   if (!leaving && grapple.visible && looking(GR_AT)) ep = GR_AT;
-  else if (!leaving && looking(new V3(DOOR.x - 0.05, DOOR.y + 1.0, DOOR.z), 2.4, 0.8)) ep = new V3(DOOR.x - 0.05, DOOR.y + 1.2, DOOR.z);
+  else if (!leaving && looking(DOOR_AT, 2.4, 0.8)) ep = DOOR_E;
   if (window.Equip) { if (ep && !vision) { _pp.copy(ep).project(camera); window.Equip.prompt((_pp.x * 0.5 + 0.5) * innerWidth, (-_pp.y * 0.5 + 0.5) * innerHeight); } else window.Equip.prompt(null); }
   if (vision) { renderer.toneMappingExposure = 1.15; renderer.render(VIS.scene, VIS.cam); renderer.toneMappingExposure = 1.05; } else renderer.render(scene, camera);
 }

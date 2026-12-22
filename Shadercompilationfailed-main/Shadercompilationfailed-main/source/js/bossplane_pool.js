@@ -96,7 +96,7 @@ export function buildPlane(T = {}) {
   /* ---------------- lights (all in root; the boss page keeps only a weak hemisphere) ---------------- */
   const hemi = new THREE.HemisphereLight(0xffffff, 0x000000, 1); root.add(hemi);
   const sun = new THREE.DirectionalLight(0xffffff, 1); sun.position.copy(U.uDirV.value).multiplyScalar(1200); root.add(sun); root.add(sun.target);
-  sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096);
+  sun.castShadow = true; { const k = window.SCF_QUALITY && window.SCF_QUALITY.low ? 2048 : 4096; sun.shadow.mapSize.set(k, k); }
   Object.assign(sun.shadow.camera, { left: -170, right: 170, top: 170, bottom: -170, near: 200, far: 2600 }); sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.25;
   const IN_SKY = new THREE.Color(0x22362b).multiplyScalar(0.3 * 3.14159), IN_GND = new THREE.Color(0x1b2a22).multiplyScalar(0.3 * 3.14159);   // the playroom's own dim fill
@@ -786,37 +786,6 @@ export function buildPlane(T = {}) {
   }));
   const sparks = new THREE.Points(sGeo, sparkMat); sparks.frustumCulled = false; sparks.renderOrder = 5; root.add(sparks);
 
-  /* one-off bursts (the lamps into the water), worked out here on the CPU */
-  const NBU = 360, buP = new Float32Array(NBU * 3), buV = new Float32Array(NBU * 3), buL = new Float32Array(NBU), buS = new Float32Array(NBU);
-  for (let i = 0; i < NBU; i++) buP[i * 3 + 1] = -1e4;
-  const buGeo = keep(new THREE.BufferGeometry()); buGeo.setAttribute('position', new THREE.BufferAttribute(buP, 3)); buGeo.setAttribute('aL', new THREE.BufferAttribute(buL, 1));
-  const burstMat = keep(new THREE.ShaderMaterial({
-    uniforms: { uPx: sparkMat.uniforms.uPx }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    vertexShader: `attribute float aL; uniform float uPx; varying float vL; void main(){ vL = aL; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = step(0.001, aL) * max(1.5, 0.05 * uPx / -mv.z); }`,
-    fragmentShader: `varying float vL; void main(){ if (vL <= 0.0) discard; vec2 c = gl_PointCoord - 0.5; if (dot(c, c) > 0.25) discard; gl_FragColor = vec4(mix(vec3(3.0, 0.9, 0.2), vec3(6.0, 6.0, 5.0), vL), 1.0); }`,
-  }));
-  const burstPts = new THREE.Points(buGeo, burstMat); burstPts.frustumCulled = false; burstPts.renderOrder = 5; root.add(burstPts);
-  let buNext = 0;
-  function burst(p, n, speed) {
-    for (let k = 0; k < n; k++) {
-      const i = buNext; buNext = (buNext + 1) % NBU;
-      const a = rand() * 6.283, u = 0.2 + rand();
-      buP[i * 3] = p.x; buP[i * 3 + 1] = p.y; buP[i * 3 + 2] = p.z;
-      const sp = speed * (0.4 + rand());
-      buV[i * 3] = Math.cos(a) * sp; buV[i * 3 + 1] = u * sp; buV[i * 3 + 2] = Math.sin(a) * sp;
-      buL[i] = 1; buS[i] = 0.5 + rand() * 0.9;
-    }
-  }
-  function stepBursts(dt) {
-    for (let i = 0; i < NBU; i++) {
-      if (buL[i] <= 0) continue;
-      buL[i] -= dt / buS[i]; buV[i * 3 + 1] -= 9.8 * dt;
-      buP[i * 3] += buV[i * 3] * dt; buP[i * 3 + 1] = Math.max(-0.02, buP[i * 3 + 1] + buV[i * 3 + 1] * dt); buP[i * 3 + 2] += buV[i * 3 + 2] * dt;
-      if (buL[i] <= 0) { buL[i] = 0; buP[i * 3 + 1] = -1e4; }
-    }
-    buGeo.attributes.position.needsUpdate = true; buGeo.attributes.aL.needsUpdate = true;
-  }
-
   /* ------------------------------------------------------------------ */
   /* lightning between the giants                                        */
   /* ------------------------------------------------------------------ */
@@ -910,7 +879,6 @@ export function buildPlane(T = {}) {
     hemi.groundColor.copy(OUT_GND).multiplyScalar(roof); hemi.intensity = 1;
     sun.color.copy(U.uDirC.value); sun.intensity = 1;
     for (const L of ruinLamps) { const f = roof * L.k * (0.8 + 0.2 * Math.sin(t * 2.3 + L.ph)) * (Math.sin(t * 13 + L.ph * 5) > -0.93 ? 1 : 0.3); L.l.intensity = 260 * f; L.b.material.color.copy(L.c).multiplyScalar(3.2 * f); }
-    stepBursts(dt);
     if (renderer) sparkMat.uniforms.uPx.value = renderer.domElement.height / (2 * Math.tan((camera ? (camera.fovEff || camera.fov) : 70) * Math.PI / 360));
     if (!sent.tear && t >= T_TEAR) { sent.tear = true; onEvent('tear'); }
     if (!sent.frozen && t >= T_FREEZE1) { sent.frozen = true; onEvent('frozen'); }

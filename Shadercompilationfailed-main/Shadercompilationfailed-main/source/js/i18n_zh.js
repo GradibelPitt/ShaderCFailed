@@ -160,7 +160,6 @@
     'ANCHOR     "ALZHEIMER" - holding': '锚点       “阿尔茨海默” - 生效中', 'HANDLER    LIN (simulated)': '看护人     林（模拟）',
     'Reported visions: towers, sleepers, rain.': '自述幻视：高塔、沉睡者、雨。', 'All of them accurate. Do not let the subject verify.': '全部属实。别让受试者有机会求证。',
     'ON "CURE": roll credits. Reset to ward 407.': '“痊愈”后：放片尾字幕，重置回 407 病房。',
-    'WARD 413 ACCESS: his real date of connection (MMDD).': '413 病房密码：他真正的接入日期（月月日日）。', 'Written where the false one was.': '就写在假日期原来的地方。',
     'A sticky note': '一张便利贴', 'No visitors on 4 until 407 is discharged.': '407 出院之前，四楼不接待探视。', '- Lin': '—— 林',
     'Patients · 4F': '病人 · 4F', '12 instances. 1 subject.': '12 份副本，1 个受试者。', 'Directory': '楼层指南',
     'Records · Dr. M. Lin': '档案室 · 林医生', 'Nurses · Day Room': '护士站 · 活动室',

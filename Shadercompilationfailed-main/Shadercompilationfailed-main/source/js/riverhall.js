@@ -523,9 +523,9 @@ export function buildRiverHall(ctx) {
       group.visible = here;
       zk += ((here ? 1 : 0) - zk) * Math.min(1, dt * 2.5);
       U.uUW.value = here && under > 0.5 ? 1 : 0;
-      for (const r of rings) { const t = uTime.value; r.m.position.y = O.y + WY + 0.035 + Math.sin(t * 1.1 + r.ph) * 0.018; r.m.position.x = O.x + r.x + Math.sin(t * 0.13 + r.ph) * 0.12; r.m.position.z = O.z + r.z + Math.sin(t * 0.09 + r.ph * 2) * 0.25; r.m.rotation.y = t * 0.05 + r.ph; r.m.rotation.z = Math.sin(t * 0.8 + r.ph) * 0.03; }
+      if (here) for (const r of rings) { const t = uTime.value; r.m.position.y = WY + 0.035 + Math.sin(t * 1.1 + r.ph) * 0.018; r.m.position.x = r.x + Math.sin(t * 0.13 + r.ph) * 0.12; r.m.position.z = r.z + Math.sin(t * 0.09 + r.ph * 2) * 0.25; r.m.rotation.y = t * 0.05 + r.ph; r.m.rotation.z = Math.sin(t * 0.8 + r.ph) * 0.03; }
       // the hall's sound: water moving somewhere, a low room tone, now and then a drip
-      if (AC && AC.state === 'running' && !amb) {
+      if (here && AC && AC.state === 'running' && !amb) {
         try {
           const len = AC.sampleRate * 4, buf = AC.createBuffer(1, len, AC.sampleRate), d = buf.getChannelData(0); let b = 0;
           for (let i = 0; i < len; i++) { b = (b + 0.03 * (Math.random() * 2 - 1)) / 1.03; d[i] = b * 3; }
@@ -541,7 +541,7 @@ export function buildRiverHall(ctx) {
         } catch (e) { amb = { failed: true }; }
       }
       if (amb && !amb.failed) {
-        const t = AC.currentTime; amb.g.gain.setTargetAtTime(0.16 * zk, t, 0.3); amb.vg.gain.setTargetAtTime(0.5 * zk, t, 0.3);
+        const t = AC.currentTime; if (amb.zk !== zk) { amb.zk = zk; amb.g.gain.setTargetAtTime(0.16 * zk, t, 0.3); amb.vg.gain.setTargetAtTime(0.5 * zk, t, 0.3); }
         if (zk > 0.5 && t > amb.next) {
           amb.next = t + 2 + Math.random() * 6;
           const o = AC.createOscillator(), og = AC.createGain(), f = 900 + Math.random() * 1100; o.type = 'sine';

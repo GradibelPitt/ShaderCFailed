@@ -44,7 +44,7 @@
   /* ---------- sound ---------- */
   let ac = null, hum = null;
   function actx() { try { if (!ac) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; ac = new C(); } if (ac.state === 'suspended') ac.resume(); return ac; } catch (e) { return null; } }
-  function vol() { return window.SCF_SETTINGS ? +window.SCF_SETTINGS.get('vol') : 1; }
+  function vol() { return window.SCF_SETTINGS && ac && ac.destination instanceof AudioDestinationNode ? +window.SCF_SETTINGS.get('vol') : 1; }   // (js/settings.js already puts the volume in front of the speakers; twice made these too quiet)
   function snd(kind) {
     const a = actx(); if (!a) return;
     try {

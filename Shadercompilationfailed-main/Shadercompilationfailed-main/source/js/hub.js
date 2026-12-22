@@ -72,7 +72,10 @@ float vn(vec2 p,float per){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);vec2 a=m
 float fbm(vec2 p,float per){float a=0.5,s=0.0;for(int i=0;i<5;i++){s+=a*vn(p,per);p=p*2.0+vec2(17.0,9.0);per*=2.0;a*=0.5;}return s;}
 // one bank of cumulus: lit from above and from the sun's side, grey underneath
 vec4 bank(vec2 uv,float per,float thr,float side){
-  float d=fbm(uv,per),d2=fbm(uv+vec2(side*0.09,0.12),per),cov=smoothstep(thr,thr+0.055,d);
+  if(thr>0.97)return vec4(0.0);                      // fbm never gets that high: no cloud up here
+  float d=fbm(uv,per),cov=smoothstep(thr,thr+0.055,d);
+  if(cov<=0.0)return vec4(0.0);                      // open sky between the clouds: nothing to light
+  float d2=fbm(uv+vec2(side*0.09,0.12),per);
   float lit=clamp(0.74-(d2-d)*6.5-0.22*smoothstep(thr+0.10,thr+0.30,d),0.0,1.0);
   return vec4(mix(vec3(0.50,0.61,0.67),vec3(0.99,0.965,0.87),lit),cov);
 }
@@ -276,7 +279,7 @@ vec3 field(vec3 ro,vec3 rd,float t,float seen){
   float w=vn(p/16.0+uTime*vec2(0.10,0.04),24.0)*0.6+vn(p/4.0+uTime*vec2(0.33,0.13),96.0)*0.4;   // wind going over
   float m=vn(p/64.0,6.0)*0.55+vn(p/16.0+3.7,24.0)*0.45;                                           // broad lighter and darker ground
   float nearK=1.0-smoothstep(3.5,10.0,t),midK=1.0-smoothstep(20.0,80.0,t);
-  float tf=mix(0.5,vn(p,384.0)*0.55+vn(p*4.0,1536.0)*0.45,midK);                                  // tufts
+  float tf=midK>0.0?mix(0.5,vn(p,384.0)*0.55+vn(p*4.0,1536.0)*0.45,midK):0.5;                                  // tufts
   float tone=0.34+0.26*m+0.24*(w-0.5),lum=0.76+0.48*tf;
   vec3 c=mix(G1,G2,tone)*lum;
   if(nearK>0.001){
@@ -326,11 +329,14 @@ vec3 field(vec3 ro,vec3 rd,float t,float seen){
 void main(){
   vec3 rd=normalize(vDir),ro=uEye;
   float seen=1.0-smoothstep(110.0,176.0,length(ro.xz));      // the screen and everything it does to the grass is gone into the haze long before the field repeats
-  vec3 col=sky(rd);
   // ground, with the horizon drawn as a clean line
   float e=fwidth(rd.y)+1e-6,gk=clamp(0.5-rd.y/e,0.0,1.0),tg=1e9;
+  // the screen, where it stands before everything else: neither the sky nor the grass behind it is worked out there
+  vec3 n;float tb=box(ro,rd,n);
+  bool hid=tb>0.0&&tb<=120.0&&seen>=1.0&&tb<(gk>0.0?min(-ro.y/min(rd.y,-2e-5),6e4):1e9);
+  vec3 col=hid||gk>=1.0?vec3(0.0):sky(rd);
   if(uGSky>0.0)col=mix(col,vec3(0.50,0.51,0.53)*(0.80+0.30*clamp(rd.y,0.0,1.0)),uGSky); // the sky with no texture on it
-  if(gk>0.0){tg=min(-ro.y/min(rd.y,-2e-5),6e4);vec3 fc=field(ro,rd,tg,seen);
+  if(gk>0.0){tg=min(-ro.y/min(rd.y,-2e-5),6e4);vec3 fc=hid?vec3(0.0):field(ro,rd,tg,seen);
     if(tg<uGBox*(0.7+0.6*h1(floor((ro.xz+rd.xz*tg)*0.25)))){vec2 gp=ro.xz+rd.xz*tg,gq=abs(fract(gp)-0.5),gw=fwidth(gp)*1.2;
       float ln=max(smoothstep(0.5-0.02-gw.x,0.5-0.02,gq.x),smoothstep(0.5-0.02-gw.y,0.5-0.02,gq.y));
       fc=mix(vec3(0.52)*(1.0-0.30*ln),vec3(0.62,0.63,0.65),1.0-exp(-tg*0.012));}
@@ -339,7 +345,7 @@ void main(){
   // the screen. What is on it is looked up out here, where every pixel does it, so the picture is filtered cleanly.
   float tp=(BOX.z-ro.z)/rd.z;vec3 fp=ro+rd*tp;
   vec3 shown=texture(uScr,vec2((fp.x+BOX.x)/(2.0*BOX.x),1.0-fp.y/(2.0*BOX.y))).rgb;
-  vec3 n;float tb=box(ro,rd,n),alpha=1.0;
+  float alpha=1.0;
   if(tb>0.0&&tb<tg&&seen>0.0){
     vec3 q=ro+rd*tb,sc;float em=0.0;
     if(n.z>0.5){sc=shown;em=1.0;}
@@ -364,8 +370,9 @@ void main(){
 #endif
   o=vec4(finalize(col),alpha);
 }`;
+const hubProg=()=>HB.prog||(HB.prog=compileStart(VS_SKY,FS_HUB)); // handed to the driver the first time it is wanted; js/engine.js waits for it
 function hubInit(){
-  HB.prog=compile(VS_SKY,FS_HUB);
+  hubProg();
   if(HUB_RUIN){const st=document.createElement('style');st.textContent='#hubpc{filter:brightness(.62) sepia(.55) saturate(1.9) hue-rotate(-22deg)}';document.head.appendChild(st);}
   HB.cv=document.createElement('canvas');HB.cv.width=2048;HB.cv.height=1152; // sharp enough to read standing right under it
   HB.tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,HB.tex);
@@ -564,7 +571,7 @@ function lsWatch(dt){
 /* ---------- arriving, being there, leaving ---------- */
 function enterHub(){
   SCF_SAVE.set('scene','hub');SCF_SAVE.set('hubSeen',true);hubRows(); // the G book's Level select button opens from now on
-  if(!HB.prog)hubInit();
+  if(!HB.cv)hubInit();
   G.mode='hub';G.climb=false;flip=null;xing=null;keys.clear();say('');
   Qs.i=-1;$('q').hidden=true;canvas.style.cursor='';HB.cur='';
   G.fade=1;G.flashA=0;G.shock=0;G.pix=0;G.dark=0;G.hold=0;G.fovAdd=0;G.hint=0;G.fall=0;G.plunge=false;G.print=1;G.tCrouch=false;G.jb=0;
@@ -630,7 +637,7 @@ function hubIn(go,rec){
   Snd.mute=false;if(Snd.ctx){Snd.master.gain.setTargetAtTime(0.9,Snd.ctx.currentTime,0.5);Snd.pad.gain.setTargetAtTime(0.05,Snd.ctx.currentTime,0.5);}
   G.shock=0;G.fovAdd=0;G.fall=0;G.told=false;loadLevel(0);G.fade=1;G.mode='play';
   if(go==='room'&&rec)resumeRoom(rec);
-  if(go==='ladder'){if(!(rec&&resumeLadder(rec)))toLadder(LADDER_MID);if(window.SCF_LOADING)SCF_LOADING.wait(()=>poolAllReady()||G.mode!=='play',{fadeIn:0});} // behind the loading screen until the pool below is built
+  if(go==='ladder'){if(!(rec&&resumeLadder(rec)))toLadder(LADDER_MID);} // (the pool below is built once you are deep in its water: diveFx, js/level1.js)
   if(go==='bounce'||go==='store'){toLadder(LADDER_MID);hubWarp(go,rec);}
 }
 // The bounce house and the store are reached through the inverted pool (js/poolflip.js, which loads them both). Wait behind the white

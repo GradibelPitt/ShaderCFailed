@@ -47,6 +47,7 @@
     try { if (typeof flip !== 'undefined' && flip) return true; } catch (e) {}
     try { if (typeof HB !== 'undefined' && G.mode === 'hub' && (HB.title >= 0 || HB.pick >= 0 || G.fade > 0.5)) return true; } catch (e) {}   // the hall: the name of the game showing, or on the way out
     try { if (typeof xing !== 'undefined' && xing) return true; } catch (e) {}
+    try { if (window.__rk && window.__rk.RK.busy) return true; } catch (e) {}   // the rocket's film has the screen (js/rocketlaunch.js)
     return false;
   }
   let three = null;   // js/glitch3.js, once imported: {live()} says a three.js scene drew in the last moment

@@ -30,17 +30,28 @@
     bounce: 'bounce.html', store: 'store.html', satellite: 'satellite.html', tower: 'blacktower.html', towertop: 'towertop.html',
     hospital: 'hospital.html', spire: 'spire.html', backstage: 'backstage.html', sewer: 'sewer.html', tvmaze: 'tvmaze.html' };
   let db = null;
+  // The scenes ask for something from the save many times a frame, so what is stored is only parsed again when its text has changed (another
+  // tab, or a write from here). Nobody outside gets hold of db itself: get() hands out copies of lists and objects, set() keeps a copy.
+  // MEM: the browser refused the last write (private mode, storage full): the save then lives on in this page.
+  let RAW = null, MEM = false;
   function load() {
-    let d = null; try { d = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { d = null; }
+    if (MEM && db) return db;
+    let txt = null; try { txt = localStorage.getItem(KEY); } catch (e) { txt = null; }
+    if (db && txt !== null && txt === RAW) return db;
+    let d = null; try { d = JSON.parse(txt || 'null'); } catch (e) { d = null; }
     if (!d || !Array.isArray(d.slots)) d = { v: 2, next: 1, current: null, slots: [] };
     if (!d.slots.length && !d.migrated) {   // the single save from before there were slots becomes Save 1
       let old = null; try { old = JSON.parse(localStorage.getItem(OLD) || 'null'); } catch (e) { old = null; }
       d.migrated = true;
       if (old && old.v === 1) { const data = FRESH(); for (const k of Object.keys(data)) if (k in old) data[k] = old[k]; d.slots.push({ id: d.next++, created: old.t || Date.now(), updated: old.t || Date.now(), data }); d.current = d.slots[0].id; }
     }
-    db = d; return d;
+    db = d; RAW = txt; return d;
   }
-  function write() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* private mode: the save lasts as long as the page */ } }
+  function write() {
+    RAW = null;   // (read back once after every write)
+    let txt; try { txt = JSON.stringify(db); } catch (e) { return; }
+    try { localStorage.setItem(KEY, txt); MEM = false; } catch (e) { MEM = true; }
+  }
   const latest = () => db.slots.slice().sort((a, b) => b.updated - a.updated)[0] || null;
   // difficulty (user 2026-12-16): picked on the main menu's Settings page, written into a save when it is made and never changed after;
   // saves from before have none and play as 'normal'
@@ -52,14 +63,16 @@
     return s;
   }
   const copy = (o) => JSON.parse(JSON.stringify(o));
+  const flat = (v) => v === null || typeof v !== 'object';
+  const out = (v) => (flat(v) ? v : Array.isArray(v) && v.every(flat) ? v.slice() : copy(v));
   // The main menu (index.html) runs the game's engine for its background, and the engine writes as it starts up (scene, size...).
   // There, nothing is written and nothing is made: the slot calls see defaults, and only the menu's own calls (newGame, select) touch the saves.
   const MENU = document.documentElement.dataset.level === 'menu';
   load();
   window.SCF_SAVE = {
     // the slot being played
-    get: (k) => { if (MENU) return FRESH()[k]; const s = cur(); return k in s.data ? s.data[k] : FRESH()[k]; },
-    set(k, v) { if (MENU) return; const s = cur(); if (s.data[k] === v) return; s.data[k] = v; s.updated = Date.now(); write(); },
+    get: (k) => { if (MENU) return FRESH()[k]; const s = cur(); return k in s.data ? out(s.data[k]) : FRESH()[k]; },
+    set(k, v) { if (MENU) return; const s = cur(); if (s.data[k] === v) return; if (!flat(v)) try { v = copy(v); } catch (e) { return; } s.data[k] = v; s.updated = Date.now(); write(); },
     add(k, n = 1) { if (MENU) return; const s = cur(); s.data[k] = (s.data[k] || 0) + n; s.updated = Date.now(); write(); },
     all: () => (MENU ? FRESH() : copy(cur().data)),
     reset() { if (MENU) return; const s = cur(); const df = s.data.diff; s.data = FRESH(); if (df) s.data.diff = df; s.updated = Date.now(); write(); },
@@ -75,17 +88,25 @@
     exportSlots(id) { load(); const list = db.slots.filter((s) => id == null || s.id === id).map((s) => ({ id: s.id, created: s.created, updated: s.updated, data: copy(s.data) }));
       return { format: FORMAT, v: 1, exported: Date.now(), slots: list }; },
     // back in from a file (the parsed JSON): every save in it becomes a new slot here, the times it was made and last played kept.
-    // Only plain values are taken (numbers, text, true/false, and short lists of those). Returns the new slots; throws if it is not a save file.
+    // Only plain values are taken: numbers, text, true/false, and lists and small objects of those, one in another too (resume, ballGone, sewerPipes).
+    // Returns the new slots; throws if it is not a save file.
     importSlots(o) {
       if (!o || typeof o !== 'object' || o.format !== FORMAT || !Array.isArray(o.slots)) throw new Error('not a save file');
       const plain = (v) => v === null || typeof v === 'boolean' || (typeof v === 'number' && isFinite(v)) || (typeof v === 'string' && v.length <= 200);
+      const tidy = (v, deep) => {   // a clean copy of a list or small object, or undefined when something in it is not plain
+        if (plain(v)) return v; if (!v || typeof v !== 'object' || deep > 4) return undefined;
+        if (Array.isArray(v)) { if (v.length > 5000) return undefined; const l = v.map((x) => tidy(x, deep + 1)); return l.includes(undefined) ? undefined : l; }
+        const o2 = {}, ks = Object.keys(v); if (ks.length > 100) return undefined;
+        for (const k of ks) { if (k.length > 40 || k === '__proto__') return undefined; const c = tidy(v[k], deep + 1); if (c === undefined) return undefined; o2[k] = c; }
+        return o2;
+      };
       const time = (t) => (typeof t === 'number' && isFinite(t) && t > 0 && t <= Date.now() ? t : Date.now());
       load(); const made = [];
       for (const s of o.slots.slice(0, 200)) {
         if (!s || typeof s !== 'object' || !s.data || typeof s.data !== 'object' || Array.isArray(s.data)) continue;
         const data = FRESH(); let n = 0;
-        for (const k of Object.keys(s.data)) { if (n++ >= 100 || k.length > 40 || k === '__proto__') break; const v = s.data[k];
-          if (plain(v)) data[k] = v; else if (Array.isArray(v) && v.length <= 200 && v.every(plain)) data[k] = v.slice(); }
+        for (const k of Object.keys(s.data)) { if (n++ >= 400) break; if (k.length > 40 || k === '__proto__') continue; const v = s.data[k];
+          const c = tidy(v, 0); if (c !== undefined) data[k] = c; }
         if (!(data.scene in PAGES)) data.scene = 'playroom';
         const slot = { id: db.next++, created: time(s.created), updated: time(s.updated), data }; db.slots.push(slot); made.push(copy(slot));
       }
@@ -182,14 +203,15 @@
   })();
   window.SCF_NOCLIP = () => !!(window.SCF_SAVE && window.SCF_SAVE.get('noclip'));
   const FK = new Set();
+  const atPC = () => !!(window.PCOS && window.PCOS.isOpen());   // sitting at the hub's computer: keys are typing, not flying
   const typing = (e) => { const t = e.target; return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable); };
-  addEventListener('keydown', (e) => { if (!typing(e)) FK.add(e.code); }, true);
+  addEventListener('keydown', (e) => { if (!typing(e) && !atPC()) FK.add(e.code); }, true);
   addEventListener('keyup', (e) => { FK.delete(e.code); }, true);
   addEventListener('blur', () => { FK.clear(); });
   // null when noclip is off; else f (forward), s (right), u (up), each -1..1, and the speed for base (the scene's own run speed)
   window.SCF_FLYIN = (base) => {
     if (!window.SCF_NOCLIP()) return null;
-    const k = (c) => (FK.has(c) ? 1 : 0), fast = FK.has('ShiftLeft') || FK.has('ShiftRight');
+    const pc = atPC(), k = (c) => (!pc && FK.has(c) ? 1 : 0), fast = FK.has('ShiftLeft') || FK.has('ShiftRight');
     return { f: k('KeyW') - k('KeyS'), s: k('KeyD') - k('KeyA'), u: k('Space') - k('KeyC'), sp: (base || 4.6) * (fast ? 3 : 1) };
   };
   // moves pos (x, y, z: feet) along the view for one frame and stops vel; false (nothing done) when noclip is off

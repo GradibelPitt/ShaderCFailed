@@ -40,6 +40,8 @@ import './bloomguard.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { buildPlane } from './bossplane_moon.js';
 import { makeShutter } from './podshutter.js';
+import { OUT, MOON_R, buildGround } from './moonground.js';
+import { prepare, drawAll } from './firstlook.js';
 
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -76,8 +78,7 @@ float fbm3(vec3 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 3; i++){ s += a 
 `;
 // the sky: the Moon Station's (js/moonstation.js), copied. Changed: where the Earth is (uC, kilometres from the eye); and added, all of it
 // doing nothing until its uniform says so: the hit (uBoom seconds since, uHit where), the red (uRed, uShock), the missile (uMis*)
-const SKY_FRAG = `#include <logdepthbuf_pars_fragment>
-  ${NOISE}
+const SKY_FRAG = `${NOISE}
   uniform float uTime, uSun, uBoom, uRed, uShock, uMisI, uMisW; uniform vec3 uC, uHit, uMisH, uMisT; varying vec3 vD;
   const float R = 6371.0;
   // ---- (the cutscene) the blast, in the round. It starts as a ball of fire on the wound; the ball lifts on a stem and rolls over into a
@@ -128,7 +129,6 @@ const SKY_FRAG = `#include <logdepthbuf_pars_fragment>
     return disk * lane + exp(-r * r * 30.0) * 1.4;
   }
   void main(){
-    #include <logdepthbuf_fragment>
     vec3 rd = normalize(vD);
     vec3 C = uC, Ce = normalize(C); float boom = uBoom;
     float sa0 = acos(clamp(dot(rd, Ce), -1.0, 1.0));
@@ -477,13 +477,11 @@ export function playEarthfall(opts = {}) {
     uC: { value: new V3() }, uHit: { value: new V3() }, uMisH: { value: new V3(0, 0, -1) }, uMisT: { value: new V3(0, 0, -1) },
   };
   const sky = new THREE.Mesh(new THREE.SphereGeometry(30000, 48, 24), new THREE.ShaderMaterial({
-    uniforms: SU, side: THREE.BackSide, depthWrite: false, depthTest: false,
-    vertexShader: LOGV + `varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    #include <logdepthbuf_vertex>
-    }`,
+    uniforms: SU, side: THREE.BackSide, depthWrite: false,   // (at the very back of the depth, and drawn last: it is only worked out where nothing stands in front of it)
+    vertexShader: `varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w; }`,
     fragmentShader: SKY_FRAG,
   }));
-  sky.renderOrder = -10; sky.frustumCulled = false; scene.add(sky);
+  sky.renderOrder = 10; sky.frustumCulled = false; scene.add(sky);
   sky.onBeforeRender = (r, s, cam) => { cam.getWorldPosition(sky.position); sky.updateMatrixWorld(); };
   // the Earth: far enough off that all of it, and all of its ring, is in the window; a little above level
   const E_EL = 0.24, E_AZ = 0.03, E_DIR = new V3(Math.sin(E_AZ) * Math.cos(E_EL), Math.sin(E_EL), -Math.cos(E_AZ) * Math.cos(E_EL));
@@ -496,35 +494,14 @@ export function playEarthfall(opts = {}) {
 
 
   /* ---------------- the Moon's ground under the pod: the Moon Station's own ---------------- */
-  // (user, 2026-12-18: the regolith here must be the station's.) So this is the ground of js/moonstation.js, copied whole: the same heights
-  // (groundH: the same hills, the same 700 craters from the same seed, the settlement's crater among them), the same grid of it and the same
+  // (user, 2026-12-18: the regolith here must be the station's.) So this is the ground of js/moonstation.js: the same heights
+  // (js/moonground.js, which both use: the same hills, the same 700 craters from the same seed, the settlement's crater among them), the same grid of it and the same
   // sphere past the grid (the Moon's true curve, 1737 km), and the same regolith shader (that file's `outMat(0)`: craters at every size bent
   // into the light, lumps, grain, rocks, the far dark and light patches), under the same sun, with the same far haze. Everything in metres,
   // in the station's own measures; the pod is at podMS() in them, and the whole ground is moved so that that spot is the eye (the shader gets
   // the station's measures back through uShift, so every crater and grain falls where it does there).
   // Added to the shader, all nothing until asked for: uRed/uShock (as the red wave passes over it the ground goes as the station's is after
   // Earthfall, that file's `#if BLOOD`), uBlast (the light of the blast on it, from the Earth's side).
-  const OUT = { y: -700, sx: -10500, sz: -11000, cr: 1700 }, MOON_R = 1737000;
-  function n2(x, y) { const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, h = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
-    const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy); return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v; }
-  function rfbm(x, y) { let a = 0.5, s = 0; for (let k = 0; k < 6; k++) { const r = 1 - Math.abs(n2(x, y) * 2 - 1); s += a * r * r; x = x * 2.02 + 3.1; y = y * 2.02 + 7.3; a *= 0.5; } return s; }
-  const craters = [];
-  {
-    const r = mulberry32(919);
-    craters.push([OUT.sx, OUT.sz, OUT.cr, 0.09, 1]);
-    for (let k = 0; k < 700; k++) { const R = 25 * Math.pow(400, r()), a = r() * Math.PI * 2, dist = 300 + r() * 90000; if (dist < 3800 + R) continue; craters.push([OUT.sx + Math.cos(a) * dist, OUT.sz + Math.sin(a) * dist * 0.9 - 6000, R, 0.12 + 0.12 * r()]); }
-  }
-  function groundH(x, z) {
-    const ds = Math.hypot(x - OUT.sx, z - OUT.sz), calm = 0.25 + 0.75 * clamp((ds - 2600) / 4000, 0, 1);   // the ground round the settlement is gentler
-    let h = (260 * rfbm(x / 9000, z / 9000) + 60 * rfbm(x / 1500 + 5, z / 1500)) * calm;
-    for (const [cx, cz, R, dp, flat] of craters) {
-      const dx = x - cx, dz = z - cz; if (Math.abs(dx) > R * 1.8 || Math.abs(dz) > R * 1.8) continue;
-      const d = Math.hypot(dx, dz) / R;
-      if (d < 1) h += R * dp * ((flat ? d * d * d * d : d * d) - 1) * 0.9; h += R * dp * 0.28 * Math.exp(-Math.pow((d - 1) * 3.2, 2));
-    }
-    const dd = Math.hypot(x - OUT.sx, z - OUT.sz);
-    return OUT.y + clamp(h, -2600, 380) - dd * dd / (2 * 1737000);   // and the ground curves away: the Moon is small
-  }
   const GU = { uCam: { value: new V3() }, uShift: { value: new V3() }, uSun: { value: new V3(-0.45, 0.62, 0.62).normalize() }, uCe: { value: new V3(0, 0, -1) }, uRed: SU.uRed, uShock: SU.uShock, uBlast: { value: 0 } };
   const groundMat = new THREE.ShaderMaterial({
     uniforms: GU, side: THREE.DoubleSide,
@@ -593,18 +570,7 @@ export function playEarthfall(opts = {}) {
   const moonG = new THREE.Group(); scene.add(moonG);
   {
     // the ground: craters on craters; the grid is fine under the settlement and coarse far off (it reaches some 60 km every way)
-    const N = 340, L = 115000, P = [], I = [];
-    const at = (q) => Math.sign(q) * q * q * L;
-    for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) { const x = OUT.sx + at(i / N * 2 - 1), z = OUT.sz + at(j / N * 2 - 1), dd = Math.hypot(x - OUT.sx, z - OUT.sz), gh = groundH(x, z);
-      // out toward the grid's edge the ground eases onto the Moon's true sphere, where the sphere below takes over (no ragged edge)
-      P.push(x, gh + (OUT.y - (MOON_R - Math.sqrt(MOON_R * MOON_R - dd * dd)) - gh) * clamp((dd - 80000) / 20000, 0, 1), z); }
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i; I.push(a, a + 1, a + N + 1, a + 1, a + N + 2, a + N + 1); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals();
-    const m = new THREE.Mesh(g, groundMat); m.frustumCulled = false; moonG.add(m);
-    // and past the grid, the rest of the Moon: the true sphere (radius 1737 km), from 100 km out to well past the horizon,
-    // a little under the grid so the two never fight where they overlap
-    const sg = new THREE.SphereGeometry(MOON_R - 40, 512, 96, 0, Math.PI * 2, 100000 / MOON_R, 0.75);
-    const ms = new THREE.Mesh(sg, groundMat); ms.position.set(OUT.sx, OUT.y - MOON_R, OUT.sz); ms.frustumCulled = false; moonG.add(ms);
+    buildGround(THREE, (g, round) => { const m = new THREE.Mesh(g, groundMat); if (round) m.position.set(OUT.sx, OUT.y - MOON_R, OUT.sz); moonG.add(m); });
   }
   // where the pod is over it (the station's measures): 8 km up, the settlement's crater and the thick of the craters round it ahead, drifting on toward them
   const podMS = (tt, out) => out.set(-3000 + 40 * tt, 7500, -10500 - 340 * tt);
@@ -871,7 +837,8 @@ export function playEarthfall(opts = {}) {
 
   /* ---------------- post ---------------- */
   const pr0 = renderer.getPixelRatio();
-  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(Math.round(innerWidth * pr0), Math.round(innerHeight * pr0), { type: THREE.HalfFloatType, samples: 4 }));
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(Math.round(innerWidth * pr0), Math.round(innerHeight * pr0), { type: THREE.HalfFloatType, samples: window.SCF_QUALITY && window.SCF_QUALITY.low ? 2 : 4 }));
+  composer.setSize(innerWidth, innerHeight);   // (as in js/moonstation.js: else the bloom works at the pixel ratio twice over until the window is resized)
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.4, 0.55, 0.9); composer.addPass(bloom);   // (0.4, 0.55, 0.9: the Moon Station's)
   composer.addPass(new OutputPass());
@@ -1021,16 +988,23 @@ export function playEarthfall(opts = {}) {
   }
   function frame(now) {
     if (done) return; raf = requestAnimationFrame(frame);
+    if (!warm && window.SCF_LOADING && window.SCF_LOADING.active) return;   // (still building the shaders)
     if (last < 0) last = now; const dt = clamp((now - last) / 1000, 0, 1 / 20); last = now;
     const waiting = window.SCF_LOADING && window.SCF_LOADING.active;
     prevT = t; if (!HOLD && !waiting) t += dt;
     update(HOLD ? 1 / 60 : dt);
+    if (!shown) { shown = true; const undo = all(); try { drawAll(scene, () => composer.render()); } finally { undo(); } update(0); }
     composer.render();
     if (t >= T_END && !HOLD) finish();
   }
-  // every shader built before the first picture: both worlds drawn once behind the loading screen
-  try { podMS(0, GU.uShift.value); moonG.position.copy(GU.uShift.value).negate(); plane.root.visible = true; hallG.visible = true; for (const S of shots) { S.P.g.visible = true; } fin.g.visible = true; renderer.compile(scene, camera); } catch (e) { console.warn('earthfall: warm-up', e); }
-  plane.root.visible = false; hallG.visible = false;
+  // every shader built before the first picture, for both worlds and the lights of each, and everything of both sent to the graphics card,
+  // behind the loading screen (js/firstlook.js): nothing is left to build in the middle of it, least of all as the wave hits
+  const both = (on) => { plane.root.visible = hallG.visible = on; }, pieces = [...shots.map((S) => S.P.g), fin.g];
+  const all = () => { both(true); for (const g of pieces) g.visible = true; return () => { both(inHall); for (const g of pieces) g.visible = false; }; };
+  let warm = false, shown = false;
+  try { podMS(0, GU.uShift.value); moonG.position.copy(GU.uShift.value).negate(); } catch (e) { console.warn('earthfall: warm-up', e); }
+  both(false);
+  { const p = prepare(renderer, scene, camera, [all]).then(() => { warm = true; }); if (window.SCF_LOADING && window.SCF_LOADING.active) window.SCF_LOADING.hold(p); }
   raf = requestAnimationFrame(frame);
   live = { stop, get t() { return t; }, set t(v) { t = +v || 0; prevT = t - 1e-3; }, T: { T_MIS, T_IMP, T_WAVE, T_HIT, T_SWAP, T_CRASH, T_END }, _debug: { scene, camera, plane, shots, SU, GU, moonG, renderer } };
   return live;

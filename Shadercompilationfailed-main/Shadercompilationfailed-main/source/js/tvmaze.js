@@ -18,6 +18,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import './bloomguard.js';   // (a NaN pixel in the picture can no longer bloom into a black square over the view)
+import './lightcull.js';   // (each pixel skips the lamps that do not reach it)
+import { warmShaders } from './shaderwarm.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const V3 = THREE.Vector3;
@@ -47,7 +49,7 @@ composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.7, 0.6, 0.72);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
-addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight, false); composer.setSize(innerWidth, innerHeight); bloom.resolution.set(innerWidth / 2, innerHeight / 2); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+addEventListener('resize', () => { const pr = Math.min(devicePixelRatio, 1.5); renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight, false); composer.setPixelRatio(pr); composer.setSize(innerWidth, innerHeight); bloom.resolution.set(innerWidth / 2, innerHeight / 2); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
 
 /* ---------------------------------------------------------------- */
 /* the maze (the same every time: a seeded backtracker, a few rooms, a few loops)                                                     */
@@ -171,7 +173,7 @@ const BEZ = new THREE.BoxGeometry(SW + 0.08, SH + 0.08, 0.04); BEZ.translate(0, 
 // what each screen does (aInfo.y): 0 places (changes channel now and then), 1 static with something in it for a moment, 2 plain static,
 // 3 off (dark glass), 4 you, live, 5 the hall's grass (the way), 6 an eye that follows you, 7 one picture that stays (creepy),
 // 8 blue, no signal, 9 a way out (clean and steady)
-const M_PLACE = 0, M_FLASH = 1, M_STATIC = 2, M_OFF = 3, M_LIVE = 4, M_WAY = 5, M_EYE = 6, M_STAY = 7, M_BLUE = 8, M_PORTAL = 9;
+const M_PLACE = 0, M_FLASH = 1, M_STATIC = 2, M_OFF = 3, M_LIVE = 4, M_WAY = 5, M_EYE = 6, M_STAY = 7, M_BLUE = 8;
 const NLEV = 48, UNS0 = 48, NUNS = 15, T_HUB = 47, T_BSDOOR = 8, T_NOD = 64;
 const CABS = [];
 const _o = new THREE.Object3D();
@@ -648,7 +650,7 @@ const FIG_AT = [0.18, 0.42, 0.66, 0.86].map((u) => Math.floor(u * (PATH.length -
 let AC = null, humG = null, snowG = null, whG = null;
 function audio() {
   if (AC) return AC; const C = window.AudioContext || window.webkitAudioContext; if (!C) return null;
-  AC = new C(); const vol = window.SCF_SETTINGS ? +window.SCF_SETTINGS.get('vol') : 1; const master = AC.createGain(); master.gain.value = isFinite(vol) ? vol : 1; master.connect(AC.destination); AC.M = master;
+  AC = new C(); const master = AC.createGain(); master.connect(AC.destination); AC.M = master;
   const o1 = AC.createOscillator(), o2 = AC.createOscillator(); o1.type = 'sawtooth'; o1.frequency.value = 60; o2.type = 'sine'; o2.frequency.value = 120.4;
   const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 260; humG = AC.createGain(); humG.gain.value = 0;
   o1.connect(lp); o2.connect(lp); lp.connect(humG); humG.connect(master); o1.start(); o2.start(); humG.gain.setTargetAtTime(0.05, AC.currentTime, 2);
@@ -666,7 +668,6 @@ function tone(f, dur, type = 'sine', peak = 0.05, at = 0, f1 = 0) {
   const A = audio(); if (!A) return; const t = A.currentTime + at, o = A.createOscillator(), g = A.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (f1) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(g); g.connect(A.M); o.start(t); o.stop(t + dur + 0.02);
 }
-function step() { const A = audio(); if (!A) return; const s = A.createBufferSource(); s.buffer = A.noise; const f = A.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 600 + Math.random() * 300; const g = A.createGain(); const t = A.currentTime; g.gain.setValueAtTime(0.06, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09); s.connect(f); f.connect(g); g.connect(A.M); s.start(t, Math.random()); s.stop(t + 0.12); }
 
 /* ---------------------------------------------------------------- */
 /* you                                                               */
@@ -696,7 +697,6 @@ function unstick() {   // after the line has pulled you into a wall: out by the 
   for (const [dx, dz] of o) if (!hitAt(p.x + dx, p.z + dz)) { p.x += dx; p.z += dz; return; }
 }
 const GR_SCENE = { THREE, scene, camera };
-let stepT = 0;
 function walkStep(dt) {
   const p = player.pos;
   if (window.SCF_FLY && SCF_FLY(p, player.yaw, player.pitch, dt, player.vel, WALK)) { player.onGround = false; return; }   // Admin: noclip
@@ -712,8 +712,6 @@ function walkStep(dt) {
   const n = Math.ceil(Math.max(Math.abs(player.vel.x), Math.abs(player.vel.z)) * dt / 0.15) || 1;
   for (let i = 0; i < n; i++) { moveAxis('x', player.vel.x * dt / n); moveAxis('z', player.vel.z * dt / n); }
   p.y += player.vel.y * dt; if (p.y <= 0) { if (!player.onGround && player.vel.y < -5) tone(90, 0.2, 'sine', 0.12, 0, 50); p.y = 0; player.vel.y = 0; player.onGround = true; } else player.onGround = false;
-  const v = Math.hypot(player.vel.x, player.vel.z);
-  if (player.onGround && v > 0.8) { stepT += dt * v; if (stepT > 1.45) { stepT = 0; } }
 }
 
 /* ---------------------------------------------------------------- */
@@ -852,7 +850,8 @@ function frame() {
   if (snowG && AC) snowG.gain.setTargetAtTime(0.012 + (U.uGlitch.value.w + U.uAll.value) * 0.2, AC.currentTime, 0.1);
   // you, from behind, on the live sets (only drawn when one is near)
   let liveNear = null;
-  for (const lp of liveTVs) { const d = lp.distanceTo(camera.position); if (d < 13) { camera.getWorldDirection(_d); _v.copy(lp).sub(camera.position).normalize(); const look = d < 5 && _v.dot(_d) > 0.85; if (!liveNear || look) liveNear = { d, look }; } }
+  camera.getWorldDirection(_d);
+  for (const lp of liveTVs) { const d2 = lp.distanceToSquared(camera.position); if (d2 < 169) { const d = Math.sqrt(d2); _v.copy(lp).sub(camera.position).normalize(); const look = d < 5 && _v.dot(_d) > 0.85; if (!liveNear || look) liveNear = { d, look }; } }
   if (!busy && !leaving) stepBehind(dt, liveNear);
   ME.position.set(p.x, p.y, p.z); ME.rotation.y = player.yaw + Math.PI;
   const bk = FIG.behind > 0;
@@ -865,6 +864,6 @@ function frame() {
   }
   composer.render();
 }
-if (window.SCF_LOADING && window.SCF_LOADING.hold) window.SCF_LOADING.hold(() => atlasReady);
+if (window.SCF_LOADING && window.SCF_LOADING.hold) { window.SCF_LOADING.hold(() => atlasReady); window.SCF_LOADING.hold(warmShaders(renderer, scene, camera)); }   // (also what only turns up later: him, the hanging sets)
 requestAnimationFrame(frame);
 window.__tv = { go: (i, j, yaw = 0, pitch = 0) => { player.pos.set(cx(i), 0, cz(j)); player.yaw = yaw; player.pitch = pitch; }, eyeSpots, liveSpots, ROOMS, player, PORTALS, PATH, TVS: { length: tvCount }, segs, scene, camera, FIG, U, enter: (id) => { const P = PORTALS.find((q) => q.id === id); if (P) enter(P); }, cull: () => ({ radius: CULL.r, ema: CULL.ema, shown: CHLIST.filter((g) => g.visible).length, of: CHLIST.length }), count: () => ({ tvs: tvCount, meshes: tvMeshes.length, info: renderer.info.render }) };

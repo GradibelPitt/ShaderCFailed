@@ -209,7 +209,7 @@ export function buildPlane(T, opts = {}) {
   const H0 = [C(0.66, 0.78, 0.92), C(0.24, 0.42, 0.16)], H1 = [C(0.42, 0.05, 0.035), C(0.10, 0.012, 0.01)], S0 = C(1.0, 0.94, 0.82), S1 = C(0.75, 0.14, 0.07);
   const F0 = C(1.3, 1.3, 1.3), F1 = C(1.3, 0.56, 0.50);
 
-  let t = 0, running = false, cracked = false, snap = 0, glitchK = 0, paintT = 0, far0 = 0;
+  let t = 0, running = false, cracked = false, snap = 0, glitchK = 0, paintT = 0;
   function reset() { t = 0; cracked = false; snap = 0; glitchK = 0; cursor = -1; invert = false; healTarget = 0; freed = false; patchT = 0; patchK = -1; readRows(); paint(); apply(); }
   function apply() {
     const red = sstep(T_RED0, T_RED1, t), cr = t < T_CRACK ? 0 : 0.30 * sstep(T_CRACK, T_CRACK + 0.35, t) + 0.70 * sstep(T_CRACK + 0.35, T_CRACK + 42, t);
@@ -258,7 +258,7 @@ export function buildPlane(T, opts = {}) {
     root, floorY: 0, radius: 26, spawn: { x: 0, z: 9, yaw: 0 }, background: new THREE.Color(0x000000), fog: null,
     canStand: (x, z) => !blocked(x, z),
     tick,
-    enter(o) { running = true; reset(); if (o && o.at) { t = o.at; cracked = t >= T_CRACK; rows.forEach((r, i) => { if (!r.breach && t >= T_ROW0 + i * T_ROWGAP + 0.9) { r.err = true; r.shown = 'ERROR'; r.flip = 1; } }); paint(); apply(); } if (camera) { far0 = camera.far; } },
+    enter(o) { running = true; reset(); if (o && o.at) { t = o.at; cracked = t >= T_CRACK; rows.forEach((r, i) => { if (!r.breach && t >= T_ROW0 + i * T_ROWGAP + 0.9) { r.err = true; r.shown = 'ERROR'; r.flip = 1; } }); paint(); apply(); } },
     exit() { running = false; },
     // called by the boss page each time an anchor breaks (left: how many still stand, total: how many there were)
     patchBroken(left, total) { const n = plain().length; if (!total) return; healTarget = Math.min(n, Math.round(n * (total - left) / total));

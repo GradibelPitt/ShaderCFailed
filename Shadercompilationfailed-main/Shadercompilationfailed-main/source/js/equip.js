@@ -61,6 +61,7 @@
   const rlist = () => { const L = left(), l = list().filter((id) => id !== L && id !== 'none'); return l.length ? l.concat(['none']) : l; };   // + the empty hand, last (old itemSel indices keep their thing)
   const selIndex = () => { const n = rlist().length, s = S(), i = SC ? scSel : (s && s.get('itemSel')) | 0; return n ? ((i % n) + n) % n : -1; };
   function sel() { const l = rlist(), i = selIndex(); return i < 0 || l[i] === 'none' ? null : l[i]; }
+  const inR = () => { const i = selIndex(); return i < 0 ? null : rlist()[i]; };   // sel(), but 'none' for the empty hand: so moving other things about does not fill it
   // Hands and backpack (user 2026-12-13: an inventory beside the G book, choose what the hands hold, the rest in the backpack, at most 7 in
   // the hands): SCF_SAVE itemPack = the ids put in the backpack. list() / the bar / the wheel / holding() only see the hands; has() is
   // everything you own (backpack too), all() the same in order, pack() the backpack, stow(id) / draw(id) move one, HANDS the limit.
@@ -69,12 +70,12 @@
   function hands() { const p = packIds(); return carried().filter((id) => !p.includes(id)).slice(0, HANDS); }
   function pack() { const h = hands(); return carried().filter((id) => !h.includes(id)); }
   function stow(id) {
-    if (SC || !hands().includes(id)) return false; const s = S(); if (!s) return false; const L = left(), cur = sel();
+    if (SC || !hands().includes(id)) return false; const s = S(); if (!s) return false; const L = left(), cur = inR();
     s.set('itemPack', packIds().filter((x) => x !== id).concat([id])); if (L === id) s.set('itemL', null);
     if (cur && cur !== id) pointAt(cur); else s.set('itemSel', 0); refresh(); tick(); return true;
   }
   function draw(id) {
-    if (SC || !pack().includes(id)) return false; if (hands().length >= HANDS) return false; const s = S(); if (!s) return false; const cur = sel();
+    if (SC || !pack().includes(id)) return false; if (hands().length >= HANDS) return false; const s = S(); if (!s) return false; const cur = inR();
     s.set('itemPack', packIds().filter((x) => x !== id)); if (cur) pointAt(cur); refresh(); tick(); return true;
   }
   function has(id) { return carried().includes(id); }   // yours (found, or from Admin), in a hand or in the backpack
@@ -99,7 +100,7 @@
     const j = +e.code.slice(5) - 1, l = rlist(); if (j < l.length && j !== selIndex()) { scSel = j; refresh(); tick(); }
   });
   function setLeft(id) {   // put a thing in the left hand (null: empty it); what was in the right hand stays there if it can
-    const s = S(); if (!s) return false; const cur = sel();
+    const s = S(); if (!s) return false; const cur = inR();
     if (id && (!ITEMS[id] || !ITEMS[id].left || !has(id))) return false; if (id && !hands().includes(id) && !draw(id)) return false;
     s.set('itemL', id || null); if (cur && cur !== id) pointAt(cur); else pointAt(rlist()[0]);
     refresh(); tick(); return true;
@@ -175,17 +176,18 @@
       aimEl.style.display = on ? 'block' : 'none';
     }, 100);
   }
-  // the grapple launcher's look, a 3D pixel arrow pointer (js/pixcursor.js), beside this file too: inspect, grapple and the scenes build it
-  if (!window.SCF_PIXCURSOR && !document.querySelector('script[src*="js/pixcursor.js"]')) { const c = document.createElement('script'); c.src = (document.currentScript && document.currentScript.src ? document.currentScript.src.replace(/equip\.js(\?.*)?$/, 'pixcursor.js') : 'js/pixcursor.js'); document.head.appendChild(c); }
-  // the grapple launcher's own script, beside this one (every page that carries things loads this file)
-  if (!document.querySelector('script[src$="js/grapple.js"]')) { const g = document.createElement('script'); g.src = (document.currentScript && document.currentScript.src ? document.currentScript.src.replace(/equip\.js(\?.*)?$/, 'grapple.js') : 'js/grapple.js'); document.head.appendChild(g); }
-  // the ball launcher's own script (js/ballgun.js), beside this one
-  if (!window.SCF_BALLGUN && !document.querySelector('script[src*="js/ballgun.js"]')) { const b = document.createElement('script'); b.src = (document.currentScript && document.currentScript.src ? document.currentScript.src.replace(/equip\.js(\?.*)?$/, 'ballgun.js') : 'js/ballgun.js'); document.head.appendChild(b); }
-  // the pocket watch's time stop and rewind (js/watch.js), beside this file too: scenes that join it show its two slots
-  if (!window.SCF_WATCH && !document.querySelector('script[src*="js/watch.js"]')) { const w = document.createElement('script'); w.src = (document.currentScript && document.currentScript.src ? document.currentScript.src.replace(/equip\.js(\?.*)?$/, 'watch.js') : 'js/watch.js'); document.head.appendChild(w); }
-  // looking at things up close, and the left hand (js/inspect.js), beside this file too
-  if (!window.SCF_INSPECT && !document.querySelector('script[src*="js/inspect.js"]')) { const n = document.createElement('script'); n.src = (document.currentScript && document.currentScript.src ? document.currentScript.src.replace(/equip\.js(\?.*)?$/, 'inspect.js') : 'js/inspect.js'); document.head.appendChild(n); }
-  // the shared look of every level's on-screen bits (js/hudtheme.js), beside this file too
-  if (!document.querySelector('script[src*="js/hudtheme.js"]')) { const h = document.createElement('script'); h.src = (document.currentScript && document.currentScript.src ? document.currentScript.src.replace(/equip\.js(\?.*)?$/, 'hudtheme.js') : 'js/hudtheme.js'); document.head.appendChild(h); }
+  // the scripts that belong to the things you carry, loaded from beside this file unless the page has them already
+  const me = document.currentScript && document.currentScript.src;
+  const beside = (file, there) => {
+    if (there || document.querySelector('script[src*="js/' + file + '"]')) return;
+    const c = document.createElement('script'); c.src = me ? me.replace(/equip\.js(\?.*)?$/, file) : 'js/' + file; document.head.appendChild(c);
+  };
+  // the grapple launcher's look, a 3D pixel arrow pointer: inspect, grapple and the scenes build it
+  beside('pixcursor.js', window.SCF_PIXCURSOR);
+  beside('grapple.js');                       // the grapple launcher
+  beside('ballgun.js', window.SCF_BALLGUN);   // the ball launcher
+  beside('watch.js', window.SCF_WATCH);       // the pocket watch's time stop and rewind: scenes that join it show its two slots
+  beside('inspect.js', window.SCF_INSPECT);   // looking at things up close, and the left hand
+  beside('hudtheme.js');                      // the shared look of every level's on-screen bits
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', refresh); else refresh();
 })();

@@ -18,6 +18,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { initCombat } from './towercombat.js';
 import { initDeep } from './towerdeep.js';
+import { warmShaders } from './shaderwarm.js';
 
 const V3 = THREE.Vector3, TAU = Math.PI * 2;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -450,14 +451,29 @@ const bodyMat = new THREE.ShaderMaterial({ uniforms: Object.assign({ uPose: { va
   }` });
 const cradleMat = new THREE.ShaderMaterial({ uniforms: U, vertexShader: VERT, fragmentShader: metalMat.fragmentShader });
 cradleMat.extensions.derivatives = true;
-function podMesh(geom, mat, order, mats, attr) {
-  const m = new THREE.InstancedMesh(geom, mat, mats.length); m.frustumCulled = false; m.renderOrder = order;
-  mats.forEach((M, i) => m.setMatrixAt(i, M));
-  if (mat !== cradleMat) geom.setAttribute('aP', new THREE.InstancedBufferAttribute(new Float32Array(attr), 4));
-  tower.add(m); return m;
+// (in slices of the wall, eight round it, so that the ones behind you are not drawn: those far above and far below you apart)
+function podSlices(mats, attr) {
+  const slices = new Map();
+  mats.forEach((M, i) => {
+    const e = M.elements, k = attr[i * 4 + 2], key = Math.floor((Math.atan2(e[14], e[12]) / TAU + 0.5) * 7.999) + (Math.abs(k) <= NEAR ? 0 : k < 0 ? 8 : 16);
+    if (!slices.has(key)) slices.set(key, { mats: [], attr: [] });
+    const s = slices.get(key); s.mats.push(M); s.attr.push(attr[i * 4], attr[i * 4 + 1], k, attr[i * 4 + 3]);
+  });
+  return [...slices.values()].map((s) => ({ mats: s.mats, aP: new THREE.InstancedBufferAttribute(new Float32Array(s.attr), 4) }));
+}
+function podMesh(geom, mat, order, slices) {
+  for (const s of slices) {
+    const g = new THREE.BufferGeometry(); for (const n in geom.attributes) g.setAttribute(n, geom.attributes[n]); g.setIndex(geom.index);
+    if (mat !== cradleMat) g.setAttribute('aP', s.aP);
+    const m = new THREE.InstancedMesh(g, mat, s.mats.length); m.renderOrder = order;
+    s.mats.forEach((M, i) => m.setMatrixAt(i, M));
+    m.computeBoundingSphere(); m.boundingSphere.radius += 1;   // (the sleepers are turned and tipped a little in the shader)
+    tower.add(m);
+  }
 }
 for (const [cr, bo, sh, M, A] of [[podCradle, podBody, podShell, podMats, podAttr], [podCradleLo, podBodyLo, podShellLo, podMatsLo, podAttrLo]]) {
-  podMesh(cr, cradleMat, 0, M, A); podMesh(bo, bodyMat, 0, M, A); podMesh(sh, shellMat, 2, M, A); podMesh(sh, glassMat, 3, M, A);
+  const slices = podSlices(M, A);
+  podMesh(cr, cradleMat, 0, slices); podMesh(bo, bodyMat, 0, slices); podMesh(sh, shellMat, 2, slices); podMesh(sh, glassMat, 3, slices);
 }
 
 /* ---------------- the open pod: yours ---------------- */
@@ -628,7 +644,8 @@ const FAR = { towers: null, sky: null };
 
 /* ---------------- post ---------------- */
 const pr0 = renderer.getPixelRatio();
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(Math.round(innerWidth * pr0), Math.round(innerHeight * pr0), { type: THREE.HalfFloatType, samples: 4 }));
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(Math.round(innerWidth * pr0), Math.round(innerHeight * pr0), { type: THREE.HalfFloatType, samples: window.SCF_QUALITY && window.SCF_QUALITY.low ? 2 : 4 }));
+composer.setSize(innerWidth, innerHeight);   // (given its own target the composer takes that size, in real pixels, for the window's, and makes every pass the pixel ratio too big)
 composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.6, 0.55); composer.addPass(bloom);
 composer.addPass(new OutputPass());
@@ -1219,6 +1236,22 @@ function frame(now) {
   composer.render();
 }
 requestAnimationFrame(frame);
+// Behind the loading screen: every shader of the tower and of The Deep is built, and everything in them (what is not shown yet too: the
+// Shepherd, its beam, the warning rings) is drawn once into a picture of one pixel, so that nothing is built or sent to the card in the
+// middle of the lift ride or of a fight. Never waited for longer than twelve seconds.
+{
+  const drawAll = (sc, cam) => {
+    const was = [], rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }), t0 = renderer.getRenderTarget();
+    sc.traverse((o) => { if (!o.isLight) { was.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; } });
+    try { renderer.setRenderTarget(rt); renderer.render(sc, cam); } catch (e) { /* built when first seen, as before */ }
+    renderer.setRenderTarget(t0); for (const [o, v, f] of was) { o.visible = v; o.frustumCulled = f; } rt.dispose();
+  };
+  const warm = (async () => {
+    for (const [sc, one] of [[scene, COMBAT.warmOne], [DEEP.deepScene, DEEP.warmOne]]) { const undo = one(); try { await warmShaders(renderer, sc, camera); drawAll(sc, camera); } finally { undo(); } }
+    await COMBAT.VM.built; await warmShaders(renderer, COMBAT.VM.scene, COMBAT.VM.cam); drawAll(COMBAT.VM.scene, COMBAT.VM.cam);   // (the pistol in your hand, and its flash)
+  })().catch(() => {});   // (warmOne: a drone, a sleeper, there only for this)
+  if (window.SCF_LOADING) window.SCF_LOADING.hold(Promise.race([warm, new Promise((r) => setTimeout(r, 12000))]));
+}
 // a handle for testing from the console
 window.__tower = { P, camera, U, EMPTY, canStand, step, keys, renderer, STORM, INTRO, pushLid, grade, initAudio, SIRENS, COMBAT, DEEP, ARMS, skipFade() { fadeT = 99; },
   look(x, y, z, yaw, pitch) { camera.position.set(x, y, z); camera.rotation.set(pitch || 0, yaw || 0, 0); },

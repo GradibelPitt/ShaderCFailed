@@ -5,7 +5,7 @@
 // above the pad a ring of light. Bring the pod into that ring and hold it still there: the pod clamps on, and the satellite takes over.
 //
 // Controls: mouse turns the pod (arrow keys too), Q / E roll, W / S thrust forward and back, A / D sideways, Space up, C down,
-// Shift boost (forward, and only far from the relay), X brake (the flight computer kills your speed against the relay), H controls,
+// Shift boost (forward, and only far from the relay), X brake (the flight computer kills your speed against the relay),
 // T autopilot: flies round the relay's ring, over the pad and down into the ring by itself; any thrust key (or T) takes back control.
 // When no thrust key is held the pod slowly settles to a stop against the relay on its own, so it is never lost tumbling.
 //
@@ -78,7 +78,7 @@ export function initPod(ctx) {
   const fillL = new THREE.HemisphereLight(0x8fb4e8, 0x1a1c22, 0.6); scene.add(fillL);
 
   /* ---------------- the pod: its inside, round your head ---------------- */
-  const cock = new THREE.Group(); cock.visible = false; scene.add(cock);
+  const cock = POD.cock = new THREE.Group(); cock.visible = false; scene.add(cock);
   // the pod from outside, for the third-person view (user 2026-12-15: F toggles it, or hold the right mouse button; pod flight only).
   // Same look as the pod on the gantry (js/moonexplore.js): white capsule, orange band, dark round window in the nose; nose along -Z.
   const ext = new THREE.Group(); ext.visible = false; scene.add(ext);
@@ -141,18 +141,15 @@ export function initPod(ctx) {
     + '<div style="position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border:1px solid rgba(232,220,216,.6)"></div>'
     + '<div id="podCap" style="position:absolute;left:0;right:0;top:max(22px,env(safe-area-inset-top));text-align:center;font-size:clamp(14px,1.25vw,19px);letter-spacing:.3em;transition:opacity .6s"></div>'
     + '<div id="podBar" style="position:absolute;left:50%;top:60%;width:240px;margin-left:-120px;height:8px;border:1px solid rgba(93,255,158,.8);background:rgba(10,8,10,.5);display:none"><div id="podBarF" style="height:100%;width:0;background:#5dff9e"></div></div>'
-    + '<div id="podHelp" style="position:absolute;left:0;right:0;top:calc(max(22px,env(safe-area-inset-top)) + 40px);text-align:center;font-size:clamp(13px,1.05vw,16px);line-height:2;letter-spacing:.1em;transition:opacity .8s"></div>'
     + '<div id="podFade" style="position:absolute;inset:0;background:#000;opacity:0"></div>';
   document.body.appendChild(hud);
   const $ = (id) => hud.querySelector('#' + id);
-  const mk = $('podMk'), mkT = $('podMkT'), arr = $('podArr'), pro = $('podPro'), cap = $('podCap'), barEl = $('podBar'), barF = $('podBarF'), help = $('podHelp'), fade = $('podFade');
-  const K = (k) => '<kbd style="display:inline-block;min-width:12px;padding:3px 6px;margin:0 .25em;border:1px solid rgba(255,230,220,.55);background:rgba(10,8,10,.5);color:#fff;font:600 12px/1 \'Segoe UI\',system-ui,sans-serif">' + k + '</kbd>';
+  const mk = $('podMk'), mkT = $('podMkT'), arr = $('podArr'), pro = $('podPro'), cap = $('podCap'), barEl = $('podBar'), barF = $('podBarF'), fade = $('podFade');
   // (user 2026-12-10: no key-by-key instructions on screen; the green ring, the marker and the hold bar show what to do)
   // (user 2026-12-14: the controls live in the shared retro Controls window, js/ctlpanel.js; 'T Auto' reads 'T Autopilot')
   const CTL = window.SCF_CTL.panel('pod', { title: 'Pod Controls', pos: 'tr', rows: [
     { k: 'Mouse', t: 'Turn' }, { k: 'Q E', t: 'Roll' }, { k: 'W S', t: 'Thrust' }, { k: 'A D', t: 'Strafe' },
     { k: 'Space C', t: 'Up / Down' }, { k: 'Shift', t: 'Boost' }, { k: 'X', t: 'Brake' }, { sep: true }, { k: 'T', t: 'Autopilot', led: true }, { k: 'F MouseR', t: 'Third person', led: true }] });
-  let helpOn = true, helpT = 0;
   function setCap(t) { if (cap.textContent !== t) cap.textContent = t; }
   function fmtD(d) { return d >= 1000 ? (d / 1000).toFixed(d >= 10000 ? 1 : 2) + ' km' : Math.round(d) + ' m'; }
 
@@ -187,8 +184,8 @@ export function initPod(ctx) {
   const locked = () => document.pointerLockElement === canvas;
   let mdx = 0, mdy = 0;
   addEventListener('mousemove', (e) => { if (!POD.active || !locked()) return; mdx += e.movementX || 0; mdy += e.movementY || 0; });
-  addEventListener('keydown', (e) => { if (!POD.active || e.repeat) return; if (e.code === 'KeyH') { helpOn = !helpOn; helpT = 99; }
-    else if (e.code === 'KeyT' && (POD.phase === 'launch' || POD.phase === 'fly')) { S.auto = !S.auto; S.apStage = -1; blip(S.auto ? 990 : 520, 0.15, 0.07); }
+  addEventListener('keydown', (e) => { if (!POD.active || e.repeat) return;
+    if (e.code === 'KeyT' && (POD.phase === 'launch' || POD.phase === 'fly')) { S.auto = !S.auto; S.apStage = -1; blip(S.auto ? 990 : 520, 0.15, 0.07); }
     else if (e.code === 'KeyF') { TP.on = !TP.on; blip(TP.on ? 700 : 600, 0.08, 0.05); } });
   // third person: F toggles it, the right mouse button held shows it for as long as it is held. (Caught before js/watch.js,
   // whose rewind is also on the right button: in the pod the right button is the view.)
@@ -208,9 +205,9 @@ export function initPod(ctx) {
     POD.group = o.group || null; if (POD.group) POD.group.visible = false; hideWalkHud(true);
     POD.active = true; POD.phase = o.fly ? 'fly' : 'launch'; cock.visible = true; TP.on = TP.rmb = false; TP.k = 0; ext.visible = false;
     if (o.fly) { S.t = 4; S.shutK = 1.3; SHUT.set(1); } else S.shutK = 0;   // (out of the relay: already flying, the shutters open on space)
-    hud.style.display = 'block'; fade.style.opacity = '0'; helpOn = true; helpT = 0;
+    hud.style.display = 'block'; fade.style.opacity = '0';
     if (window.SCF_PROG) window.SCF_PROG.mark('moon.pod');
-    if (!o.fly) SHUT.set(0); setTimeout(prepSat, 2500);   // (after the launch's first seconds: building the relay's inside costs a moment)
+    if (!o.fly) SHUT.set(0); setTimeout(prepSat, 0);   // (building the relay's inside costs a moment: at once, in the cut from the gantry to the seat, where it does not show; it used to come 2.5 s later, as a stop in the middle of the launch)
     if (window.SCF_G && window.SCF_G.setPages) window.SCF_G.setPages(() => [{ book: 'pod/relay' }, { book: 'pod/ring' }]);
     audio(); thud(0.6);
     return POD;
@@ -258,7 +255,7 @@ export function initPod(ctx) {
 
   POD.tick = function (dt) {
     if (!POD.active) return;
-    S.t += dt; S.hitT -= dt; S.shake = Math.max(0, S.shake - dt * 1.5);
+    S.ticked = true; S.t += dt; S.hitT -= dt; S.shake = Math.max(0, S.shake - dt * 1.5);
     if (S.shutK > 0) { S.shutK = Math.max(0, S.shutK - dt); SHUT.set(smooth(S.shutK)); }
     dockWorld(); dockVel.copy(dockW).sub(dockPrev).divideScalar(Math.max(dt, 1e-4)); dockPrev.copy(dockW);
     if (dockVel.length() > 400) dockVel.set(0, 0, 0);   // (the first frame, or a jump)
@@ -318,16 +315,20 @@ export function initPod(ctx) {
         if (S.endT > 1.75 && !D.handed && window.SCF_SAT && window.SCF_SAT.ready) { D.handed = true; handOver(); }
       } else if (D.clamped) { S.endT += dt; fade.style.opacity = String(clamp((S.endT - 1.2) / 1.6, 0, 1)); if (S.endT > 3.0 && !D.handed) { D.handed = true; if (S.endT >= 12) window.SCF_SAT = null; handOver(); } }
     }
+    const y0 = S.pos.y;
     if (POD.phase === 'launch' || POD.phase === 'fly') S.pos.addScaledVector(S.vel, dt);
     if (POD.phase === 'fly') {
       collide();
       // the station's own floor and platform, from below or above: you bounce off
       const B = ctx.bounds;
-      if (B && S.pos.x > B.x0 && S.pos.x < B.x1 && S.pos.z > B.z0 && S.pos.z < B.z1 && S.pos.y < 3 && S.pos.y > -26) {
-        const upSide = S.pos.y > -12; S.pos.y = upSide ? 3 : -26; if ((upSide && S.vel.y < 0) || (!upSide && S.vel.y > 0)) { if (Math.abs(S.vel.y) > 3) thud(0.4); S.vel.y *= -0.3; }
+      if (B && S.pos.x > B.x0 && S.pos.x < B.x1 && S.pos.z > B.z0 && S.pos.z < B.z1 && ((S.pos.y < 3 && S.pos.y > -26) || (y0 >= 3 && S.pos.y <= -26) || (y0 <= -26 && S.pos.y >= 3))) {   // (y0: on boost one frame can carry you clean through it)
+        const upSide = y0 >= 3 || (y0 > -26 && S.pos.y > -12); S.pos.y = upSide ? 3 : -26; if ((upSide && S.vel.y < 0) || (!upSide && S.vel.y > 0)) { if (Math.abs(S.vel.y) > 3) thud(0.4); S.vel.y *= -0.3; }
       }
       // the Moon's ground (user 2026-12-15: it has a collision volume): pushed back up, a bounce and a knock, sliding on
-      if (ctx.ground) {
+      // (2026-12-22: the Moon is a whole sphere now, js/moonplanet.js: away from the old ground under the station it stops the pod, on any side)
+      const pk = ctx.planet ? ctx.planet.hit(S.pos, S.vel, 2.4) : -1;
+      if (pk > 3 && S.hitT <= 0) { thud(clamp(pk / 40, 0.25, 1)); S.shake = Math.max(S.shake, clamp(pk / 30, 0.2, 1.2)); S.hitT = 0.4; blip(880, 0.15, 0.05, 'square'); }
+      if (pk < 0 && ctx.ground) {
         const gy = ctx.ground(S.pos.x, S.pos.z) + 2.4;
         if (S.pos.y < gy) {
           S.pos.y = gy;
@@ -337,8 +338,8 @@ export function initPod(ctx) {
           }
         }
       }
-      // too far out: gently turned back
-      if (dist > 160000) S.vel.addScaledVector(_v.copy(dockW).sub(S.pos).normalize(), 60 * dt);
+      // too far out: gently turned back (not any more with the whole Moon there to fly round)
+      if (dist > 160000 && !ctx.planet) S.vel.addScaledVector(_v.copy(dockW).sub(S.pos).normalize(), 60 * dt);
     }
   };
   // The autopilot. It works in the relay's own frame (it turns, so the way round turns with it): first out and up beside the relay,
@@ -357,6 +358,7 @@ export function initPod(ctx) {
     else apW.copy(dockLocal);
     apW.applyMatrix4(sat.matrixWorld);
     apD.copy(apW).sub(S.pos); const L = apD.length(); if (L > 1e-3) apD.divideScalar(L);
+    if (ctx.planet) ctx.planet.around(S.pos, apW, apD);   // (from the Moon's far side: over its edge, not through it)
     const vDes = S.apStage === 0 ? Math.min(BOOST_MAX, Math.max(150, Math.sqrt(2 * 90 * L)))
       : S.apStage === 1 ? Math.min(900, Math.sqrt(2 * 35 * L)) : Math.min(60, Math.sqrt(2 * 8 * L), L * 0.8);
     const rv = relVel(_w); _r.copy(apD).multiplyScalar(vDes).sub(rv);   // the change of speed wanted
@@ -399,6 +401,8 @@ export function initPod(ctx) {
   POD.place = function () {
     if (!POD.active) return;
     dockWorld();
+    if (!S.ticked) dockPrev.copy(dockW);   // held still (the G book is open) while the relay goes on turning: its way meanwhile is not taken for speed
+    S.ticked = false;
     cock.position.copy(S.pos); cock.quaternion.copy(S.q); cock.updateMatrixWorld(true);
     const sh = S.shake * S.shake;
     camera.position.copy(S.pos).add(_v.set((Math.random() - 0.5) * 0.03 * sh, 0.0 + (Math.random() - 0.5) * 0.03 * sh, 0).applyQuaternion(S.q));
@@ -411,7 +415,7 @@ export function initPod(ctx) {
     if (tk > 0) {
       camera.position.add(_v.set(0, 1.9 * tk, 8.5 * tk).applyQuaternion(S.q));
       camera.quaternion.multiply(_q.setFromAxisAngle(AX, -0.1 * tk));
-      if (ctx.ground) camera.position.y = Math.max(camera.position.y, ctx.ground(camera.position.x, camera.position.z) + 1.2);   // (never under the ground)
+      if (ctx.planet && ctx.planet.lift(camera.position, 1.2)) {} else if (ctx.ground) camera.position.y = Math.max(camera.position.y, ctx.ground(camera.position.x, camera.position.z) + 1.2);   // (never under the ground)
     }
     cock.visible = tk < 0.35; ext.visible = tk >= 0.35;
     if (ext.visible) { ext.position.copy(S.pos); ext.quaternion.copy(S.q); }
@@ -438,7 +442,7 @@ export function initPod(ctx) {
       const sz = clamp(46 + (dist < 600 ? (600 - dist) / 6 : 0), 46, 140); mk.style.width = mk.style.height = sz + 'px'; mk.style.margin = (-sz / 2) + 'px 0 0 ' + (-sz / 2) + 'px';
       mk.style.borderColor = inZone ? '#ffffff' : '#5dff9e';
       mkT.style.left = (sz + 8) + 'px';
-      mkT.innerHTML = 'RELAY 0417<br>' + fmtD(dist) + (dist < 3000 ? '<br>' + rs.toFixed(1) + ' m/s' : '');
+      const txt = 'RELAY 0417<br>' + fmtD(dist) + (dist < 3000 ? '<br>' + rs.toFixed(1) + ' m/s' : ''); if (mkT._t !== txt) { mkT._t = txt; mkT.innerHTML = txt; }   // (only when it reads differently: js/i18n.js looks at every change of the page)
     } else {
       mk.style.display = 'none'; arr.style.display = 'block';
       let dx = _r.x, dy = -_r.y; if (!ahead) { dx = -dx; dy = -dy; } const L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L;
@@ -456,14 +460,12 @@ export function initPod(ctx) {
     if (POD.phase === 'launch') setCap('LAUNCH');
     else if (POD.phase === 'fly') setCap(inZone ? (rs < DOCK_V ? 'HOLD STILL' : 'TOO FAST') : S.auto ? 'AUTOPILOT' : 'RELAY 0417');
     barEl.style.display = POD.phase === 'fly' && inZone ? 'block' : 'none'; barF.style.width = (100 * clamp(S.dockT / DOCK_HOLD, 0, 1)) + '%';
-    helpT += 1 / 60;
-    if (helpT > 14 && helpOn && helpT < 99) helpOn = false;
     if (POD.phase === 'fly' || POD.phase === 'launch') { CTL.show(); CTL.led('T', S.auto); CTL.led('F MouseR', TP.on || TP.rmb); } else CTL.hide();
     // the screens on the dash, ten times a second
-    scrT -= 1 / 60; if (scrT <= 0) { scrT = 0.1; drawScreens(dist, rs, inZone); }
+    scrT -= tdt; if (scrT <= 0) { scrT = 0.1; drawScreens(dist, rs); }
   };
 
-  function drawScreens(dist, rs, inZone) {
+  function drawScreens(dist, rs) {
     const G = '#7dffb4', DIM = 'rgba(125,255,180,.35)';
     // left: where the relay is, seen from the pod (a dot on a round scope; hollow when it is behind you)
     { const { c2: c, tx } = screens[0]; c.fillStyle = '#04110a'; c.fillRect(0, 0, 256, 160); c.strokeStyle = DIM; c.lineWidth = 2;

@@ -520,7 +520,7 @@ export function buildBoothRoom(C) {
     tubes.push({ ra, dm, base: 24 });
   }
   const spot = new THREE.SpotLight(0xffdcae, 3.2, 3.2, 0.75, 0.6, 2); spot.position.set(X(lampAt[0]), Y(lampAt[1]), Z(lampAt[2])); spot.target.position.set(X(lampAt[0] - 0.05), Y(0.9), Z(lampAt[2] + 0.3));
-  spot.castShadow = true; spot.shadow.mapSize.set(1024, 1024); spot.shadow.camera.near = 0.05; spot.shadow.camera.far = 3.5; spot.shadow.bias = -0.0008; spot.shadow.normalBias = 0.02;
+  spot.castShadow = true; { const s = window.SCF_QUALITY && window.SCF_QUALITY.low ? 512 : 1024; spot.shadow.mapSize.set(s, s); } spot.shadow.camera.near = 0.05; spot.shadow.camera.far = 3.5; spot.shadow.bias = -0.0008; spot.shadow.normalBias = 0.02;
   stage.add(spot); stage.add(spot.target);
   const fill = new THREE.PointLight(0xd8dce0, 3.0, 8, 1.4); fill.position.set(X(0), Y(HC - 0.6), Z(-2.3)); stage.add(fill);   // the light the walls and floor throw back up (lights the ceiling, softens the shadows)
   const winL = new THREE.PointLight(0xb8c8e0, 0, 7, 1.2); winL.position.set(SX, F + 0.9, ZF - 0.6); stage.add(winL);

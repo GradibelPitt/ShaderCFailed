@@ -63,7 +63,7 @@
 
   /* ---- state ---- */
   const L = { active: true, t0: performance.now(), holds: [], done: [], until: 0 };
-  let smooth = 0, lastF = 0, fading = false, raf = 0, dotsAt = -1; const recent = [];
+  let smooth = 0, lastF = 0, fading = false, fadeT = 0, raf = 0, dotsAt = -1; const recent = [];
   const pageLoaded = () => document.readyState === 'complete';
   const holdsReady = () => L.holds.every((h) => { try { return h.ok || (h.fn && !!h.fn()); } catch (e) { return true; } });
   function tick(now) {
@@ -81,15 +81,14 @@
   function finish() {
     if (fading) return; fading = true;
     el.style.pointerEvents = 'none'; el.style.opacity = '0';
-    setTimeout(() => {
-      if (!fading) return;   // covered again meanwhile
+    clearTimeout(fadeT); fadeT = setTimeout(() => {   // (cover() stops it: covered again meanwhile)
       cancelAnimationFrame(raf); raf = 0; el.style.display = 'none'; L.active = false; fading = false;
       const cbs = L.done.splice(0); for (const cb of cbs) try { cb(); } catch (e) { console.error(e); }
     }, FADE_MS);
   }
   function cover(fadeIn, colour) {
     if (colour) { bg = colour; el.style.background = colour; drawWord(dotsAt < 0 ? 0 : dotsAt); }
-    mount(); L.active = true; fading = false; smooth = 0; lastF = 0; recent.length = 0; L.t0 = performance.now(); L.until = MAX_MS;
+    clearTimeout(fadeT); mount(); L.active = true; fading = false; smooth = 0; lastF = 0; recent.length = 0; L.t0 = performance.now(); L.until = MAX_MS;
     el.style.display = 'flex'; el.style.pointerEvents = 'auto';
     if (fadeIn) { el.style.transition = 'none'; el.style.opacity = '0'; void el.offsetWidth; el.style.transition = 'opacity ' + fadeIn + 'ms linear'; el.style.opacity = '1';
       setTimeout(() => { el.style.transition = 'opacity ' + FADE_MS + 'ms linear'; }, fadeIn); }
@@ -130,4 +129,69 @@
     requestAnimationFrame(() => requestAnimationFrame(go));
     setTimeout(go, 250);   // in case frames have stopped (a hidden tab)
   };
+})();
+
+// ---- slow computers: the picture's resolution comes down by itself until the game runs smoothly ----
+// The frame times are watched while playing. If they stay slow, window.devicePixelRatio is made to answer a smaller number, in steps, and a
+// 'resize' is sent, so every scene re-makes its picture in its own usual way (a scene must read devicePixelRatio again in its resize handler).
+// A computer that keeps up never sees any of this: there devicePixelRatio is left exactly as the browser gives it.
+// If fewer pixels do not make it faster (the processor is what is slow, or the screen itself runs at 30), the full picture comes back and stays.
+// Kept for this sitting (sessionStorage), page by page; a page not seen yet starts one step down if the last one needed it.
+//   SCF_QUALITY.low      true if this page opened already knowing the computer is slow: build cheaper (no ambient occlusion, smaller shadow maps)
+//   SCF_QUALITY.scale    1, .8, .65 or .5
+//   SCF_QUALITY.own()    this scene looks after its resolution itself: leave it alone
+//   ?q=1 (or .8 .65 .5)  a fixed scale, nothing measured (tests, comparisons)
+(function () {
+  const STEPS = [1, 0.8, 0.65, 0.5], SLOW_MS = 22, KEY = 'scfQuality';
+  const page = (location.pathname.split('/').pop() || 'index.html').replace(/\.html$/, '');
+  const fixed = /[?&]q=(1|0?\.\d+)(?:&|$)/.exec(location.search);
+  // these already do it themselves: js/engine.js (renderScale) and js/towertop.js (Q)
+  let off = !!fixed || /^(index|hub|level1|level2|towertop)$/.test(page) || /[?&]lores/.test(location.search);
+  let mem = {}; try { mem = JSON.parse(sessionStorage.getItem(KEY)) || {}; } catch (e) {}
+  const save = () => { try { sessionStorage.setItem(KEY, JSON.stringify(mem)); } catch (e) {} };
+  const mine = mem[page] || (mem[page] = { s: mem.last && mem.last < 1 ? 0.8 : 1 });   // s: the scale, base: ms a frame before it came down, stay: settled
+  let scale = fixed ? Math.min(1, +fixed[1]) : off ? 1 : mine.s;
+
+  const own = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
+  if (own && own.get && own.configurable) {
+    const real = () => own.get.call(window) || 1;
+    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, enumerable: true, set: own.set, get() {
+      const r = real(); if (scale === 1) return r;
+      const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
+      const top = Math.min(r, 1.5, Math.sqrt(2.4e6 / (w * h)));   // what the scenes draw at when nothing is slow
+      return Math.min(top, Math.max(top * scale, 480 / h));       // never under 480 lines
+    } });
+  } else off = true;
+
+  const opened = scale;
+  const Q = window.SCF_QUALITY = { get scale() { return scale; }, low: opened < 1, own() { off = true; if (!fixed && scale !== 1) set(1); } };
+  if (off) return;
+
+  const pixels = () => { let n = 0; for (const c of document.getElementsByTagName('canvas')) if (c.id !== 'scfInspCv' && c.clientWidth > innerWidth * 0.5) n = Math.max(n, c.width * c.height); return n; };
+  function set(s) { scale = s; mine.s = s; mem.last = s; save(); window.dispatchEvent(new Event('resize')); }
+  let last = 0, was = 0, sum = 0, n = 0, wait = 1000, slow = 0;
+  function frame(now) {
+    if (off || mine.stay) return;   // settled: nothing more to watch
+    requestAnimationFrame(frame);
+    const dt = now - last, stall = dt > 250 && was <= 250; last = now; was = dt;
+    if ((window.SCF_LOADING && window.SCF_LOADING.active) || document.hidden) { wait = 1000; sum = n = slow = 0; return; }
+    if (stall) return;              // one stall (a thing being built), not a slow picture (two in a row are)
+    if (wait > 0) { wait -= dt; return; }
+    sum += dt; n++; if (sum < 2000) return;
+    const ms = sum / n; sum = n = 0;
+    if (ms <= SLOW_MS) { slow = 0; return; }
+    if (++slow < 2) return;
+    slow = 0; wait = 1000;
+    const i = STEPS.indexOf(scale);
+    if (scale === 1) mine.base = ms;
+    if (i >= 0 && i < STEPS.length - 1) {
+      const before = pixels(); set(STEPS[i + 1]);
+      if (pixels() === before) { mine.stay = false; off = true; }   // this scene only reads it when it opens: the next visit has it
+      return;
+    }
+    // as low as it goes and still slow: was it any use?
+    mine.stay = true;
+    if (mine.base && ms > mine.base * 0.88) set(1); else save();
+  }
+  requestAnimationFrame(frame);
 })();

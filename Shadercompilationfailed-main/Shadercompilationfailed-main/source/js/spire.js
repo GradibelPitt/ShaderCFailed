@@ -30,8 +30,9 @@ const EYE = 1.65;
 
 /* ---------------- renderer ---------------- */
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-const LITE = /[?&]lite\b/.test(location.search);   // ?lite: no ambient occlusion, smaller shadow map, one sample per pixel (for weak graphics cards)
-renderer.setPixelRatio(LITE ? 1 : Math.min(devicePixelRatio, 1.75));
+const LITE = /[?&]lite\b/.test(location.search) || !!(window.SCF_QUALITY && window.SCF_QUALITY.low);   // ?lite: no ambient occlusion, smaller shadow map, one sample per pixel (for weak graphics cards; also when js/loading.js already knows the computer is slow)
+const pickPR = () => Math.min(devicePixelRatio, LITE ? 1 : 1.75);   // (js/loading.js makes devicePixelRatio smaller on a slow computer)
+renderer.setPixelRatio(pickPR());
 renderer.setSize(innerWidth, innerHeight, false);
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -41,6 +42,7 @@ camera.rotation.order = 'YXZ';
 const room = new THREE.Scene(), hub = new THREE.Scene();
 const PR = renderer.getPixelRatio();
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(Math.round(innerWidth * PR), Math.round(innerHeight * PR), { type: THREE.HalfFloatType, samples: LITE ? 0 : 4 }));
+composer.setSize(innerWidth, innerHeight);   // (given its own target the composer takes that size, in real pixels, for the window's, and makes every pass the pixel ratio too big)
 const rpass = new RenderPass(room, camera); composer.addPass(rpass);
 const bloom = new THREE.Vector2(innerWidth, innerHeight);
 const bloomPass = new UnrealBloomPass(bloom, 0.5, 0.62, 0.9); composer.addPass(bloomPass);
@@ -65,7 +67,7 @@ const GRADE = new ShaderPass({
 composer.addPass(GRADE);
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight, false); composer.setSize(innerWidth, innerHeight);
+  renderer.setPixelRatio(pickPR()); renderer.setSize(innerWidth, innerHeight, false); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth, innerHeight);
 });
 
 /* ---------------- small helpers ---------------- */

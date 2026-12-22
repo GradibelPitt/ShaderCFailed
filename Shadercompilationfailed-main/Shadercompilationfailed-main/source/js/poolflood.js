@@ -384,7 +384,7 @@ export function makePoolFlood(o) {
       float grow = min(exp(vTau * 6.0) * 0.03, 1.0);
       if (grow > 0.25 && pfN(vec2(vA * 3.0 + uSeed, ph * 30.0)) < (grow - 0.25) * (1.2 - uTurb * 0.9)) discard;   // pinching off into drops
       vec3 v = normalize(cameraPosition - vW);
-      float fres = pow(1.0 - abs(dot(v, vN)), 2.2);
+      float fres = pow(max(1.0 - abs(dot(v, vN)), 0.0), 2.2);
       float streak = smoothstep(0.5, 0.85, st) * 0.7 + smoothstep(0.6, 0.95, st2) * 0.5;
       float lit = pfLit(vW);
       float aer = clamp(uTurb * 0.55 + streak * 0.6, 0.0, 1.0);
@@ -413,7 +413,6 @@ export function makePoolFlood(o) {
   // instead of the jet shader above, which stays as it is until the bake has loaded (or if it can't be)
   const vatFrag = streamMat0.fragmentShader.split('\n').filter((l) => !l.includes('pinching off into drops')).join('\n')
     .replace('varying float vA;', 'varying float vA; varying float vR;').replace('void main(){', 'void main(){ if (vR < 0.0012) discard;')
-    .replace('pow(1.0 - abs(dot(v, vN)), 2.2)', 'pow(max(1.0 - abs(dot(v, vN)), 0.0), 2.2)')   // (a baked normal can face the eye a hair past 1: no NaN)
     .replace('12.0) * lit * 0.3;', '12.0) * min(lit, 1.8) * 0.3;')
     .replace('gl_FragColor = vec4(col, a);', 'vec4 o = vec4(clamp(col, 0.0, 2.0), clamp(a, 0.0, 1.0)); if (any(equal(floatBitsToUint(o) & uvec4(0x7f800000u), uvec4(0x7f800000u)))) discard; gl_FragColor = o;');   // (and never a NaN pixel)   // (baked normals tilt up to the lamps: keep the glint from blowing out into bloom squares)
   for (const [name, big] of [['pour_big', true], ['pour_leak', false]]) loadStreamVAT(name).then((v) => {
@@ -460,15 +459,17 @@ export function makePoolFlood(o) {
     pPos[o3] = x; pPos[o3 + 1] = y; pPos[o3 + 2] = z; pVel[o3] = vx; pVel[o3 + 1] = vy; pVel[o3 + 2] = vz; pLife[i] = life; pAge[i] = 0; pSize[i] = size; pA[i] = alpha; pMax[i] = alpha; pFloor[i] = floorY;
   }
   function stepParticles(dt) {
+    let live = 0, dirty = false;   // (no droplet in the air, as in the full hall: nothing to upload, nothing to draw)
     for (let i = 0; i < NP; i++) {
-      if (pA[i] <= 0) continue; const o3 = i * 3;
+      if (pA[i] <= 0) continue; const o3 = i * 3; dirty = true;
       pAge[i] += dt; if (pAge[i] > pLife[i]) { pA[i] = 0; continue; }
       pVel[o3 + 1] -= 9.8 * dt; const drag = 1 - Math.min(1, dt * 0.8); pVel[o3] *= drag; pVel[o3 + 2] *= drag;
       pPos[o3] += pVel[o3] * dt; pPos[o3 + 1] += pVel[o3 + 1] * dt; pPos[o3 + 2] += pVel[o3 + 2] * dt;
       if (pPos[o3 + 1] < pFloor[i] && pVel[o3 + 1] < 0) { pA[i] = 0; continue; }
-      pA[i] = pMax[i] * Math.min(1, (pLife[i] - pAge[i]) * 4, pAge[i] * 12 + 0.3);
+      pA[i] = pMax[i] * Math.min(1, (pLife[i] - pAge[i]) * 4, pAge[i] * 12 + 0.3); if (pA[i] > 0) live++;
     }
-    pGeo.attributes.position.needsUpdate = true; pGeo.attributes.aA.needsUpdate = true; pGeo.attributes.aSize.needsUpdate = true;
+    if (dirty) { pGeo.attributes.position.needsUpdate = true; pGeo.attributes.aA.needsUpdate = true; pGeo.attributes.aSize.needsUpdate = true; }
+    pts.visible = live > 0;
   }
 
   /* ---------------------------------------------------------------- */
@@ -571,13 +572,14 @@ export function makePoolFlood(o) {
   const sndLever = () => { const a = audio(); if (!a) return; const t = a.AC.currentTime; noiseHit(t, 0.25, 900, 3, 0.12); tone(t + 0.18, 95, 50, 0.6, 0.18, 'sine', a.rev); noiseHit(t + 0.2, 0.5, 2400, 4, 0.06, a.rev); };
   const sndCrack = () => { const a = audio(); if (!a) return; const t = a.AC.currentTime; for (let k = 0; k < 6; k++) noiseHit(t + k * 0.05 + Math.random() * 0.03, 0.12, 1500 + Math.random() * 1500, 3, 0.1, a.rev); noiseHit(t + 0.2, 1.4, 180, 0.7, 0.14, a.rev, 'lowpass'); };
   const sndSplash = (big) => { const a = audio(); if (!a) return; const t = a.AC.currentTime; noiseHit(t, big ? 1.6 : 0.5, big ? 700 : 1400, 0.7, big ? 0.3 : 0.08, a.rev); tone(t, big ? 90 : 300, big ? 40 : 120, big ? 0.8 : 0.2, big ? 0.2 : 0.04, 'sine'); };
-  function roar(level) {   // the falling water, all of it: a rushing roar that swells with how much is coming down
+  function roar(level, dt) {   // the falling water, all of it: a rushing roar that swells with how much is coming down
+    if (level <= 0 && !(aud && aud.roar)) return;   // (nothing falling and no roar yet, as on every later load of the full hall: no noise source left looping at 0)
     const a = audio(); if (!a) return; const AC = a.AC;
     if (!a.roar) {
       try { const s = AC.createBufferSource(); s.buffer = a.noise; s.loop = true; const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1600; const bp = AC.createBiquadFilter(); bp.type = 'peaking'; bp.frequency.value = 500; bp.gain.value = 6;
         const g = AC.createGain(); g.gain.value = 0; s.connect(lp); lp.connect(bp); bp.connect(g); g.connect(a.rev); g.connect(a.out); s.start(); a.roar = { g, lp }; } catch (e) { a.roar = { g: { gain: { value: 0 } }, lp: { frequency: { value: 0 } } }; }
     }
-    a.roar.g.gain.value += (level - a.roar.g.gain.value) * 0.05;
+    a.roar.g.gain.value += (level - a.roar.g.gain.value) * (1 - Math.pow(0.95, dt * 60));   // (0.05 a frame at 60 fps, the same swell at any frame rate)
   }
 
   /* ---------------------------------------------------------------- */
@@ -665,10 +667,10 @@ export function makePoolFlood(o) {
   /* ---------------------------------------------------------------- */
   /* slots                                                             */
   /* ---------------------------------------------------------------- */
-  const placing = [], BAD = new THREE.Color(2.4, 0.02, 0.0);   // balls flying from the hand into a slot
+  const placing = [], BAD = new THREE.Color(2.4, 0.02, 0.0), _dir = new V3();   // balls flying from the hand into a slot
   function slotAim() {
     const c = camera.position; if (!inNook(c.x, c.z) || c.y > D.y0 + RM.y1 + 0.02) return -1;
-    const dir = camera.getWorldDirection(new V3()); let best = -1, bd = 0.5;
+    const dir = camera.getWorldDirection(_dir); let best = -1, bd = 0.5;
     slots.forEach((s, k) => { const dx = s.x - c.x, dy = s.y - c.y, dz = s.z - c.z, d = Math.hypot(dx, dy, dz); if (d > 0.5) return; const a = (dx * dir.x + dy * dir.y + dz * dir.z) / d; const ang = Math.acos(clamp(a, -1, 1)); if (ang < 0.35 && ang < bd) { bd = ang; best = k; } });
     if (best < 0) slots.forEach((s, k) => { if (Math.hypot(s.x - c.x, s.y - c.y, s.z - c.z) < 0.13 && best < 0) best = k; });
     return best;
@@ -716,7 +718,7 @@ export function makePoolFlood(o) {
   const leverAt = new V3(LV.x, LV.y + 0.12, LV.z);
   function leverNear() {
     if (!LV.group.visible || LV.pulled || ctx.player.swim) return false;
-    const c = camera.position, dir = camera.getWorldDirection(new V3()), dx = leverAt.x - c.x, dy = leverAt.y - c.y, dz = leverAt.z - c.z, d = Math.hypot(dx, dy, dz);
+    const c = camera.position, dir = camera.getWorldDirection(_dir), dx = leverAt.x - c.x, dy = leverAt.y - c.y, dz = leverAt.z - c.z, d = Math.hypot(dx, dy, dz);
     return d < 0.85 && (d < 0.35 || (dx * dir.x + dy * dir.y + dz * dir.z) / d > 0.6);
   }
   function pullLever() { LV.pulled = true; LV.t = 0; sndLever(); ctx.shake = 0.25; startFlood(); }
@@ -762,7 +764,9 @@ export function makePoolFlood(o) {
     WU.uWLevel.value = Math.min(wl, H + 0.2);
     surf.position.y = underS.position.y = foam.position.y = wl;
     surf.visible = underS.visible = foam.visible = !full;
-    shaftTop.visible = shaftUnder.visible = wl > H + 0.01; shaftTop.position.y = shaftUnder.position.y = wl;
+    shaftUnder.visible = wl > H + 0.01; shaftTop.position.y = shaftUnder.position.y = wl;
+    // (the shaft's top side faces up and is single-sided: from below none of it is drawn, yet in view it still cost three.js its whole transmission pass, every frame of the full hall)
+    shaftTop.visible = shaftUnder.visible && (FL.state !== 2 || camera.position.y > wl - 0.15);
     beamMat.uniforms.uOn.value = sstep(H - 0.05, H + 0.4, wl); beamMat.uniforms.uT.value = time; beam.visible = beamMat.uniforms.uOn.value > 0.001;
     if (o.setPoolWater) o.setPoolWater(wl);
     // streams
@@ -800,7 +804,7 @@ export function makePoolFlood(o) {
     { const c = camera.position, sub = FL.state > 0 && c.y < wl - 0.02 && Math.abs(c.x) < RX + 0.6 && c.z > Z0 - 0.6 && c.z < Z2 + 0.3;
       snMat.uniforms.uOn.value += ((sub ? 1 : 0) - snMat.uniforms.uOn.value) * Math.min(1, dt * 3); snow.visible = snMat.uniforms.uOn.value > 0.01;
       snMat.uniforms.uCam.value.copy(c); snMat.uniforms.uT.value = time; }
-    roar(Math.min(0.5, loud) * (FL.state === 2 ? 0.3 : 1));
+    roar(Math.min(0.5, loud) * (FL.state === 2 ? 0.3 : 1), dt);
     stepParticles(dt);
     // the balls float up with it (js/playroom.js wakes the ones under water)
     // up the shaft and out: the sewer (sewer.html)

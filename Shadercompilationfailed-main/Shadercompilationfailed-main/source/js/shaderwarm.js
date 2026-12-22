@@ -15,7 +15,6 @@ export async function warmShaders(renderer, scene, camera, slice = 8) {
   let rt = RTS.get(renderer); if (!rt) { rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }); RTS.set(renderer, rt); }
   try { renderer.setRenderTarget(rt); mats = renderer.compile(scene, camera); } catch (e) { mats = null; }
   try { renderer.setRenderTarget(prevT); } catch (e) { /* */ }
-  if (!mats) return;
   if (!mats || !mats.size) return;
   const all = [...mats], prog = (m) => { const p = renderer.properties.get(m); return p && p.currentProgram; };
   await idle();

@@ -45,18 +45,43 @@ function showNoGL(kind,detail){const el=$('nogl');if(!el)return;
   el.textContent='';const a=document.createElement('span');a.textContent=msg;el.appendChild(a);
   if(detail){const d=document.createElement('small');d.style.cssText='display:block;margin-top:12px;opacity:.6;font-size:12px;white-space:pre-wrap;max-height:40vh;overflow:auto';d.textContent=String(detail).slice(0,1500);el.appendChild(d);}
   el.style.flexDirection='column';el.hidden=false;}
-function compile(vs,fs){
-  const mk=(ty,src)=>{const s=gl.createShader(ty);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error('shader: '+gl.getShaderInfoLog(s));return s;};
-  const p=gl.createProgram();gl.attachShader(p,mk(gl.VERTEX_SHADER,vs));gl.attachShader(p,mk(gl.FRAGMENT_SHADER,fs));gl.linkProgram(p);
-  if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error('link: '+gl.getProgramInfoLog(p));
-  const u={},n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);for(let i=0;i<n;i++){const nm=gl.getActiveUniform(p,i).name;u[nm]=gl.getUniformLocation(p,nm);}
-  return {p,u};
+// Building a shader takes the driver anything from milliseconds to many seconds. compileStart hands it over without waiting; compileDone says whether
+// it has been built (and then looks up its uniforms). Where the browser can build several at once (KHR_parallel_shader_compile) nothing here holds
+// the page up while it does; where it cannot, compileDone simply waits, as asking always did.
+const PSC=gl&&gl.getExtension('KHR_parallel_shader_compile');
+function compileStart(vs,fs){
+  const mk=(ty,src)=>{const s=gl.createShader(ty);gl.shaderSource(s,src);gl.compileShader(s);return s;};
+  const p=gl.createProgram(),s=[mk(gl.VERTEX_SHADER,vs),mk(gl.FRAGMENT_SHADER,fs)];for(const q of s)gl.attachShader(p,q);gl.linkProgram(p);
+  return {p,s,u:null};
 }
-let progMain,progSky,progMerge,progBright,progKuw,progBlur,progPost,vao,vbo,vaoSky,lightTex=[],FB=null;
+function compileDone(o){
+  if(o.u)return true;const p=o.p;
+  if(PSC&&!gl.getProgramParameter(p,PSC.COMPLETION_STATUS_KHR)&&!gl.isContextLost())return false;
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error('link: '+gl.getProgramInfoLog(p)+o.s.map(q=>'\n'+(gl.getShaderInfoLog(q)||'')).join(''));
+  const u={},n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);for(let i=0;i<n;i++){const nm=gl.getActiveUniform(p,i).name;u[nm]=gl.getUniformLocation(p,nm);}
+  for(const q of o.s)gl.deleteShader(q);
+  o.u=u;o.s=null;return true;
+}
+function compile(vs,fs){const o=compileStart(vs,fs);while(!compileDone(o))gl.finish();return o;} // wait for it
+let progMain,progSky,progMerge,progDepth,progBright,progKuw,progBlur,progPost,vao,vbo,vaoSky,lightTex=[],FB=null;
+// the shaders of the checkerboard rooms (the stair void uses progMain too), handed over the first time they are wanted
+function roomProgs(){if(!progMain){progMain=compileStart(VS_MAIN,FS_MAIN);progSky=compileStart(VS_SKY,FS_SKY);progMerge=compileStart(VS_QUAD,FS_MERGE);progDepth=compileStart(VS_DEPTH,FS_DEPTH);}return [progMain,progSky,progMerge,progDepth];}
+// Everything the scene on screen draws with: true once it is all built. Until then no frame is drawn and no time passes in the game (frame, below),
+// behind the loading screen. Throws if the driver refused one.
+function progsReady(){
+  let ok=true;const list=[progBright,progKuw,progBlur,progPost].concat(G.mode==='hub'?[hubProg()]:roomProgs());
+  for(const o of list)if(!compileDone(o))ok=false;
+  return ok;
+}
+// The other scenes of this page, built while you walk about in this one, so that going there does not stop to wait. (The main menu leaves by loading a page: only its field.)
+function progsLater(){
+  if(HB.menu)return true;let ok=true;
+  for(const o of [...roomProgs(),hubProg()])if(!compileDone(o)){ok=false;break;}
+  return ok;
+}
 function initGL(){
   if(!gl){showNoGL('nogl');return false;}
-  try{progMain=compile(VS_MAIN,FS_MAIN);progSky=compile(VS_SKY,FS_SKY);progMerge=compile(VS_QUAD,FS_MERGE);progBright=compile(VS_QUAD,FS_BRIGHT);progKuw=compile(VS_QUAD,FS_KUW);progBlur=compile(VS_QUAD,FS_BLUR);progPost=compile(VS_QUAD,FS_POST);}
-  catch(e){console.error(e);showNoGL(gl.isContextLost()?'lost':'shader',e&&e.message);return false;}
+  progBright=compileStart(VS_QUAD,FS_BRIGHT);progKuw=compileStart(VS_QUAD,FS_KUW);progBlur=compileStart(VS_QUAD,FS_BLUR);progPost=compileStart(VS_QUAD,FS_POST); // (the scenes' own: roomProgs, hubProg)
   vao=gl.createVertexArray();vbo=gl.createBuffer();gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,vbo);
   const st=13*4;
   gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,st,0);
@@ -196,7 +221,15 @@ function say(text){const el=$('cap');if(el.textContent!==text)el.textContent=tex
 /* ---------- camera and picture ---------- */
 function camera(){return G.mode==='void'?cameraVoid():G.mode==='hub'?cameraHub():cameraMaze();}
 // Adaptive resolution aims for the display's full refresh rate: smooth frames feel less dizzying than sharp but stuttering ones.
+// What a page came down to is kept for this sitting, so a slow computer does not have to find it out again, stuttering, every time the page opens;
+// a page not seen yet starts one step down if the last one needed it.
 let renderScale=1,scaleCap=1,slow=0,fast=0,avgDt=1/60,lastCss='';
+const SCALE_KEY='scfEngineScale',scalePage=location.pathname.split('/').pop()||'index.html';
+let scaleMem={};
+try{scaleMem=JSON.parse(sessionStorage.getItem(SCALE_KEY))||{};}catch(e){}
+const scaleOK=v=>typeof v==='number'&&v>=0.5&&v<=1;
+{const m=scaleMem[scalePage];if(m&&scaleOK(m.s)&&scaleOK(m.c)){renderScale=m.s;scaleCap=m.c;}else if(scaleOK(scaleMem.last)&&scaleMem.last<0.86)renderScale=0.86;}
+function scaleNote(){scaleMem[scalePage]={s:renderScale,c:scaleCap};scaleMem.last=renderScale;try{sessionStorage.setItem(SCALE_KEY,JSON.stringify(scaleMem));}catch(e){}}
 function resize(){
   const cw=canvas.clientWidth||2,ch=canvas.clientHeight||2,dpr=Math.min(window.devicePixelRatio||1,1.5);
   const w=Math.max(2,Math.floor(cw*dpr)),h=Math.max(2,Math.floor(ch*dpr));
@@ -289,19 +322,26 @@ function bindInput(){
   canvas.addEventListener('contextmenu',e=>e.preventDefault());
 }
 /* ---------- loop ---------- */
-let last=0;
+let last=0,laterOK=false,laterN=0;
+const built=()=>{try{return progsReady();}catch(e){return false;}}; // (what went wrong is said at the start of the next frame)
 function frame(ms){
   if(G.mode==='pool')return; // the inverted pool (js/poolflip.js) has taken over the screen: this loop stops
+  try{
+    if(!progsReady()){ // the driver is still building this scene's shaders
+      if(window.SCF_LOADING&&!SCF_LOADING.active)SCF_LOADING.wait(progsReady,{fadeIn:0,bg:G.mode==='hub'||G.fade>0.5?'#fff':'#000'});
+      last=ms/1000;requestAnimationFrame(frame);return;}
+  }catch(e){console.error(e);showNoGL(gl.isContextLost()?'lost':'shader',e&&e.message);return;}
+  if(!laterOK&&++laterN%30===0&&!(window.SCF_LOADING&&SCF_LOADING.active)){try{laterOK=progsLater();}catch(e){laterOK=true;}} // (one that will not build says so when you go there)
   const now=ms/1000;let dt=now-last;last=now;if(!(dt>0))dt=0.016;
   // keep the frame rate up: drop resolution when frames run long, win it back slowly when there is headroom
   if(dt<0.25&&!(window.SCF_LOADING&&SCF_LOADING.active)){avgDt+=(dt-avgDt)*0.08;
-    if(avgDt>0.0195&&renderScale>0.5){if(++slow>30&&G.kuw!==0&&G.print>0.5&&!realLook()){G.kuw=0;slow=0;}else if(slow>30){scaleCap=Math.max(0.5,renderScale*0.97);renderScale=Math.max(0.5,renderScale*0.86);slow=0;fast=0;}}else if(slow>0)slow--;
-    if(avgDt<0.0175&&renderScale<scaleCap){if(++fast>360){renderScale=Math.min(scaleCap,renderScale*1.05);fast=0;}}else fast=0;}
+    if(avgDt>0.0195&&renderScale>0.5){if((slow+=avgDt>0.034?3:1)>30&&G.kuw!==0&&G.print>0.5&&!realLook()){G.kuw=0;slow=0;}else if(slow>30){scaleCap=Math.max(0.5,renderScale*0.97);renderScale=Math.max(0.5,renderScale*(avgDt>0.034?0.72:0.86));slow=0;fast=0;scaleNote();}}else if(slow>0)slow--;
+    if(avgDt<0.0175&&renderScale<scaleCap){if(++fast>360){renderScale=Math.min(scaleCap,renderScale*1.05);fast=0;scaleNote();}}else fast=0;}
   dt=Math.min(dt,0.05);G.clock+=dt;
   const two=G.mode==='void'||G.mode==='end',hub=G.mode==='hub';
   // the painted room and the field of the white screen are printed bright and clean; the night side, the black stair and the stair void keep the darkroom look
   G.print+=((hub?1:two?0:mazePrint())-G.print)*(1-Math.exp(-dt*3));
-  if(hub?tickHub(dt):two?tickVoid(dt):tickMaze(dt))render(now,dt);
+  if((hub?tickHub(dt):two?tickVoid(dt):tickMaze(dt))&&built())render(now,dt); // (a tick can move you to another scene, whose shaders may still be on their way)
   if(typeof stopSign==='function')stopSign(dt,two);
   if(typeof hubPC==='function')hubPC(dt); // the old computer behind the white screen (js/hubpc.js) // a tick returns false when there is nothing to draw this frame
   requestAnimationFrame(frame);

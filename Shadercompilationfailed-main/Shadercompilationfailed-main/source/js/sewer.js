@@ -32,6 +32,8 @@ THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('gl_Frag
   if (fogDensity < 0.0) { vec3 swT = exp(fogDensity * vFogDepth * vec3(1.0, 0.42, 0.34)); gl_FragColor.rgb = gl_FragColor.rgb * swT * mix(vec3(0.75, 0.92, 1.0), vec3(1.0), swT) + fogColor * (1.0 - swT); } else
   #endif
   gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );`);
+// (2026-12-22, speed) a lamp out of a pixel's reach adds nothing to it: its shading is skipped, not worked out and thrown away
+THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace('RE_Direct( directLight,', 'if ( directLight.visible ) RE_Direct( directLight,');   // (the first of them = the point lamps, the only kind here)
 import { buildPistol, GUN as PISTOL } from './towergun.js';
 
 const V3 = THREE.Vector3;
@@ -63,6 +65,7 @@ const SLIDE_Z = [-7, -21];   // the two side passages off the left walkway (see 
 const canvas = document.getElementById('c');
 canvas.style.display = 'block';
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+const LOW = !!(window.SCF_QUALITY && window.SCF_QUALITY.low);   // a slow computer (js/loading.js): smaller shadow maps
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
 renderer.setSize(innerWidth, innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -74,7 +77,7 @@ const scene = new THREE.Scene();
 scene.background = FOG.clone();
 scene.fog = new THREE.FogExp2(FOG.getHex(), 0.026);
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 160); camera.rotation.order = 'YXZ';
-addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+addEventListener('resize', () => { renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75)); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
 
 /* ---------------------------------------------------------------- */
 /* textures, drawn in code                                           */
@@ -82,13 +85,13 @@ addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight, fal
 // smooth noise that tiles: a cx by cy lattice of random values, blended
 function tnoise(S, cx, cy, rnd) {
   const g = new Float32Array(cx * cy); for (let i = 0; i < g.length; i++) g[i] = rnd();
-  const out = new Float32Array(S * S);
+  const out = new Float32Array(S * S), xi = new Int32Array(S), xj = new Int32Array(S), xt = new Float64Array(S);   // (each column's cell and blend, worked out once)
+  for (let x = 0; x < S; x++) { const fx = x / S * cx, ix = Math.floor(fx), tx = fx - ix; xi[x] = ix; xj[x] = (ix + 1) % cx; xt[x] = tx * tx * (3 - 2 * tx); }
   for (let y = 0; y < S; y++) {
-    const fy = y / S * cy, iy = Math.floor(fy), iy1 = (iy + 1) % cy; let ty = fy - iy; ty = ty * ty * (3 - 2 * ty);
+    const fy = y / S * cy, iy = Math.floor(fy), r0 = iy * cx, r1 = (iy + 1) % cy * cx, o = y * S; let ty = fy - iy; ty = ty * ty * (3 - 2 * ty);
     for (let x = 0; x < S; x++) {
-      const fx = x / S * cx, ix = Math.floor(fx), ix1 = (ix + 1) % cx; let tx = fx - ix; tx = tx * tx * (3 - 2 * tx);
-      const a = g[iy * cx + ix], b = g[iy * cx + ix1], c = g[iy1 * cx + ix], d = g[iy1 * cx + ix1];
-      out[y * S + x] = (a + (b - a) * tx) * (1 - ty) + (c + (d - c) * tx) * ty;
+      const tx = xt[x], a = g[r0 + xi[x]], b = g[r0 + xj[x]], c = g[r1 + xi[x]], d = g[r1 + xj[x]];
+      out[o + x] = (a + (b - a) * tx) * (1 - ty) + (c + (d - c) * tx) * ty;
     }
   }
   return out;
@@ -504,7 +507,7 @@ function site(pos, col, I, range) { const s = { pos, col: new THREE.Color(col), 
 function poolLight(s) { const l = lampLight(s ? s.pos : new V3(0, -60, 0), s ? s.col : 0xffffff, s ? s.I : 0, s ? s.range : 10, false); POOL.push({ light: l, site: s || null, k: s ? 1 : 0, i: lampPos.length - 1 }); }
 function lampLight(pos, col, I, range, shadow) {
   const l = new THREE.PointLight(col, I, range, 2); l.position.copy(pos);
-  if (shadow) { l.castShadow = true; l.shadow.mapSize.set(1024, 1024); l.shadow.camera.near = 0.2; l.shadow.camera.far = range; l.shadow.bias = -0.003; l.shadow.normalBias = 0.04; }
+  if (shadow) { l.castShadow = true; l.shadow.mapSize.setScalar(LOW ? 512 : 1024); l.shadow.camera.near = 0.2; l.shadow.camera.far = range; l.shadow.bias = -0.003; l.shadow.normalBias = 0.04; }
   scene.add(l); lampPos.push(pos.clone()); lampCol.push(new THREE.Color(col).multiplyScalar(I)); lampRange.push(range);
   return l;
 }
@@ -1968,7 +1971,9 @@ function dRail(a, b, hgt = 1.08, col = C_YEL) {
   const len = a.distanceTo(b); if (len < 0.15) return; const n = Math.max(1, Math.round(len / 1.9));
   for (let i = 0; i <= n; i++) { const p = new V3().lerpVectors(a, b, i / n); dBeam('paint', p, P3(p.x, p.y + hgt, p.z), 0.05, col).userData.rail = true; }
   dBeam('paint', P3(a.x, a.y + hgt, a.z), P3(b.x, b.y + hgt, b.z), 0.055, col).userData.rail = true; dBeam('paint', P3(a.x, a.y + hgt * 0.52, a.z), P3(b.x, b.y + hgt * 0.52, b.z), 0.04, col).userData.rail = true;
-  if (Math.abs(a.y - b.y) < 0.01) dBeam('paint', P3(a.x, a.y + 0.07, a.z), P3(b.x, b.y + 0.07, b.z), 0.012, C_ST, true, 0.14);
+  // (a beam along X stands on its first width, one along Z on its second: the plate is 0.14 high either way)
+  const ax = Math.abs(b.x - a.x) > Math.abs(b.z - a.z);
+  if (Math.abs(a.y - b.y) < 0.01) dBeam('paint', P3(a.x, a.y + 0.07, a.z), P3(b.x, b.y + 0.07, b.z), ax ? 0.14 : 0.012, C_ST, true, ax ? 0.012 : 0.14);
 }
 // a rail along a line with pieces left out: gaps are [from, to] in metres from a
 function railGaps(a, b, gaps, f = dRail) { const len = a.distanceTo(b), at = (s) => new V3().lerpVectors(a, b, clamp(s / len, 0, 1)); let s = 0; for (const [g0, g1] of gaps.slice().sort((p, q) => p[0] - q[0])) { if (g0 > s + 0.1) f(at(s), at(g0)); s = Math.max(s, g1); } if (s < len - 0.1) f(at(s), at(len)); }
@@ -2795,7 +2800,7 @@ function pipeShow(cp) { cp.U.visible = !cp.cut; for (const a of cp.halves) { a.g
 // numbers an arm, its tip measured from the pad's middle: the tip is put where it was. A shorter list holds for the arms it has.
 function armsLoad(v) {
   let old = false;
-  if (v === undefined) { old = true; try { v = JSON.parse(sessionStorage.getItem('sewerPipes') || 'null'); } catch (e) { v = null; } if (!Array.isArray(v)) v = window.SCF_SAVE ? window.SCF_SAVE.get('sewerPipes') : null; }
+  if (v === undefined) { old = true; if (window.SCF_SAVE) v = window.SCF_SAVE.get('sewerPipes'); else { try { v = JSON.parse(sessionStorage.getItem('sewerPipes') || 'null'); } catch (e) { v = null; } } }   // (the save being played first: the tab's own copy is from whichever save was played last)
   for (const cp of PIPES) cp.cut = false;
   if (Array.isArray(v) && v.length === 43) v = v.slice(0, 27);   // (kept before the giant pipes themselves were the pieces: only its 27 arms hold)
   ARMS.forEach((a, i) => { const q = Array.isArray(v) && Array.isArray(v[i]) && isFinite(v[i][0]) && isFinite(v[i][1]) ? v[i] : [a.dy, a.dp, 0]; let p = +q[1];
@@ -4006,7 +4011,8 @@ function stepLife(dt) {
 }
 function drawLife(dt) {
   HPB.update(dt, LIFE.hp, LIFE.max);
-  VEIL.style.opacity = (LIFE.dead >= 0 ? clamp((LIFE.dead - 0.5) / 1.1, 0, 1) : LIFE.wake).toFixed(3); HURT.style.opacity = (LIFE.dead >= 0 ? 0.9 : LIFE.hurtT * 0.8).toFixed(3);
+  if (GATE_BACK.t < 0 && !(PITW.ride > 3.2)) VEIL.style.opacity = (LIFE.dead >= 0 ? clamp((LIFE.dead - 0.5) / 1.1, 0, 1) : LIFE.wake).toFixed(3);   // (not over the light gate's and the lift car's own fades: stepGate, stepPit)
+  HURT.style.opacity = (LIFE.dead >= 0 ? 0.9 : LIFE.hurtT * 0.8).toFixed(3);
 }
 
 /* ---- soot: chunky square bits, black and grey with a few embers, on a coarse grid ---- */
@@ -4241,14 +4247,29 @@ function frame() {
   dome.position.copy(camera.position);
   stepLights(dt); stepAbFx(dt); stepAudio(); drawFx(); stepRideFx(dt);
   if (frames < 4) renderer.shadowMap.needsUpdate = true;
+  if (warm < 2 && !warmUp()) return;
   if (CON.on) conRender(); else { renderer.render(scene, camera); gunRender(); }
 }
-if (window.SCF_LOADING && window.SCF_LOADING.hold) window.SCF_LOADING.hold(() => frames > 3);
+// The abyss is out of sight at the start, and the first sight of it used to build its shaders and send all its geometry in one frame: a long
+// freeze at the last passage. Now it is behind the loading screen: every shader is handed over at once and built side by side, then all of
+// it is drawn once into a single pixel. Nothing else is drawn until then.
+let warm = 0, warmT = 0, warmM = null;
+function warmUp() {
+  const now = performance.now();
+  if (warm === 0) { warm = 1; warmT = now; warmM = [...renderer.compile(scene, camera)]; return false; }
+  if (now - warmT < 15000 && warmM.some((m) => { const p = renderer.properties.get(m).currentProgram; return p && !p.isReady(); })) return false;
+  const vis = [AG.visible, dome.visible, dust.visible], cut = [];
+  AG.visible = dome.visible = dust.visible = true; scene.traverse((o) => { if (o.frustumCulled) { cut.push(o); o.frustumCulled = false; } });
+  renderer.getSize(_cs); renderer.setViewport(0, 0, 1, 1); renderer.render(scene, camera); renderer.setViewport(0, 0, _cs.x, _cs.y);
+  for (const o of cut) o.frustumCulled = true;
+  [AG.visible, dome.visible, dust.visible] = vis; warm = 2; warmM = null; return true;
+}
+if (window.SCF_LOADING && window.SCF_LOADING.hold) window.SCF_LOADING.hold(() => frames > 3 && warm === 2);
 requestAnimationFrame(frame);
 window.__sw = { player, keys, scene, camera, renderer, LAMPS, SPAWNS, SITES, POOL, settle, floorAt, ground, walkStep, edge, branches, regions, regionsAt, ROUTE, MOUTH, GP, VP, WELL, zone, M, AG,
   paths: { R1, P2, D2, N3, W3, FP }, ends: { D2: D2_FALL, W3: W3_BARS }, get arrive() { return arrive; }, get tris() { return abyssTris; },
   ABY, PIT, PITF, PITW, PITV, PITD, pitOpen, LADDERS, WAYS, CHUNKS, LSITES, VENTS, TOWERS, abRay, abInside, abFloor, abHas, get detTris() { return detTris; },
-  HI, ENTRY, LIFE, DROP, FOE, FOES, SHOTS, SOOT, GUN, PG, CON, ARMS, HPB, hurt, respawn, fallDamage, stepGame, gunFire, gunHeld, armsSet, APIPES, CUTS, PIPES, DECKN, LIFTS, abRay, armLit, armHid, armName, pipeCut, conLen, conUi, conEnter, conLeave, conPick, conGrab, conTurn, conNear, conLook, conSees, conView, camGo, CAMB, toArrival, spawn,
+  HI, ENTRY, LIFE, DROP, FOE, FOES, SHOTS, SOOT, GUN, PG, CON, ARMS, HPB, hurt, respawn, fallDamage, stepGame, gunFire, gunHeld, armsSet, APIPES, CUTS, PIPES, DECKN, LIFTS, armLit, armHid, armName, pipeCut, conLen, conUi, conEnter, conLeave, conPick, conGrab, conTurn, conNear, conLook, conSees, conView, camGo, CAMB, toArrival, spawn,
   ride, rideJoin, rideAt, rideMargin, RF, RIDE: { L: RL, RS, SLIDES, TK, STAIR, OUT, FALL, ROUTE2, RCH, speed: R_SPEED, umax: R_UMAX } };
 // picking up where you left off (js/sewerresume.js asks settle and floorAt): out in the abyss a place is on some level, so its height is kept in mind
-try { const t = window.SCF_RESUME && window.SCF_RESUME.take(['sewer']); if (t && t.rec && isFinite(t.rec.y)) ABY.hint = { x: t.rec.x, y: t.rec.y, z: t.rec.z }; } catch (e) { /* no note */ }
+try { const t = window.SCF_RESUME && window.SCF_RESUME.take(['sewer']); if (t && t.rec && isFinite(t.rec.y)) { ABY.hint = { x: t.rec.x, y: t.rec.y, z: t.rec.z }; arrive = null; } } catch (e) { /* no note */ }

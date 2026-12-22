@@ -170,10 +170,16 @@ function drawVoid(C,VP,time){
   gl.uniform1f(m.u.uHold,0);gl.uniform1f(m.u.uNoFog,0);gl.uniform1f(m.u.uOpK,0);gl.uniform1f(m.u.uSink,0);gl.uniform1f(m.u.uBright,0);gl.uniform1f(m.u.uWH,WH);
   bindTex(0,lightTex[0],m.u.uLight);bindTex(1,lightTex[0],m.u.uPrev);bindTex(2,lightTex[0],m.u.uPrevD);
   gl.bindVertexArray(VD.vao);const mm=new Float32Array(IDENT),rad=0.5*Math.hypot(VPX,VPY,VPZ);
+  // the four sides of the view (left, right, bottom, top), to leave out the copies of the block that are wholly outside it; the rest are drawn nearest first, so what they hide costs little
+  const sides=[[0,1],[0,-1],[1,1],[1,-1]].map(([i,q])=>{const n=[0,1,2].map(k=>VP[k*4+3]+q*VP[k*4+i]),l=Math.hypot(n[0],n[1],n[2])||1;return n.map(v=>v/l);}),seen=[];
   for(let b=-6;b<=6;b++)for(let c=-2;c<=2;c++)for(let a=-2;a<=2;a++){
     const ox=a*VPX,oy=b*VPY,oz=c*VPZ,cx=ox+VPX/2-VA/2-C.eye[0],cy=oy+VPY/2-C.eye[1],cz=oz+VPZ/2-VA/2-C.eye[2];
     if(cx*C.F[0]+cy*C.F[1]+cz*C.F[2]<-rad)continue; // wholly behind the eye
     const ex=Math.max(0,Math.abs(cx)-VPX/2),ey=Math.max(0,Math.abs(cy)-VPY/2),ez=Math.max(0,Math.abs(cz)-VPZ/2),d2=ex*ex+ey*ey+ez*ez;if(d2>440*440)continue; // lost in the haze anyway
+    if(sides.some(n=>cx*n[0]+cy*n[1]+cz*n[2]<-rad-VA))continue;
+    seen.push([ox,oy,oz,d2,cx*cx+cy*cy+cz*cz]);}
+  seen.sort((a,b)=>a[4]-b[4]);
+  for(const [ox,oy,oz,d2] of seen){
     mm[12]=ox;mm[13]=oy;mm[14]=oz;gl.uniformMatrix4fv(m.u.uModel,false,mm);gl.drawArrays(gl.TRIANGLES,0,VD.nCommon);
     if(d2<60*60)gl.drawArrays(gl.TRIANGLES,VD.nCommon+VD.nLod,VD.nDet);else gl.drawArrays(gl.TRIANGLES,VD.nCommon,VD.nLod);}
   if(typeof rocketDraw==='function')rocketDraw(C,VP); // the rocket, if it has been set down here (js/rocketlaunch.js)

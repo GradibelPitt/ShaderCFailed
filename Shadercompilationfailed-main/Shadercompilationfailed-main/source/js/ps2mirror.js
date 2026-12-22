@@ -266,7 +266,7 @@ void main(){
   vec3 n = normalize(vec3(-hx * 1.4, -hy * 1.4, 0.12));
   vec3 L = normalize(vec3(-0.3, 0.7, 0.65)), V = vec3(0.0, 0.0, 1.0);
   float r = max(dot(reflect(-L, n), V), 0.0);
-  float spec = pow(r, 60.0) * 0.9 + pow(r, 8.0) * 0.06, fres = pow(1.0 - n.z, 2.0);
+  float spec = pow(r, 60.0) * 0.9 + pow(r, 8.0) * 0.06, fres = pow(max(1.0 - n.z, 0.0), 2.0);
   vec3 col = vec3(0.003, 0.005, 0.004) + vec3(0.75, 0.86, 0.8) * spec + vec3(0.02, 0.05, 0.04) * fres;
   gl_FragColor = vec4(col * a, max(sh, a * (0.86 + 0.14 * th)));   // premultiplied
 }`;
@@ -297,7 +297,7 @@ function makeSlime() {
 }
 // a wet low rumble that swells with the slime
 function makeGoo() {
-  let ac = null, g = null, f = null;
+  let ac = null, g = null, f = null, idle = false;
   return (k, t) => {
     if (!ac) {
       if (k <= 0.001) return;
@@ -311,6 +311,8 @@ function makeGoo() {
       } catch (e) { ac = { dead: true }; }
     }
     if (ac.dead || !g) return;
+    if (k <= 0.001 && idle) return;   // (no slime: the gain's target is 0 already, nothing more to schedule)
+    idle = k <= 0.001;
     if (ac.state === 'suspended' && k > 0.01) ac.resume();
     const now = ac.currentTime;
     g.gain.setTargetAtTime(0.5 * Math.pow(k, 1.4), now, 0.12);
@@ -335,13 +337,14 @@ export function buildMirror(o) {
   const discUni = { uRefl: { value: null }, uRes: { value: new V2(1, 1) }, uMix: { value: 0 }, uGain: { value: o.discReflect === 'stare' ? 2.3 : 1.7 } };   // staring: a little brighter, to match the other side once you are in
   if (disc && o.discReflect) {   // off: in the real room the glass keeps the reflection it always had (o.discReflect would show the PS2 room in it;
                                 // 'stare': only while you are staring into it, more the deeper you are in, and none at all otherwise)
-    const dm = disc.material.clone();
-    dm.onBeforeCompile = (sh) => {
+    const dm = disc.material.clone(), dm0 = disc.material;   // (a clone drops onBeforeCompile: keep what the room had patched in, the flood's water tint of js/poolflood.js)
+    dm.onBeforeCompile = (sh, r) => {
+      dm0.onBeforeCompile(sh, r);
       Object.assign(sh.uniforms, discUni);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uRefl; uniform vec2 uRes; uniform float uMix, uGain;')
         .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n  if (uMix > 0.0) gl_FragColor.rgb = mix(gl_FragColor.rgb, pow(texture2D(uRefl, gl_FragCoord.xy / uRes).rgb, vec3(2.2)) * uGain, uMix);');
     };
-    dm.customProgramCacheKey = () => 'mirror-glass-v1';
+    dm.customProgramCacheKey = () => 'mirror-glass-v1|' + dm0.customProgramCacheKey();
     disc.material = dm;
   }
 

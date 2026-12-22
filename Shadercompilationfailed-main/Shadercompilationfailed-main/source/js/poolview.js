@@ -295,7 +295,7 @@ export function buildPoolView(renderer) {
     const col = 0xf1fff3;
     const ra = new THREE.RectAreaLight(col, 40 * power, 0.58, 0.58); ra.position.set(x, H - 0.02, z); ra.rotation.x = -Math.PI / 2; scene.add(ra);
     const sp = new THREE.SpotLight(col, 46 * power, 24, 1.25, 1.0, 2); sp.position.set(x, H - 0.06, z); sp.target.position.set(x, 0, z); scene.add(sp); scene.add(sp.target);
-    if (shadow) { sp.castShadow = true; sp.shadow.mapSize.set(shadow, shadow); sp.shadow.camera.near = 0.25; sp.shadow.camera.far = 22; sp.shadow.bias = -0.0006; sp.shadow.normalBias = 0.03; }
+    if (shadow) { if (window.SCF_QUALITY && window.SCF_QUALITY.low) shadow /= 2; sp.castShadow = true; sp.shadow.mapSize.set(shadow, shadow); sp.shadow.camera.near = 0.25; sp.shadow.camera.far = 22; sp.shadow.bias = -0.0006; sp.shadow.normalBias = 0.03; }
     const bounce = new THREE.PointLight(0xc4efd0, 6 * power, 0, 2); bounce.position.set(x, -2.5, z); scene.add(bounce);
     const fg = new THREE.PlaneGeometry(0.6, 0.6); fg.rotateX(Math.PI / 2); ceilMeshes.push(add(fg, M.frameDark, x, H - 0.003, z, { cast: false, recv: false }));
     const pg = new THREE.PlaneGeometry(0.55, 0.55); pg.rotateX(Math.PI / 2);
@@ -689,11 +689,8 @@ export function buildPoolView(renderer) {
   }
 
   /* ------------------------------------------------------------------ */
-  const NB = 440, BR = 0.086, BD = BR * 2, BD2 = BD * BD;
-  const bp = new Float32Array(NB * 3), bq = new Float32Array(NB * 3), bv = new Float32Array(NB * 3), bb = new Float32Array(NB * 3);
-  const bsleep = new Uint8Array(NB), bcalm = new Uint16Array(NB), bspd = new Float32Array(NB), bhit = new Uint8Array(NB);
-  const HS = 4096, hHead = new Int32Array(HS), hNext = new Int32Array(NB), CELL = 1 / (BD * 1.05);
-  const hsh = (ix, iy, iz) => (Math.imul(ix, 73856093) ^ Math.imul(iy, 19349663) ^ Math.imul(iz, 83492791)) & (HS - 1);
+  const NB = 440, BR = 0.086, BD = BR * 2;
+  const bp = new Float32Array(NB * 3);   // (the balls only lie there: none of the playroom's physics is needed here)
   const ballGeo = new THREE.SphereGeometry(BR, 22, 16);
   const ballMesh = new THREE.InstancedMesh(ballGeo, std({ color: 0xffffff, roughness: 0.32 }), NB);
   ballMesh.castShadow = true; ballMesh.receiveShadow = true; ballMesh.frustumCulled = false; scene.add(ballMesh);
@@ -706,9 +703,6 @@ export function buildPoolView(renderer) {
     } }
     ballMesh.instanceColor.needsUpdate = true;
   }
-  let ballsAwake = NB, ballMaxV2 = 0, thrown = -1, thrownT = 0;
-  const BG = 8, THROW = 15;   // light plastic balls, strong throw: reaches the slide hole from anywhere in the pit
-  function wake(i) { bsleep[i] = 0; bcalm[i] = 0; }
 
   // the room as its own environment map, as the playroom does once its balls have settled (call once a frame can be spared)
   let envDone = false;
@@ -720,7 +714,7 @@ export function buildPoolView(renderer) {
     wUni.uCam.value.copy(cubeCam.position);
     renderer.shadowMap.needsUpdate = true;
     cubeCam.update(renderer, scene);
-    const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromCubemap(cubeRT.texture).texture; pm.dispose();
+    const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromCubemap(cubeRT.texture).texture; pm.dispose(); cubeRT.dispose();
     for (const p of panels) p.visible = true;
     scene.remove(cubeCam);
   }

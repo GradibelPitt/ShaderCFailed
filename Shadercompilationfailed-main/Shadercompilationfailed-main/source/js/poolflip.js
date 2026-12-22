@@ -21,6 +21,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import './bloomguard.js';   // (a NaN pixel in the picture can no longer bloom into a black square over the view)
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { MeshBVH } from 'three-mesh-bvh';
+import './lightcull.js';   // (a pixel passes over the lamps that do not reach it)
 import { warmShaders } from './shaderwarm.js';   // shaders and textures up to the GPU a few at a time (no freeze on level 1's ladder)
 
 /* ------------------------------------------------------------------ */
@@ -46,6 +47,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPrefer
 function pickPR() { const w = innerWidth, h = innerHeight; return Math.min(window.devicePixelRatio || 1, Math.sqrt(2.4e6 / Math.max(1, w * h)), 1.5); }
 renderer.setPixelRatio(pickPR());
 renderer.setSize(innerWidth, innerHeight, false);
+const LOW = !!(window.SCF_QUALITY && window.SCF_QUALITY.low);   // a slow computer (js/loading.js): lighter shadows and edges from the start
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate = false;
@@ -336,7 +338,7 @@ function lamp(x, z, { shadow = 2048, power = 1 } = {}) {
   const col = 0xf1fff3;
   const ra = new THREE.RectAreaLight(col, 40 * power, 0.58, 0.58); ra.position.set(x, H - 0.02, z); ra.rotation.x = -Math.PI / 2; scene.add(ra);
   const sp = new THREE.SpotLight(col, 46 * power, 24, 1.25, 1.0, 2); sp.position.set(x, H - 0.06, z); sp.target.position.set(x, 0, z); scene.add(sp); scene.add(sp.target);
-  if (shadow) { sp.castShadow = true; sp.shadow.mapSize.set(shadow, shadow); sp.shadow.camera.near = 0.25; sp.shadow.camera.far = 22; sp.shadow.bias = -0.0006; sp.shadow.normalBias = 0.03; }
+  if (shadow) { sp.castShadow = true; sp.shadow.mapSize.setScalar(LOW ? shadow / 2 : shadow); sp.shadow.camera.near = 0.25; sp.shadow.camera.far = 22; sp.shadow.bias = -0.0006; sp.shadow.normalBias = 0.03; }
   const bounce = new THREE.PointLight(0xc4efd0, 6 * power, 0, 2); bounce.position.set(x, -2.5, z); scene.add(bounce);
   const fg = new THREE.PlaneGeometry(0.6, 0.6); fg.rotateX(Math.PI / 2); add(fg, M.frameDark, x, H - 0.003, z, { cast: false, recv: false });
   const pg = new THREE.PlaneGeometry(0.55, 0.55); pg.rotateX(Math.PI / 2);
@@ -1037,12 +1039,6 @@ function portalPlayer() {
     p.x = b.mx + b.ix * s2 + b.iz * u; p.z = b.mz + b.iz * s2 - b.ix * u;
     const d = b.yawIn + Math.PI - a.yawIn, c = Math.cos(d), sn = Math.sin(d), v = player.vel, vx = v.x * c + v.z * sn, vz = -v.x * sn + v.z * c;
     v.x = vx; v.z = vz; player.yaw += d; return; }
-  const p = player.pos, k = tunnelOf(p.x, p.y, p.z); if (k < 0) return;
-  const a = TUN[k], b = TUN[1 - k], s = (p.x - a.mx) * a.ix + (p.z - a.mz) * a.iz; if (s < PORTAL_D) return;
-  const u = (p.x - a.mx) * -a.iz + (p.z - a.mz) * a.ix, s2 = Math.max(2 * PORTAL_D - s, PORTAL_D - 0.5);
-  p.x = b.mx + b.ix * s2 + b.iz * u; p.z = b.mz + b.iz * s2 - b.ix * u;
-  const d = b.yawIn + Math.PI - a.yawIn, c = Math.cos(d), sn = Math.sin(d), v = player.vel, vx = v.x * c + v.z * sn, vz = -v.x * sn + v.z * c;
-  v.x = vx; v.z = vz; player.yaw += d; heldSnap = true;
 }
 // The ladder from level 1: it comes down through the bottom of the pool, out of the water, and stands on the floor (the old ceiling).
 const LAD = { x: -1.4, z: 16.5, top: 5.15, bot: 0 };
@@ -1606,7 +1602,8 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 /* post-processing                                                     */
 /* ------------------------------------------------------------------ */
 const pr0 = renderer.getPixelRatio();
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(Math.round(innerWidth * pr0), Math.round(innerHeight * pr0), { type: THREE.HalfFloatType, samples: 4 }));
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(Math.round(innerWidth * pr0), Math.round(innerHeight * pr0), { type: THREE.HalfFloatType, samples: LOW ? 2 : 4 }));
+composer.setSize(innerWidth, innerHeight);   // (given its own target it takes real pixels for size, and the bloom would run pixelRatio times too large)
 composer.addPass(new RenderPass(stage, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.38, 0.75, 0.92); composer.addPass(bloom);
 composer.addPass(new OutputPass());
@@ -1660,15 +1657,16 @@ function placeCamera(time) {
   camera.updateMatrixWorld();
 }
 placeCamera(0);
+const cubeRT = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType }), pm = new THREE.PMREMGenerator(renderer);
+stage.environment = pm.fromCubemap(cubeRT.texture).texture;   // still black, so it adds nothing: the shaders are built once with a reflection in, not once without and again with
 await warmShaders(renderer, stage, camera);   // first, a few at a time: the picture below then draws without stalling level 1's ladder
 {
-  const cubeRT = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
   const cubeCam = new THREE.CubeCamera(0.1, 60, cubeRT); cubeCam.position.set(0.4, 1.6, -0.2); stage.add(cubeCam);
   for (const p of panels) p.visible = false;
   flipPt(wUni.uCam.value.copy(cubeCam.position));
   renderer.shadowMap.needsUpdate = true;
   cubeCam.update(renderer, stage);
-  const pm = new THREE.PMREMGenerator(renderer); stage.environment = pm.fromCubemap(cubeRT.texture).texture; pm.dispose();
+  const black = stage.environment; stage.environment = pm.fromCubemap(cubeRT.texture).texture; black.dispose(); pm.dispose();
   for (const p of panels) p.visible = true;
   stage.remove(cubeCam);
 }
@@ -1688,6 +1686,7 @@ function frame(now) {
   if (keys.ArrowLeft) player.yaw += 1.8 * dt; if (keys.ArrowRight) player.yaw -= 1.8 * dt;
   if (keys.ArrowUp) player.pitch = Math.min(1.5, player.pitch + 1.3 * dt); if (keys.ArrowDown) player.pitch = Math.max(-1.5, player.pitch - 1.3 * dt);
   updatePlayer(dt);
+  if (!poolOn || away) return;   // handed over this very frame (a hole, or the top of the ladder): this canvas is covered or gone, nothing more to draw
   placeCamera(time);
   if (window.SCF_BALLGUN) window.SCF_BALLGUN.here(GR_SCENE);   // (every frame)
   holdBall(dt);
@@ -1724,6 +1723,7 @@ function frame(now) {
 window.__poolStart = (held) => {
   if (poolOn) return; poolOn = true;
   for (const k in keys) keys[k] = false;
+  { const sm = !!(window.SCF_SAVE && window.SCF_SAVE.get('small')); if (sm !== small) { small = sm; setScale(small ? 0.42 : 1); player.h = H_STAND; } }   // the size may have changed up in level 1 since this was loaded, or since the last time down here
   intro = 0;   // down level 1's ladder: the pool is there at once, no fade up from black (user 2026-12-16: black reads as a freeze)
   if (poolLeft) {   // back down a second time: on the ladder near its top again, in the water, coming out of the green
     player.mode = 'ladder'; player.pos.set(LAD.x, LAD.top - 0.02, LAD.z + 0.17); player.vel.set(0, 0, 0); player.pitch = -0.35; player.yaw = 0;

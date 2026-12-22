@@ -15,6 +15,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import './bloomguard.js';   // (a NaN pixel in the picture can no longer bloom into a black square over the view)
+import './lightcull.js';   // (each pixel skips the lamps that do not reach it)
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { boothLayout, buildBooth } from './booth.js';   // the projection booth behind the hall's back wall
@@ -129,11 +130,10 @@ const solid = (x0, x1, z0, z1, y0, y1) => { const s = { x0: Math.min(x0, x1), x1
 const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 function box(x0, x1, y0, y1, z0, z1, mat, coll) {
   const m = new THREE.Mesh(boxGeo, mat); m.scale.set(Math.abs(x1 - x0), Math.abs(y1 - y0), Math.abs(z1 - z0)); m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
-  m.matrixAutoUpdate = false; m.updateMatrix(); stage.add(m); if (coll) solid(x0, x1, z0, z1, y0, y1); return m;
+  m.matrixAutoUpdate = false; m.updateMatrix(); m.userData.box = true; stage.add(m); if (coll) solid(x0, x1, z0, z1, y0, y1); return m;
 }
 // the stock on the shelves, as instances (js/storegoods.js): collected first, made into meshes at the end
 const goods = [], cgoods = [];
-const PALETTE = ['#b8332b', '#d9a21e', '#2f5e9e', '#e8e2d0', '#4f8a3c', '#c96a2a', '#6b3f8a', '#a8272f', '#2d7d82', '#e4d4a2', '#3a3a3a', '#d8c43a', '#7fa9c9', '#c44b6b'];
 const pick = (a) => a[Math.floor(rand() * a.length)];
 const GOODS = makeGoods(renderer, rand);
 // a shelving run from z0 to z1, its back panel at x = bx, with shelves on the sides listed (+1: facing +x, -1: facing -x);
@@ -358,7 +358,7 @@ const ductRects = [];   // where you can be inside it: the corner squares and th
     if (!open.has('0,1')) vbox(cx - hw - t, cx + hw + t, y0 - t, y1 + t, cz + hw, cz + hw + t, MC.duct);
     if (!open.has('0,-1')) vbox(cx - hw - t, cx + hw + t, y0 - t, y1 + t, cz - hw - t, cz - hw, MC.duct);
     if (i < last) {
-      const [dx, dz] = dirOf(P[i], P[i + 1]), [nx, nz] = P[i + 1];
+      const [dx] = dirOf(P[i], P[i + 1]), [nx, nz] = P[i + 1];
       if (dx) { const a = Math.min(cx, nx) + hw, b = Math.max(cx, nx) - hw; piece(a, b, cz - hw, cz + hw); vbox(a, b, y0 - t, y1 + t, cz - hw - t, cz - hw, MC.duct); vbox(a, b, y0 - t, y1 + t, cz + hw, cz + hw + t, MC.duct);
         for (let x = a + 0.6; x < b; x += 0.6) for (const s of [-1, 1]) vbox(x - 0.006, x + 0.006, y0, y1, cz + s * (hw - 0.003) - 0.003, cz + s * (hw - 0.003) + 0.003, MC.seam); }   // seam bands
       else { const a = Math.min(cz, nz) + hw, b = Math.max(cz, nz) - hw; piece(cx - hw, cx + hw, a, b); vbox(cx - hw - t, cx - hw, y0 - t, y1 + t, a, b, MC.duct); vbox(cx + hw, cx + hw + t, y0 - t, y1 + t, a, b, MC.duct);
@@ -835,7 +835,6 @@ function pulsePickups(t) {
     for (const m of P.mats) { if (m.userData.glow) { m.emissiveIntensity = m.userData.i0 * (0.7 + 0.5 * k); continue; } m.emissive.copy(m.color).multiplyScalar(0.08 + 0.14 * k); m.emissiveIntensity = 1; }
   }
 }
-const plastic = (c, r) => std({ color: c, roughness: r === undefined ? 0.42 : r });
 // a thing you can take, built from the model it has in your hand (js/inspect.js, which js/equip.js loads, maybe a moment after this
 // module runs: the group fills in then); its glow (glowFor) takes up the model's materials once they are there
 function handModel(id, fit) {
@@ -938,7 +937,8 @@ for (const p of panels) if (p.on) { const l = new THREE.RectAreaLight(0xeef2ff, 
 /* post-processing: like a cheap phone photo at night                  */
 /* ------------------------------------------------------------------ */
 const pr0 = renderer.getPixelRatio();
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(Math.round(innerWidth * pr0), Math.round(innerHeight * pr0), { type: THREE.HalfFloatType, samples: 4 }));
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(Math.round(innerWidth * pr0), Math.round(innerHeight * pr0), { type: THREE.HalfFloatType, samples: window.SCF_QUALITY && window.SCF_QUALITY.low ? 2 : 4 }));   // (low: js/loading.js already knows this computer is slow)
+composer.setSize(innerWidth, innerHeight);   // (a target of its own is sized in real pixels; without this the glow would be worked out too large until the first resize)
 composer.addPass(new RenderPass(stage, camera));
 composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.32, 0.7, 0.82));
 composer.addPass(new OutputPass());
@@ -1137,6 +1137,24 @@ function pickSound() {
   if (!AC || AC.state !== 'running') return; const t = AC.currentTime;
   for (const [f, at] of [[520, 0], [780, 0.08]]) { const o = AC.createOscillator(); o.type = 'triangle'; o.frequency.value = f; const g = AC.createGain(); g.gain.setValueAtTime(0.0001, t + at); g.gain.exponentialRampToValueAtTime(0.08, t + at + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.25); o.connect(g); g.connect(acOut); o.start(t + at); o.stop(t + at + 0.3); }
 }
+
+// The plain boxes (box, vbox) that never move, joined into one mesh per material and 8 m square of floor: several hundred draws become a few
+// dozen, and what is out of view is still skipped. Left as they are: see-through ones (they are sorted by distance), the shelving that
+// falls (it is under FALL.pivot by now), and the hall's (js/booth.js turns those grey one by one).
+function mergeBoxes() {
+  const bins = new Map(), hall = (p) => inR(HALL, p.x, p.z);
+  for (const m of stage.children) {
+    if (!m.userData.box || m.material.transparent || hall(m.position)) continue;
+    const k = m.material.uuid + ':' + Math.floor(m.position.x / 8) + ':' + Math.floor(m.position.z / 8);
+    if (!bins.has(k)) bins.set(k, []); bins.get(k).push(m);
+  }
+  for (const ms of bins.values()) {
+    if (ms.length < 2) continue;
+    const gs = ms.map((m) => boxGeo.clone().applyMatrix4(m.matrix)), j = new THREE.Mesh(mergeGeometries(gs), ms[0].material);
+    j.matrixAutoUpdate = false; stage.add(j); stage.remove(...ms); gs.forEach((g) => g.dispose());
+  }
+}
+mergeBoxes();
 
 // the projection booth (js/booth.js): built here, once the player and the sound exist
 const booth = buildBooth({ stage, renderer, camera, solid, solids, inR, HALL, YD, L: BL, player, save: window.SCF_SAVE,

@@ -17,6 +17,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import './bloomguard.js';   // (a NaN pixel in the picture can no longer bloom into a black square over the view)
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { MeshBVH } from 'three-mesh-bvh';
+import './lightcull.js';   // (a pixel passes over the lamps that do not reach it)
 import { warmShaders } from './shaderwarm.js';   // shaders and textures up to the GPU a few at a time (no freeze on level 1's ladder)
 
 /* ------------------------------------------------------------------ */
@@ -530,6 +531,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPrefer
 function pickPR() { const w = innerWidth, h = innerHeight; return Math.min(window.devicePixelRatio || 1, Math.sqrt(2.4e6 / Math.max(1, w * h)), 1.5); }
 renderer.setPixelRatio(pickPR());
 renderer.setSize(innerWidth, innerHeight, false);
+const LOW = !!(window.SCF_QUALITY && window.SCF_QUALITY.low);   // a slow computer (js/loading.js): lighter shadows and edges from the start
 renderer.toneMapping = THREE.NoToneMapping;
 const stage = new THREE.Scene(); stage.background = new THREE.Color(0x000000);
 const camera = new THREE.PerspectiveCamera(88, innerWidth / innerHeight, 0.02, 60); camera.rotation.order = 'YXZ';
@@ -573,7 +575,8 @@ const glints = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xfff0d0, 0,
 /* post-processing: the look of the photograph                          */
 /* ------------------------------------------------------------------ */
 const pr0 = renderer.getPixelRatio();
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(Math.round(innerWidth * pr0), Math.round(innerHeight * pr0), { type: THREE.HalfFloatType, samples: 4 }));
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(Math.round(innerWidth * pr0), Math.round(innerHeight * pr0), { type: THREE.HalfFloatType, samples: LOW ? 2 : 4 }));
+composer.setSize(innerWidth, innerHeight);   // (given its own target it takes real pixels for size, and the bloom would run pixelRatio times too large)
 composer.addPass(new RenderPass(stage, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.22, 0.8, 0.9); composer.addPass(bloom);
 composer.addPass(new OutputPass());
@@ -1001,6 +1004,7 @@ function peekHere(P, L, proj, w, h, prep) {
 }
 window.__bouncePeek = (port, L, proj, w, h) => peekHere(ports[port] || ports[0], L, proj, w, h);
 let ready = false;
+if (SOLO && window.SCF_LOADING) window.SCF_LOADING.hold(() => ready || window.__bounceFailed);   // on its own page: the loading screen stays until the house is built
 window.__bounce = { player, camera, keys, ports, solids, lamps, grade, U, rocket, powerCut, get fail() { return fail; }, set fail(v) { fail = v; }, get progress() { return bakeProgress; }, get on() { return on; }, get verts() { return nv; },
   // put the player somewhere and draw one frame (testing from the console)
   look(x, y, z, yaw, pitch) { player.pos.set(x, y, z); player.vel.set(0, 0, 0); player.yaw = yaw; player.pitch = pitch || 0; player.camY = y + player.h - EYE; player.mantle = null; },
@@ -1008,12 +1012,14 @@ window.__bounce = { player, camera, keys, ports, solids, lamps, grade, U, rocket
   sim(sec) { for (let t = 0; t < sec && on; t += 1 / 60) tick(1 / 60); const p = player.pos; return [+p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2), +player.yaw.toFixed(2)]; } };
 (async () => {
   await light();
+  const cubeRT = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType }), pm = new THREE.PMREMGenerator(renderer);
+  stage.environment = pm.fromCubemap(cubeRT.texture).texture;   // still black, so it adds nothing: the shaders are built once with a reflection in, not once without and again with
   await warmShaders(renderer, stage, camera);   // first, a few at a time: the picture below then draws without stalling the page
   // the room's own picture as what the vinyl reflects
   {
-    const cubeRT = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType }), cubeCam = new THREE.CubeCamera(0.05, 30, cubeRT);
+    const cubeCam = new THREE.CubeCamera(0.05, 30, cubeRT);
     cubeCam.position.set(13.2, 0.7, 4.4); stage.add(cubeCam); cubeCam.update(renderer, stage); stage.remove(cubeCam);
-    const pm = new THREE.PMREMGenerator(renderer); stage.environment = pm.fromCubemap(cubeRT.texture).texture; pm.dispose(); cubeRT.dispose();
+    const black = stage.environment; stage.environment = pm.fromCubemap(cubeRT.texture).texture; black.dispose(); pm.dispose(); cubeRT.dispose();
     vinyl.envMapIntensity = 0.5;
   }
   await warmShaders(renderer, stage, camera);   // again, now with the reflection in

@@ -591,7 +591,7 @@ function writTex(){
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,cv);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
   gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-  writT.ok=writFont||!(document.fonts&&document.fonts.check)?true:document.fonts.check('60px "Rock Salt"');
+  writT.ok=true; // painted once; once more when the hand-lettering font arrives (above). (It used to be painted again on every draw until the font was there: for ever, if the font never came.)
   return writT.tex;
 }
 // The far side of the windows is always the same red night.
@@ -853,7 +853,12 @@ function drawWorld(w,pass,C,VP,fovy,asp,time,refl){
   const sink=G.sink||0;gl.uniform1f(m.u.uSink,sink);gl.uniform4f(m.u.uWat,WAT_Y,G.climb&&G.deep?G.wat:0,0,0);
   gl.bindVertexArray(vao);
   if(sink<1){ // seen from above the roof there is no building
+  // how far away the walls are, first (FS_DEPTH): not where tiles of the roof or the whole building are being taken out grain by grain, nor for the far world or the mirror image
+  const pre=pass===0&&!refl&&sink===0&&!(G.M&&G.hit);
+  if(pre){gl.useProgram(progDepth.p);gl.uniformMatrix4fv(progDepth.u.uVP,false,VP);gl.uniformMatrix4fv(progDepth.u.uModel,false,IDENT);
+    gl.colorMask(false,false,false,false);gl.drawArrays(gl.TRIANGLES,R.starts[w],R.counts[w]);gl.colorMask(true,true,true,true);gl.useProgram(m.p);gl.depthFunc(gl.LEQUAL);}
   gl.uniformMatrix4fv(m.u.uModel,false,IDENT);gl.drawArrays(gl.TRIANGLES,R.starts[w],R.counts[w]);
+  if(pre)gl.depthFunc(gl.LESS);
   const D=G.D;gl.uniformMatrix4fv(m.u.uModel,false,modelRY(D.hx,0,D.hz,D.th0+D.sgn*ease(G.door)*1.9));gl.drawArrays(gl.TRIANGLES,R.doorStart,R.doorCount);
   for(const d of G.mdoors){gl.uniformMatrix4fv(m.u.uModel,false,modelRY(d.hx,d.y0,d.hz,d.th0+d.sgn*ease(d.open)*1.75));gl.drawArrays(gl.TRIANGLES,R.mdStart,R.mdCount);}
   for(const o of G.orbs){
@@ -898,7 +903,9 @@ function sceneMaze(C,VP,fovy,asp,time){
   // 0. the mirror image in the polished floor (or in the ceiling, for someone walking on it), at half size: the scene drawn again, upside down about the surface you stand on
   {const rw=Math.max(8,lw>>1),rh=Math.max(8,lh>>1);
     if(!rfFB||rfFB.w!==rw||rfFB.h!==rh){if(rfFB)freeFBO(rfFB);rfFB=mkFBO(rw,rh,'rb');}
-    rfFB.ok=realLook()&&Math.abs(C.g)>0.98&&!(G.sink>0.02);
+    // (not when no line of sight goes down to that surface at all: looking up, there is nothing to see it in)
+    const tf=Math.tan(fovy/2),Ry=C.F[2]*C.U[0]-C.F[0]*C.U[2],low=C.g*C.F[1]-tf*Math.abs(C.U[1])-tf*asp*Math.abs(Ry);
+    rfFB.ok=realLook()&&Math.abs(C.g)>0.98&&!(G.sink>0.02)&&low<0;
     if(rfFB.ok){const Y=C.g>0?0:WH,Mi=new Float32Array([1,0,0,0,0,-1,0,0,0,0,1,0,0,2*Y,0,1]),mir=v=>[v[0],-v[1],v[2]];
       const Cm={eye:[C.eye[0],2*Y-C.eye[1],C.eye[2]],F:mir(C.F),U:mir(C.U),R:mir(cross(C.F,C.U)),g:C.g};
       gl.bindFramebuffer(gl.FRAMEBUFFER,rfFB.fb);gl.viewport(0,0,rw,rh);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -1018,6 +1025,7 @@ window.__poolReturn=function(held){
   const M=G.M;if(!M)return;
   G.mode='play';G.climb=true;G.deep=true;G.gone=true;G.pk=-1;
   G.cu=WAT_Y-DIVE-EYE-0.15;G.cl=0;G.ca=0;P.vx=P.vz=0;P.av=0;
+  P.small=!!SCF_SAVE.get('small');P.size=P.small?0.28:1; // the size gun may have been used down there
   P.yaw=Math.atan2(M.lx,M.lz);P.pitch=0.55; // side-on to the stair's way, so W climbs: looking up the ladder toward the light
   climbPos();diveFx();keys.clear();for(const k of held||[])keys.add(k);
   try{if(Snd.ctx){Snd.master.gain.setTargetAtTime(0.9,Snd.ctx.currentTime,0.3);}Snd.droneOn();}catch(e){} // the pool silenced level 1 on the way down
@@ -1066,8 +1074,9 @@ function updatePlay(dt){
   for(const o of G.orbs)if(o.got&&o.t<1)o.t=Math.min(1,o.t+dt/1.1);
   for(const d of G.mdoors)if(d.opened&&d.open<1)d.open=Math.min(1,d.open+dt/0.7);
   moonFx(dt);
+  if(G.jb>0&&(G.pk>=0||G.climb||flip||xing))G.jb-=dt; // a jump pressed where you cannot jump runs out like any other (it used to wait, and go off as you stepped off the ladder or came out of the window)
   if(G.pk>=0)return; // frozen while the moon comes down into your hand (you can still look)
-  if(G.climb){updateClimb(dt);return;}
+  if(G.climb){P.size+=((P.small?0.28:1)-P.size)*(1-Math.exp(-dt*4));updateClimb(dt);return;} // (the size gun works on the ladder too: your size eases over here as it does on the floor)
   if(flip){updateFlip(dt);return;}
   if(xing){updateCross(dt);return;}
   if(window.SCF_WATCH)SCF_WATCH.pos(()=>[P.x,P.jy,P.z,P.g],a=>{if(a[3]!==P.g)return;P.x=a[0];P.jy=Math.max(0,a[1]);P.z=a[2];}); // the pocket watch's rewind (js/watch.js), never back across a gravity flip

@@ -163,7 +163,7 @@ export function initCrawlerSprites(deepMat, DU, base) {
   const fx = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ fog: false, toneMapped: false }), BN);
   fx.instanceMatrix.setUsage(THREE.DynamicDrawUsage); fx.frustumCulled = false; fx.renderOrder = 2; fx.count = 1;
   fx.setMatrixAt(0, _bm.makeScale(0, 0, 0)); fx.setColorAt(0, _bc.setRGB(0, 0, 0));
-  let bLast = 0;
+  let bLast = 0, bIdle = false;
   function bitsStep() {
     const now = performance.now() / 1000, W = window.SCF_WATCH; let dt = bLast ? Math.min(now - bLast, 0.05) : 0; bLast = now;
     if (W && W.frozen && W.frozen()) dt = 0;
@@ -173,6 +173,8 @@ export function initCrawlerSprites(deepMat, DU, base) {
       if (q.y < q.fl + q.s * 0.5) { q.y = q.fl + q.s * 0.5; if (q.vy < -1.2) { q.vy *= -0.3; q.vx *= 0.5; q.vz *= 0.5; } else { q.vy = 0; q.vx *= 0.8; q.vz *= 0.8; } }
     }
     const n = BITS.length; fx.count = Math.max(1, n);
+    if (!n && bIdle) return;   // (nothing flying, and the card knows it already)
+    bIdle = !n;
     if (!n) { fx.setMatrixAt(0, _bm.makeScale(0, 0, 0)); fx.instanceMatrix.needsUpdate = true; return; }
     for (let i = 0; i < n; i++) {
       const q = BITS[i], a = q.t / q.T, s = a < 0.6 ? q.s : a < 0.85 ? q.s * 0.66 : q.s * 0.33;

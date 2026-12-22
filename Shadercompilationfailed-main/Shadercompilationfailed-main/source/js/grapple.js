@@ -103,7 +103,9 @@
   let scanAt = 0, scanScene = null;
   const triCount = (g) => { const p = g && g.attributes && g.attributes.position; return p ? ((g.index ? g.index.count : p.count) / 3) | 0 : 0; };
   const verOf = (g) => g.attributes.position.version + ':' + (g.index ? g.index.version : -1);
-  function gridable(o) { return o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && !(o.morphTargetInfluences && o.morphTargetInfluences.length) && triCount(o.geometry) >= BIG; }
+  // (a mesh that takes no rays, o.raycast its own, or that only draws a part of its triangles stays with the raycaster, which knows about both)
+  const plainRay = (o) => !Object.prototype.hasOwnProperty.call(o, 'raycast') && o.geometry.drawRange.start === 0 && o.geometry.drawRange.count === Infinity;
+  function gridable(o) { return o.isMesh && plainRay(o) && !o.isInstancedMesh && !o.isSkinnedMesh && !(o.morphTargetInfluences && o.morphTargetInfluences.length) && triCount(o.geometry) >= BIG; }
   function gridOf(g) { const gr = grids.get(g); return gr && gr.ready && gr.ver === verOf(g) ? gr : null; }
   function want(g) {
     const old = grids.get(g); if (old && (old.dyn || old.ver === verOf(g))) return;
@@ -218,7 +220,7 @@
     AIM.small.length = 0; AIM.big.length = 0;
     (function walk(o) {
       if (!o.visible || o === S.camera || o.userData.scf === 'grapple-hook') return;
-      if (o.isMesh || o.isInstancedMesh) { const gr = !DBG.noGrid && gridable(o) ? gridOf(o.geometry) : null; if (gr) AIM.big.push([o, gr]); else AIM.small.push(o); }
+      if (o.isMesh || o.isInstancedMesh) { const gr = !DBG.noGrid && o.layers.test(rc.layers) && gridable(o) ? gridOf(o.geometry) : null; if (gr) AIM.big.push([o, gr]); else AIM.small.push(o); }
       for (const k of o.children) walk(k);
     })(S.scene);
     const c = S.camera, ty = Math.tan((c.fovEff || c.fov || 70) * Math.PI / 360), tx = ty * (c.aspect || 1);
@@ -346,6 +348,9 @@
   addEventListener('contextmenu', (e) => { if (inHand()) e.preventDefault(); }, true);
   addEventListener('keydown', (e) => { if (e.code === 'Space' && G && G.phase === 'pull') drop(true, true); }, true);
   addEventListener('wheel', () => setTimeout(refresh, 0), { passive: true });   // (what is in your hand may have changed)
-  setInterval(refresh, 500);
+  // the scene stopped asking while the line is out (it pulled you into a cutscene): let go, or the line would stay drawn over it and the hand
+  // empty. Checked again two frames on, so coming back to a tab does not count; a pause (the G book, a thing up close, Esc) keeps the line.
+  const left = () => !!G && !document.hidden && !!document.pointerLockElement && performance.now() - curAt > 1000 && !(window.SCF_G && window.SCF_G.isOpen && window.SCF_G.isOpen()) && !(window.SCF_INSPECT && window.SCF_INSPECT.busy && window.SCF_INSPECT.busy());
+  setInterval(() => { refresh(); if (left()) requestAnimationFrame(() => requestAnimationFrame(() => { if (left()) drop(false); })); }, 500);
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', refresh); else refresh();
 })();

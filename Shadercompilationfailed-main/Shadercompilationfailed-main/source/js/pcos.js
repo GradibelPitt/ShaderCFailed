@@ -581,7 +581,7 @@
     setTimeout(() => close(), 3200);
   }
   function close() {
-    if (!openFlag) return; openFlag = false; clearTimeout(booting);
+    if (!openFlag) return; openFlag = false; clearTimeout(booting); clearInterval(clock.t);
     for (const W8 of wins.slice()) W8.close(); wins = []; root.hidden = true; root.innerHTML = '';
     if (window.PCOS.onClose) window.PCOS.onClose();
   }
@@ -600,6 +600,6 @@
     e.stopImmediatePropagation(); e.preventDefault();
     if (focusWin && focusWin.onKey) focusWin.onKey(e);
   }, true);
-  addEventListener('keyup', (e) => { if (openFlag && !/^F\d+$/.test(e.key)) { e.stopImmediatePropagation(); if (focusWin && focusWin.onKeyUp) focusWin.onKeyUp(e); } }, true);
+  addEventListener('keyup', (e) => { if (openFlag && !/^F\d+$/.test(e.key)) { e.stopImmediatePropagation(); for (const W8 of wins) if (W8.onKeyUp) W8.onKeyUp(e); } }, true);
   window.PCOS = { open: openOS, close, isOpen: () => openFlag, onClose: null };
 })();

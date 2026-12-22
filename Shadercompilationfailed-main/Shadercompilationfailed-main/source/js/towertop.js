@@ -27,6 +27,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { warmShaders } from './shaderwarm.js';
 import './bloomguard.js';   // (a NaN pixel in the picture can no longer bloom into a black square over the view)
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
@@ -1653,7 +1654,9 @@ const SHIPS = [];
 // far under the roof as your eyes are over it, which is exactly where a mirror lying there would show the world from), and in the car
 // each drop on the glass is a small lens with the whole city upside down in it. The first set is also softened once and given to every
 // steel thing, so that it shines a little red.
-const CUBE_RT = new THREE.WebGLCubeRenderTarget(512, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+// two of them: one is looked into while the next is being taken, one side a frame (see ENV)
+const cubeRT = () => new THREE.WebGLCubeRenderTarget(512, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+const CUBE_RT = cubeRT(), CUBE_RT2 = cubeRT();
 const cubeCam = new THREE.CubeCamera(0.3, 40000, CUBE_RT);
 U.uEnv.value = CUBE_RT.texture;   // (the blood far below looks into them too: so the ground is never drawn into them)
 const pmrem = new THREE.PMREMGenerator(renderer);
@@ -1671,7 +1674,7 @@ function fogify(m) {
 
 // the roof: plates of something dark with seams between them, water standing in the low places, rings where the drops land
 const ROOF_SLAB = scene.getObjectByName('roofSlab');
-ROOF_SLAB.material = new THREE.ShaderMaterial({ uniforms: { ...U, uEnv: { value: CUBE_RT.texture },
+ROOF_SLAB.material = new THREE.ShaderMaterial({ uniforms: { ...U,
   uLamp: { value: [new THREE.Vector4(26, 17.5, 14, 1.0), new THREE.Vector4(0, 4.2, -44, 0.30), new THREE.Vector4(LIFT.x + 1.3, 2.4, LIFT.z + 1.3, 0.16)] } }, fog: false,
   vertexShader: VW,
   fragmentShader: COMMON + `uniform samplerCube uEnv; uniform vec4 uLamp[3]; varying vec3 vW;
@@ -1720,7 +1723,7 @@ ROOF_SLAB.material = new THREE.ShaderMaterial({ uniforms: { ...U, uEnv: { value:
 // the car's glass: rain on it
 const GLASS = [];
 {
-  const mk = (seed) => new THREE.ShaderMaterial({ uniforms: { ...U, uEnv: { value: CUBE_RT.texture }, uSeed: { value: seed } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
+  const mk = (seed) => new THREE.ShaderMaterial({ uniforms: { ...U, uSeed: { value: seed } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
     vertexShader: `varying vec2 vP; varying vec3 vW, vT, vB; void main(){ vP = position.xy; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz;
       vT = normalize(mat3(modelMatrix) * vec3(1.0, 0.0, 0.0)); vB = normalize(mat3(modelMatrix) * vec3(0.0, 1.0, 0.0)); gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: COMMON + `uniform samplerCube uEnv; uniform float uSeed; varying vec2 vP; varying vec3 vW, vT, vB;
@@ -1772,6 +1775,7 @@ const UNDER = [ROOF_SLAB];
   const vis = scene.children.map((o) => o.visible);
   scene.children.forEach((o) => { o.visible = FAR.includes(o) && o !== ground && o !== GROWN.veins; });
   cubeCam.position.set(0, 6, -10); sky.position.copy(cubeCam.position); cubeCam.update(renderer, scene);
+  renderer.setRenderTarget(CUBE_RT2, 3); renderer.render(scene, cubeCam.children[3]); renderer.setRenderTarget(null);   // (the side straight down, which the mirror's sets leave out)
   scene.children.forEach((o, i) => { o.visible = vis[i]; });
 }
 const ENV_RT = pmrem.fromCubemap(CUBE_RT.texture);
@@ -1780,24 +1784,29 @@ scene.environment = ENV_RT.texture;
 const ENV = (() => {
   const prevCam = new V3(), tv = new V3(), UPV = new V3(0, 1, 0), hidden = [];
   let frameNo = 0, envK = -1, prevFlash = 0, first = true, shipSnd = false;
-  const LOW = [ground, MIST[0], MIST[1], MIST[2]], SIDES_UP = [0, 1, 4, 5, 2];
+  const LOW = [ground, MIST[0], MIST[1], MIST[2]], SIDES_UP = [0, 1, 4, 5, 2], SIDES = [0, 1, 2, 3, 4, 5];
+  const set = { i: 0, key: '', pos: new V3(), flash: 0, bolt: 0, rt: CUBE_RT2, shown: CUBE_RT };   // the set of pictures being taken
   // mirror: for the roof. A mirror lying flat only ever shows what is above it, so the picture straight down is not taken, and
   // nothing that lies wholly under the roof (the ground, the mist) is drawn into the others.
+  // One side a time, so that every frame costs about the same (a whole set in one frame made that frame three times as long as the next):
+  // all from the place, and in the light, of its first side, and shown once it is whole.
   function shoot(pos, alsoHide, mirror) {
+    const sides = mirror ? SIDES_UP : SIDES, key = (mirror ? 'm' : 's') + (alsoHide ? alsoHide.length : 0);
+    if (set.key !== key) { set.key = key; set.i = 0; }
+    if (set.i === 0) { set.pos.copy(pos); set.flash = U.uFlash.value; set.bolt = U.uBolt.value; }
     hidden.length = 0;
     const hide = (o) => { if (o.visible) { o.visible = false; hidden.push(o); } };
     UNDER.forEach(hide); RAIN.parts.forEach(hide); GLASS.forEach(hide); hide(ground); hide(GROWN.veins);   // (the ground looks into these pictures itself: it must not be in them; and with no ground, no vessels)
     if (alsoHide) alsoHide.forEach(hide);
     if (mirror) LOW.forEach(hide);
-    cubeCam.position.copy(pos); sky.position.copy(pos);
-    if (!mirror) cubeCam.update(renderer, scene);
-    else {
-      cubeCam.updateMatrixWorld(true);
-      const rt0 = renderer.getRenderTarget(), gm = CUBE_RT.texture.generateMipmaps; CUBE_RT.texture.generateMipmaps = false;
-      SIDES_UP.forEach((f, i) => { if (i === SIDES_UP.length - 1) CUBE_RT.texture.generateMipmaps = gm; renderer.setRenderTarget(CUBE_RT, f); renderer.render(scene, cubeCam.children[f]); });
-      renderer.setRenderTarget(rt0);
-    }
+    cubeCam.position.copy(set.pos); sky.position.copy(set.pos);
+    cubeCam.updateMatrixWorld(true);
+    const rt0 = renderer.getRenderTarget(), flash = U.uFlash.value, bolt = U.uBolt.value, f = sides[set.i], last = set.i === sides.length - 1;
+    U.uFlash.value = set.flash; U.uBolt.value = set.bolt; set.rt.texture.generateMipmaps = last;
+    renderer.setRenderTarget(set.rt, f); renderer.render(scene, cubeCam.children[f]); renderer.setRenderTarget(rt0);
+    U.uFlash.value = flash; U.uBolt.value = bolt;
     for (const o of hidden) o.visible = true;
+    if (last) { const rt = set.shown; set.shown = set.rt; set.rt = rt; U.uEnv.value = set.shown.texture; set.i = 0; } else set.i++;
   }
   return {
     // things that go on by themselves
@@ -1833,11 +1842,11 @@ const ENV = (() => {
       frameNo++;
       const slow = Q.scale < 0.8 ? 2 : 1;
       if (S.phase === 'lift' || S.phase === 'roof') {
-        if (camera.position.y > -3 && frameNo % (2 * slow) === 0) {
+        if (camera.position.y > -3 && frameNo % slow === 0) {
           const liftDown = LIFTG.position.y < -0.05;
           shoot(tv.set(camera.position.x, -Math.max(camera.position.y, 0.25), camera.position.z), liftDown ? [LIFTG] : null, true);
         }
-      } else if (frameNo % ((S.phase === 'ride' ? 5 : 12) * slow) === 0) {
+      } else if (frameNo % ((S.phase === 'ride' ? 1 : 2) * slow) === 0) {
         shoot(camera.position, [CAR]);
       }
       // slow frames: a smaller picture
@@ -1878,7 +1887,7 @@ function sirenTick() {
   if (!AC) return;
   for (const S of SND.sirens) {
     if (AC.currentTime < S.at - 3) continue;
-    const t = S.at, R = 5.5 + Math.random() * 1.5, Hd = 4 + Math.random() * 4, F = 8 + Math.random() * 3, lo = 140 * S.det, hi = (395 + Math.random() * 30) * S.det;
+    const t = Math.max(S.at, AC.currentTime), R = 5.5 + Math.random() * 1.5, Hd = 4 + Math.random() * 4, F = 8 + Math.random() * 3, lo = 140 * S.det, hi = (395 + Math.random() * 30) * S.det;
     for (const [o, r] of S.os) { o.frequency.setValueAtTime(lo * r, t); o.frequency.exponentialRampToValueAtTime(hi * r, t + R); o.frequency.linearRampToValueAtTime(hi * r * 0.985, t + R + Hd); o.frequency.exponentialRampToValueAtTime(lo * r, t + R + Hd + F); }
     S.at = t + R + Hd + F;
   }
@@ -2061,7 +2070,7 @@ function frame(now) {
     if (S.t > 40 && !S.obj) { S.obj = true; OBJ('Take the cable car'); }
     // in the car for a moment, and it goes
     const inside = Math.abs(P.pos.x) < 0.9 && P.pos.z < CAR_A.z + 1.3 && P.pos.z > CAR_A.z - 1.4;
-    S.inside = inside ? (S.inside || 0) + dt : 0;
+    S.inside = inside ? (S.inside || 0) + (pz ? 0 : dt) : 0;
     if (S.inside > 0.8) { S.phase = 'ride'; S.t = 0; S.ride = 0; S.off = new V3(clamp(P.pos.x, -0.6, 0.6), 0, clamp(P.pos.z - CAR_A.z, -0.9, 0.9)); if (S.obj) OBJ('done'); clunk(0.6); }
   }
   if (S.phase === 'ride') {
@@ -2089,7 +2098,7 @@ function frame(now) {
     CAR.position.copy(CAR_B); CAR.rotation.set(0, 0, 0);
     if (S.door < 0) { if (!pz) step(dt); const nd = nearDoor(); HINT.style.opacity = nd ? '1' : '0'; if (S.t > 30 && !S.obj2) { S.obj2 = true; OBJ('Open the door'); } }
     else {
-      S.door += dt; const k = smooth(0.4, 2.6, S.door); DOOR.seam.visible = S.door > 0.1;
+      if (!pz) S.door += dt; const k = smooth(0.4, 2.6, S.door); DOOR.seam.visible = S.door > 0.1;
       for (const d of DOOR.leaves) d.leaf.position.x = d.x0 + d.sx * 0.5 * k;
       lampDeck.intensity = 22 + 120 * k;
       if (S.door > 2.4) goSpire();
@@ -2118,4 +2127,16 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 // a handle for testing from the console
+// Before the loading screen goes: the roof, the city and the cable car are built on the graphics card, and drawn once into a picture of
+// one pixel, so that opening the hatch does not stand still. Never waited for longer than twelve seconds.
+{
+  const drawAll = () => {
+    const was = [], rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }), t0 = renderer.getRenderTarget();
+    scene.traverse((o) => { if (!o.isLight) { was.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; } });
+    try { renderer.setRenderTarget(rt); renderer.render(scene, camera); } catch (e) { /* built when first seen, as before */ }
+    renderer.setRenderTarget(t0); for (const [o, v, f] of was) { o.visible = v; o.frustumCulled = f; } rt.dispose();
+  };
+  const warm = warmShaders(renderer, scene, camera).then(drawAll).catch(() => {});
+  if (window.SCF_LOADING) window.SCF_LOADING.hold(Promise.race([warm, new Promise((r) => setTimeout(r, 12000))]));
+}
 window.__top = { S, P, U, Q, camera, scene, CAR, LIFTG, LINE, PYLONS, lineHead, jump, PULSE, WALKERS, TOWERS, BLOCKS, SIGNS, SHIPS, GROWN, ENV, renderer, goSpire, skip(sec) { S.t += sec; } };

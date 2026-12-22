@@ -16,6 +16,7 @@
 // environment map; the sun comes through the north windows with soft shadows; GTAO darkens corners and contact; a light grade, grain and
 // vignette on top. Static meshes are merged by material once everything is built.
 import * as THREE from 'three';
+import './lightcull.js';   // (each pixel skips the lamps that do not reach it: same picture, shorter shaders)
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
@@ -35,7 +36,7 @@ function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; le
 const rnd = mulberry32(407);
 const HASH = location.hash || '';
 const SAVE = window.SCF_SAVE || { get: () => null, set() {} };
-const QS = new URLSearchParams(location.search), LORES = parseFloat(QS.get('lores')) || 0, LITE = QS.has('lite');
+const QS = new URLSearchParams(location.search), LORES = parseFloat(QS.get('lores')) || 0, LOW = !!(window.SCF_QUALITY && window.SCF_QUALITY.low), LITE = QS.has('lite') || LOW;   // LOW: a machine js/loading.js already found slow
 const V2 = (a, b) => new THREE.Vector2(a, b == null ? a : b);
 
 /* ================= renderer ================= */
@@ -254,7 +255,6 @@ const greyMat = (lines, o) => new THREE.MeshBasicMaterial({ map: greyTex(lines, 
 
 /* ================= building blocks ================= */
 const H = 3.0, T = 0.16;                     // ceiling height, wall thickness
-const BOX = new THREE.BoxGeometry(1, 1, 1);
 const world = new THREE.Group(); scene.add(world);
 const COLS = [];                             // what you cannot walk through: {x0,z0,x1,z1,on}
 const RAYABLE = [];                          // what stops your hand reaching for something (walls, doors, big furniture)
@@ -454,6 +454,7 @@ sign([['Dr. M. LIN', 60, '700'], ['Attending Physician', 38, '500']], 0.46, 0.23
 sign([['NURSES', 64, '700']], 0.9, 0.22, 32.5, 2.48, CZ - T / 2 - 0.008, Math.PI, Object.assign({ w: 512, h: 128, top: 26 }, navy));
 sign([['DAY ROOM', 64, '700']], 0.9, 0.22, 37.5, 2.48, CZ - T / 2 - 0.008, Math.PI, Object.assign({ w: 512, h: 128, top: 26 }, navy));
 const SIGN413 = sign([['413', 120, '700']], 0.3, 0.17, CX1 - T / 2 - 0.008, 2.38, 0, -Math.PI / 2, Object.assign({ w: 256, h: 150, top: 8 }, navy), [['413', 120]], { w: 256, h: 150 });
+SIGN413.userData.cleanMat = SIGN413.material;   // (kept from the start: the flicker outside 413 puts it back after each grey instant)
 sign([['KERNEL HEALTH SYSTEMS', 30, '600', '#6a8794'], ['4F  MEMORY CARE', 50, '700'], ['', 14], ['Wards 401 - 412', 36, '500'], ['Records  ·  Dr. M. Lin', 32, '500'], ['Nurses  ·  Day Room', 32, '500']],
   1.0, 0.75, 1.6, 1.55, -CZ + T / 2 + 0.008, 0, { w: 512, h: 384, top: 26, border: '#24414f' },
   [['4F', 70], ['wards: 1', 40], ['instances: 12', 40], ['subject: 413', 40]], { w: 512, h: 384, top: 40 });
@@ -473,7 +474,7 @@ for (const x of [3.2, 21.0]) { box(0.02, 0.24, 0.62, M.white, x, H - 0.33, 0, { 
 }
 // a clock (stopped at 4:07)
 {
-  const c = plane(0.32, 0.32, std({ map: canvasTex(256, 256, (g) => {
+  plane(0.32, 0.32, std({ map: canvasTex(256, 256, (g) => {
     g.fillStyle = '#fff'; g.beginPath(); g.arc(128, 128, 124, 0, 7); g.fill(); g.lineWidth = 10; g.strokeStyle = '#2b2b2b'; g.stroke();
     for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2; g.lineWidth = 6; g.beginPath(); g.moveTo(128 + Math.sin(a) * 100, 128 - Math.cos(a) * 100); g.lineTo(128 + Math.sin(a) * 114, 128 - Math.cos(a) * 114); g.stroke(); }
     const hand = (a, l, wd) => { g.lineWidth = wd; g.beginPath(); g.moveTo(128, 128); g.lineTo(128 + Math.sin(a) * l, 128 - Math.cos(a) * l); g.stroke(); };
@@ -708,8 +709,8 @@ BEAM.position.set(37.5, 1.2, -5.4); BEAM.rotation.x = -0.55; world.add(BEAM); BE
 }
 const NUR_SCR = plane(0.48, 0.28, new THREE.MeshBasicMaterial({ map: textTex([['KERNEL HEALTH', 34, '700', '#bfe2ff'], ['', 20], ['Please log in', 30, '500', '#e6f2ff'], ['', 10], ['__________', 26, '400', '#7fa7c4']], { w: 512, h: 300, top: 50, bg: '#10324a' }), toneMapped: false }), 31.6, 1.05, 2.6, 0, Math.PI + 0.15, { dyn: true });
 NUR_SCR.position.set(31.6 - Math.sin(0.15) * 0.0, 1.05, 2.6 - 0.016);
-const STICKY = box(0.07, 0.07, 0.004, std({ color: 0xf2e46b, roughness: 0.9 }), 31.82, 1.13, 2.585, { cast: false, dyn: true });
-const BOARD = sign(['PATIENTS  ·  4F', ...['401  ADAMS, R.', '402  BRENNAN, J.', '403  CHO, H.', '404  DIAZ, M.', '405  EVANS, P.', '406  FOSTER, L.', '407  WELLER, A.', '408  GARCIA, S.', '409  HUANG, Y.', '410  IVES, K.', '411  JONES, D.', '412  KOWALSKI, E.'].map((s) => [s, 26, '500'])],
+box(0.07, 0.07, 0.004, std({ color: 0xf2e46b, roughness: 0.9 }), 31.82, 1.13, 2.585, { cast: false, dyn: true });
+sign(['PATIENTS  ·  4F', ...['401  ADAMS, R.', '402  BRENNAN, J.', '403  CHO, H.', '404  DIAZ, M.', '405  EVANS, P.', '406  FOSTER, L.', '407  WELLER, A.', '408  GARCIA, S.', '409  HUANG, Y.', '410  IVES, K.', '411  JONES, D.', '412  KOWALSKI, E.'].map((s) => [s, 26, '500'])],
   1.3, 1.1, 33.5, 1.55, RZ - T / 2 - 0.01, Math.PI, { w: 512, h: 512, top: 16, align: 'left', pad: 40, size: 32, border: '#24414f' },
   ['PATIENTS', ...Array.from({ length: 12 }, (_, i) => [(401 + i) + '  WELLER, A.', 26])], { w: 512, h: 512, top: 16, align: 'left', pad: 40, size: 32 });
 box(1.36, 1.16, 0.012, M.alu, 33.5, 1.55, RZ - T / 2, { cast: false });   // (its frame stays behind the board's face)
@@ -755,7 +756,7 @@ const LIN = (() => {
   mesh(new THREE.TorusGeometry(0.131, 0.006, 6, 40), joint, 0, 0.11, 0, head).rotation.x = Math.PI / 2;
   const eye = mesh(cyl(0.052, 0.058, 0.07), joint, 0, 0.12, 0.11, head); eye.rotation.x = Math.PI / 2;
   const lens = mesh(cyl(0.038, 0.038, 0.01), glass, 0, 0.12, 0.148, head); lens.rotation.x = Math.PI / 2;
-  const glow = mesh(new THREE.TorusGeometry(0.042, 0.005, 6, 32), ring, 0, 0.12, 0.149, head);
+  mesh(new THREE.TorusGeometry(0.042, 0.005, 6, 32), ring, 0, 0.12, 0.149, head);
   const rec = mesh(sph(0.008), std({ color: 0x300000, emissive: 0xff2a2a, emissiveIntensity: 2 }), 0.07, 0.17, 0.1, head);
   // arms (pivots at the shoulders: T-pose is z = +-90 degrees)
   const arm = (s) => {
@@ -778,7 +779,7 @@ const LIN = (() => {
 const TX = 80, PR = 5, WZ = 1.2;   // the terminal's spot and the round space round it; the path's half width
 const WX1 = TX - Math.sqrt(PR * PR - WZ * WZ);   // where the path meets the round space
 const DEEP = new THREE.Group(); world.add(DEEP);
-const deepGlow = [], DEEP_L = [];
+const DEEP_L = [];
 {
   const flat = (geo) => { geo.rotateX(-Math.PI / 2); return geo; };
   for (const s of [-1, 1]) addCol(CX1, s * WZ, WX1 + 0.2, s * (WZ + 0.15));   // the path's sides
@@ -810,7 +811,7 @@ function drawTerm(lines, pct) {
   termTex.needsUpdate = true;
 }
 drawTerm(['KERNEL // WARD 413', 'MAINTENANCE TERMINAL', '', 'SUBJECT 413 ......... CONNECTED', 'ANCHOR .............. HOLDING', '', '> uplink ready', '> _']);
-const TERM = plane(0.42, 0.32, new THREE.MeshBasicMaterial({ map: termTex, toneMapped: false }), tx(70.64), 1.05, 0, 0, -Math.PI / 2, { keep: true, parent: DEEP });
+plane(0.42, 0.32, new THREE.MeshBasicMaterial({ map: termTex, toneMapped: false }), tx(70.64), 1.05, 0, 0, -Math.PI / 2, { keep: true, parent: DEEP });
 box(0.5, 0.45, 0.5, M.realSteel, tx(69.9), 0.225, 0.0, { keep: true, parent: DEEP });
 { const s = new THREE.SpotLight(0xf2f8ff, 520, 14, 0.42, 0.7, 2); s.position.set(TX - 0.6, 7, 0); s.target.position.set(TX, 0.8, 0); DEEP.add(s, s.target); DEEP_L.push(s);
   const f = new THREE.PointLight(0xdfeeff, 5, 6, 2); f.position.set(TX - 1.6, 1.6, 0.4); DEEP.add(f); DEEP_L.push(f); }
@@ -1006,7 +1007,7 @@ const HEMI = new THREE.HemisphereLight(0xe8f0ff, 0xcfc6b8, 0.35); scene.add(HEMI
 const AMB = new THREE.AmbientLight(0xffffff, 0.0); scene.add(AMB);
 const SUN = new THREE.DirectionalLight(0xfff0d8, 4.2);
 SUN.target.position.set(36, 0, 0); SUN.position.copy(SUN.target.position).addScaledVector(SKY_U.uSunDir.value, 60); scene.add(SUN); scene.add(SUN.target);
-SUN.castShadow = true; { const k = LORES ? 2048 : 4096; SUN.shadow.mapSize.set(k, k); } SUN.shadow.bias = -0.0003; SUN.shadow.normalBias = 0.025; SUN.shadow.radius = 3;
+SUN.castShadow = true; { const k = LORES || LOW ? 2048 : 4096; SUN.shadow.mapSize.set(k, k); } SUN.shadow.bias = -0.0003; SUN.shadow.normalBias = 0.025; SUN.shadow.radius = 3;
 // the shadow box: fitted round the whole building (x -2..74), so nothing indoors is ever outside it (outside it, everything would be sunlit)
 {
   const c = SUN.shadow.camera; c.position.copy(SUN.position); c.lookAt(SUN.target.position); c.updateMatrixWorld(true);
@@ -1020,8 +1021,8 @@ SUN.castShadow = true; { const k = LORES ? 2048 : 4096; SUN.shadow.mapSize.set(k
 for (const [x, z] of [[17.4, -5.6], [37.5, -5.6]]) { const L = new THREE.PointLight(0xffe2c0, 1.6, 5, 2); L.position.set(x, 0.4, z); scene.add(L); LIGHTS.push(L); }
 
 /* ================= post-processing ================= */
-const RT = new THREE.WebGLRenderTarget(Math.round(innerWidth * pickPR()), Math.round(innerHeight * pickPR()), { type: THREE.HalfFloatType, samples: LORES ? 0 : 4 });
-const composer = new EffectComposer(renderer, RT);
+const RT = new THREE.WebGLRenderTarget(Math.round(innerWidth * pickPR()), Math.round(innerHeight * pickPR()), { type: THREE.HalfFloatType, samples: LORES ? 0 : LOW ? 2 : 4 });
+const composer = new EffectComposer(renderer, RT); composer.setSize(innerWidth, innerHeight);   // (RT is already in real pixels: without this every pass was made pixelRatio times too big)
 composer.addPass(new RenderPass(scene, camera));
 let gtao = null;
 if (!LITE) {
@@ -1210,13 +1211,6 @@ css.textContent = `
 #hpaper.grey{background:#8e8e90;color:#151517;font:15px/1.55 Consolas,'Courier New',monospace;box-shadow:none;outline:2px solid #5d5d60}
 #hpaper .t{font-weight:700;font-size:1.1em;margin-bottom:10px;display:block;letter-spacing:.03em}
 #hpaper .x{display:block;margin-top:18px;font:12px/1 'Segoe UI',Arial,sans-serif;opacity:.6}
-#hpad{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:220px;padding:18px;background:#1c2024;border-radius:10px;box-shadow:0 12px 50px rgba(0,0,0,.7);z-index:25;display:none;font:600 15px/1 'Segoe UI',Arial,sans-serif;color:#dfe6ea;user-select:none}
-#hpad .d{height:46px;background:#0b1a10;border-radius:4px;margin-bottom:14px;display:flex;align-items:center;justify-content:center;font:700 28px/1 Consolas,monospace;letter-spacing:.3em;color:#6cff9a}
-#hpad .d.bad{color:#ff5050}
-#hpad .g{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-#hpad button{height:42px;border:0;border-radius:5px;background:#3a4148;color:#fff;font:700 17px/1 'Segoe UI',Arial,sans-serif;cursor:pointer}
-#hpad button:hover{background:#4c555d}
-#hpad .h{margin-top:12px;font-size:11px;opacity:.55;text-align:center;font-weight:500}
 #hcred{position:fixed;inset:0;z-index:24;pointer-events:none;display:none;overflow:hidden}
 #hcred .col{position:absolute;left:50%;width:640px;margin-left:-320px;text-align:center;color:#fff;font:400 20px/1.5 Georgia,'Times New Roman',serif;text-shadow:0 1px 3px rgba(0,0,0,.8),0 0 18px rgba(40,25,0,.55)}
 #hcred:before{content:'';position:absolute;left:50%;top:0;bottom:0;width:760px;margin-left:-380px;background:radial-gradient(ellipse at center,rgba(30,20,5,.28),transparent 70%)}
@@ -1244,7 +1238,7 @@ css.textContent = `
 document.head.appendChild(css);
 const el = (id, html, tag) => { const e = document.createElement(tag || 'div'); e.id = id; if (html) e.innerHTML = html; document.body.appendChild(e); return e; };
 const SUB = el('hsub'), PROMPT = el('hprompt'), DOT = el('hdot'), FADE = el('hfade'), LIDS = el('hlids', '<i></i><i></i>');
-const PAPER = el('hpaper'), PAD_EL = el('hpad'), CRED = el('hcred'), ERR = el('herr'), NAME = el('hname', 'Memory Care<b>Fourth Floor</b>');
+const PAPER = el('hpaper'), CRED = el('hcred'), ERR = el('herr'), NAME = el('hname', 'Memory Care<b>Fourth Floor</b>');
 LIDS.style.display = 'none';
 
 // ---------- subtitles: say([[who, text], ...], then) ----------
@@ -1268,28 +1262,6 @@ function read(title, text) {
 }
 function unread() { READING = false; PAPER.style.display = 'none'; }
 
-// ---------- the keypads ----------
-let KEYPAD = null;
-function keypad(code, onOK, onBad) {
-  KEYPAD = { code, onOK, onBad, v: '' };
-  PAD_EL.innerHTML = '<div class="d">____</div><div class="g">' + [1, 2, 3, 4, 5, 6, 7, 8, 9, 'C', 0, 'OK'].map((k) => `<button data-k="${k}">${k}</button>`).join('') + '</div><div class="h">Type the code · Enter · Esc to step back</div>';
-  PAD_EL.style.display = 'block'; try { document.exitPointerLock(); } catch (e) {}
-  PAD_EL.querySelectorAll('button').forEach((b) => { b.onclick = () => padKey(b.dataset.k); });
-}
-function padShow(txt, bad) { const d = PAD_EL.querySelector('.d'); if (!d) return; d.textContent = txt; d.classList.toggle('bad', !!bad); }
-function padKey(k) {
-  if (!KEYPAD || KEYPAD.busy) return;
-  if (k === 'C') { KEYPAD.v = ''; beep(900, 0.05, 0.05, 'square'); }
-  else if (k === 'OK') {
-    const ok = KEYPAD.code && KEYPAD.v === KEYPAD.code; KEYPAD.busy = true;
-    if (ok) { padShow('OPEN'); beep(1320, 0.12, 0.06, 'square'); setTimeout(() => beep(1760, 0.18, 0.06, 'square'), 120); setTimeout(() => { const f = KEYPAD.onOK; closePad(); f && f(); }, 650); }
-    else { padShow('DENIED', true); beep(220, 0.35, 0.07, 'square'); setTimeout(() => { if (!KEYPAD) return; KEYPAD.busy = false; KEYPAD.v = ''; padShow('____'); KEYPAD.onBad && KEYPAD.onBad(); }, 900); }
-    return;
-  } else if (KEYPAD.v.length < 4) { KEYPAD.v += k; beep(1180, 0.05, 0.05, 'square'); }
-  padShow((KEYPAD.v + '____').slice(0, 4));
-}
-function closePad() { KEYPAD = null; PAD_EL.style.display = 'none'; }
-
 /* ================= what there is to do ================= */
 const ST = { phase: 'intro', t: 0, hasFile: false, gaveFile: false, recOpen: false, talkedLin: false, read413: false, readDesk: false };
 const ACTS = [];   // {hit, label, act, on}
@@ -1301,7 +1273,7 @@ const TXT = {
   chartG: ['bed_chart.tex  [texture missing]', 'Under where the chart was printed, plain and grey:\n\nSUBJECT     413\nSTATUS      CONNECTED\nSINCE       11/02/2041\nFEED        IV\nCORTEX LINK stable\nANCHOR      holding'],
   file: ['WELLER, Arthur · Ward 407', 'KERNEL HEALTH SYSTEMS · MEMORY CARE UNIT\n\nPATIENT    WELLER, Arthur\nWARD       407\nADMITTED   03/14/2023\n\nDIAGNOSIS  Alzheimer\'s disease, late onset.\n\nSYMPTOMS   Disorientation. Recurring visions: tall black towers, rows of\n           sleepers in a pink light, rain that does not stop, grey stairs\n           with no end. The patient calls them "memories".\n\n           They are not memories.  - M.L.\n\nTREATMENT  Daily memory exercises.  COMPLETED.\nSTATUS     Discharge approved.\n\nAttending: Dr. M. Lin'],
   fileG: ['patient_file.tex  [texture missing]', 'The words are gone. Under them, in the grey:\n\nPATIENT    WELLER, A.\nDIAGNOSIS  <none>\n\nANCHOR     "ALZHEIMER"  (implanted)\nVISIONS    not symptoms. retained input from outside.\n\nsee: cabinet 413'],
-  d413: ['Cabinet 413', 'SUBJECT 413 - WELLER, A.\n\nSTATUS     CONNECTED  (day 2,114)\nANCHOR     "ALZHEIMER" - holding\nHANDLER    LIN (simulated)\n\nReported visions: towers, sleepers, rain.\nAll of them accurate. Do not let the subject verify.\n\nON "CURE": roll credits. Reset to ward 407.\n\nWARD 413 ACCESS: his real date of connection (MMDD).\nWritten where the false one was.'],
+  d413: ['Cabinet 413', 'SUBJECT 413 - WELLER, A.\n\nSTATUS     CONNECTED  (day 2,114)\nANCHOR     "ALZHEIMER" - holding\nHANDLER    LIN (simulated)\n\nReported visions: towers, sleepers, rain.\nAll of them accurate. Do not let the subject verify.\n\nON "CURE": roll credits. Reset to ward 407.'],
   sticky: ['A sticky note', 'No visitors on 4 until 407 is discharged.\n  - Lin'],
   stickyG: ['sticky.tex  [texture missing]', 'nurse_station: NPCs not loaded (0 of 3)'],
   board: ['Patients · 4F', '401  ADAMS, R.\n402  BRENNAN, J.\n403  CHO, H.\n404  DIAZ, M.\n405  EVANS, P.\n406  FOSTER, L.\n407  WELLER, A.\n408  GARCIA, S.\n409  HUANG, Y.\n410  IVES, K.\n411  JONES, D.\n412  KOWALSKI, E.'],
@@ -1327,7 +1299,7 @@ act(hitBox(3.0, 1.6, 0.3, 17.4, 1.65, -RZ + 0.2), 'Look outside', () => say([[nu
 // the ward doors you cannot open
 for (let i = 0; i < 8; i++) {
   if (NORTH[i].length !== 3 || NORTH[i] === 'REC' || NORTH[i] === 'OFF' || NORTH[i] === '407') continue;
-  const D = DOORS['n' + NORTH[i]], [a, b] = doorSpan(i), num = NORTH[i];
+  const [a, b] = doorSpan(i), num = NORTH[i];
   act(hitBox(b - a, 2.1, 0.3, (a + b) / 2, 1.05, -CZ), 'Ward ' + num, () => say([[null, GREYED ? 'A door with nothing behind it. Only 407 was ever built.' : 'Ward ' + num + '. Someone is asleep in there. Better not.']]));
 }
 for (let i = 0; i < 6; i++) { const [a, b] = doorSpan(i), num = SOUTH[i]; act(hitBox(b - a, 2.1, 0.3, (a + b) / 2, 1.05, CZ), 'Ward ' + num, () => say([[null, GREYED ? 'A door with nothing behind it. Only 407 was ever built.' : 'Ward ' + num + '. Someone is asleep in there. Better not.']])); }
@@ -1398,9 +1370,9 @@ act(hitBox(2.0, 1.0, 0.4, 32.5, 0.9, 2.1), 'The desk', () => say([[null, GREYED 
 // the directory, the lifts
 act(hitBox(1.1, 0.8, 0.2, 1.6, 1.55, -CZ + 0.1), 'Directory', () => (GREYED ? read(...TXT.dirG) : read(...TXT.dir)));
 act(hitBox(0.3, 2.2, 1.6, 0.2, 1.1, 0), 'Lift', () => say([[null, GREYED ? 'There is no lift. There is nothing under this floor.' : 'The lift will not come. It is waiting for your discharge.']]));
-// Ward 413: the door, its keypad
-const KP_413 = box(0.03, 0.17, 0.12, M.plastic, CX1 - T / 2 - 0.02, 1.3, 0.9, { cast: false });
-const KP_413_LED = box(0.01, 0.02, 0.02, new THREE.MeshBasicMaterial({ color: 0xff2020 }), CX1 - T / 2 - 0.04, 1.36, 0.9, { cast: false, keep: true, dyn: true });
+// Ward 413: the door, its card reader
+box(0.03, 0.17, 0.12, M.plastic, CX1 - T / 2 - 0.02, 1.3, 0.9, { cast: false });
+const LED_413 = box(0.01, 0.02, 0.02, new THREE.MeshBasicMaterial({ color: 0xff2020 }), CX1 - T / 2 - 0.04, 1.36, 0.9, { cast: false, keep: true, dyn: true });
 act(hitBox(0.2, 0.3, 0.25, CX1 - 0.1, 1.3, 0.9), 'Card reader', () => {
   if (D413.open) { say([[null, 'Open.']]); return; }
   if (!GREYED) { say([[null, 'A card reader. It does not even seem to be listening.']]); return; }
@@ -1409,16 +1381,16 @@ act(hitBox(0.2, 0.3, 0.25, CX1 - 0.1, 1.3, 0.9), 'Card reader', () => {
   useItem('card', 'swipe', () => { beep(1320, 0.12, 0.06, 'square'); open413(); });   // (user, 2026-12-08: Dr. Lin's card, no code)
 });
 act(hitBox(0.3, 2.1, 1.2, CX1 - 0.12, 1.05, 0), 'Ward 413', () => say([[null, GREYED ? 'Ward 413. It does not look grey. It looks heavier than everything else.' : 'Ward 413. No handle on this side. It is not on the directory.']]), () => !D413.open);
-function open413() { D413.open = true; obj(null); /* past 413 the light shows the way: no more hints */ KP_413_LED.material.color.set(0x20ff40); noise(1.4, 'lowpass', 300, 0.8, 0.2); beep(80, 1.2, 0.08, 'sawtooth'); pages(); }
+function open413() { D413.open = true; obj(null); /* past 413 the light shows the way: no more hints */ LED_413.material.color.set(0x20ff40); noise(1.4, 'lowpass', 300, 0.8, 0.2); beep(80, 1.2, 0.08, 'sawtooth'); pages(); }
 // the computer
 act(hitBox(0.6, 0.6, 0.6, tx(70.8), 1.05, 0), 'Use the computer', () => upload(), () => ST.phase === 'play' || ST.phase === 'broken');
 
 // what you are looking at, within reach
 const ray = new THREE.Raycaster(); ray.far = 2.3; const CENTER = new THREE.Vector2(0, 0);
-let AIM = null;
+let AIM = null, promptShown = '';
 function aimTick() {
   AIM = null;
-  if (!(ST.phase === 'play' || ST.phase === 'broken') || READING || KEYPAD || (typeof HD !== 'undefined' && HD.mode !== 'idle')) { PROMPT.style.opacity = '0'; return; }
+  if (!(ST.phase === 'play' || ST.phase === 'broken') || READING || (typeof HD !== 'undefined' && HD.mode !== 'idle')) { PROMPT.style.opacity = '0'; return; }
   ray.setFromCamera(CENTER, camera);
   const hits = ray.intersectObjects(RAYABLE, false);
   for (const h of hits) {   // the nearest thing you can use, unless one that matters more (pri) is also under the aim before a wall
@@ -1427,7 +1399,7 @@ function aimTick() {
     if (h.object.material && h.object.material.visible === false) continue;
     break;   // a wall (or a door) in the way
   }
-  if (AIM) { PROMPT.innerHTML = '<kbd>E</kbd>' + AIM.label(); PROMPT.style.opacity = '1'; } else PROMPT.style.opacity = '0';
+  if (AIM) { const t = AIM.label(); if (t !== promptShown) { promptShown = t; PROMPT.innerHTML = '<kbd>E</kbd>' + t; } PROMPT.style.opacity = '1'; } else PROMPT.style.opacity = '0';
 }
 
 /* ================= the story ================= */
@@ -1445,22 +1417,24 @@ function lidOpen(t) {   // 0 shut .. 1 wide open: blink, blink, open
   if (t < 2.6) return 0; if (t < 4.2) return ease((t - 2.6) / 1.6) * 0.75; if (t < 4.45) return 0.75 * (1 - ease((t - 4.2) / 0.25) * 0.8); return lerp(0.15, 1, ease((t - 4.45) / 1.2));
 }
 let introSaid = false;
+const RISE = { yaw: LIE.yaw, pitch: LIE.pitch - 0.25, lid: 6 };   // how you lay when the talk ended (E can end it early, the eyelids still opening): getting up starts from there
+const setLids = (t) => { const o = lidOpen(t); LIDS.children[0].style.height = LIDS.children[1].style.height = (50 * (1 - o)) + '%'; };
 function introTick(dt) {
   if (window.SCF_LOADING && SCF_LOADING.active) return;
   ST.t += dt; const t = ST.t;
-  const o = lidOpen(t); LIDS.children[0].style.height = LIDS.children[1].style.height = (50 * (1 - o)) + '%';
+  setLids(t);
   if (t > 5.7 && !ACH_WAKE) achWake();   // the eyes are open: Wake up? (js/achieve.js)
   VIEW.yaw = LIE.yaw + Math.sin(t * 0.35) * 0.12; VIEW.pitch = LIE.pitch - Math.min(1, t / 10) * 0.25;   // (your head moves a little on the pillow)
   if (!introSaid && t > 3.2) {
     introSaid = true;
-    say([['Intercom', 'Good morning, Arthur. It\'s Dr. Lin.'], ['Intercom', 'Today is a good day. Finish one last exercise, and I can sign your discharge.'], ['Intercom', 'Come and see me. My office is at the end of the hall.']], () => { ST.phase = 'rise'; ST.t = 0; });
+    say([['Intercom', 'Good morning, Arthur. It\'s Dr. Lin.'], ['Intercom', 'Today is a good day. Finish one last exercise, and I can sign your discharge.'], ['Intercom', 'Come and see me. My office is at the end of the hall.']], () => { Object.assign(RISE, { yaw: VIEW.yaw, pitch: VIEW.pitch, lid: ST.t }); ST.phase = 'rise'; ST.t = 0; });
   }
 }
 function riseTick(dt) {
-  ST.t += dt; const k = ease(ST.t / 2.2);
+  ST.t += dt; const k = ease(ST.t / 2.2); setLids(RISE.lid + ST.t * 1.2);
   VIEW.pos.set(lerp(LIE.pos.x, STAND.pos.x, k), lerp(LIE.pos.y, STAND.pos.y + EYE, k) + Math.sin(k * Math.PI) * 0.12, lerp(LIE.pos.z, STAND.pos.z, k));
-  VIEW.yaw = LIE.yaw + wrapPi(STAND.yaw - LIE.yaw) * k; VIEW.pitch = lerp(LIE.pitch - 0.25, -0.05, k); VIEW.k = 1;
-  if (ST.t >= 2.2) { VIEW.k = 0; LIDS.style.display = 'none'; toPlay(); NAME.style.opacity = '1'; setTimeout(() => { NAME.style.opacity = '0'; }, 5500); }
+  VIEW.yaw = RISE.yaw + wrapPi(STAND.yaw - RISE.yaw) * k; VIEW.pitch = lerp(RISE.pitch, -0.05, k); VIEW.k = 1;
+  if (ST.t >= 2.2) { if (!ACH_WAKE) achWake(); VIEW.k = 0; LIDS.style.display = 'none'; toPlay(); NAME.style.opacity = '1'; setTimeout(() => { NAME.style.opacity = '0'; }, 5500); }
 }
 // the objective box on the left (js/objective.js, the objective-hint thread's shared HUD)
 const obj = (t, sub) => { if (window.SCF_OBJ) window.SCF_OBJ(t, sub); };
@@ -1619,10 +1593,10 @@ function pages() {
 }
 
 /* ================= keys and the mouse ================= */
-canvas.addEventListener('mousedown', () => { initAudio(); if (!READING && !KEYPAD) lockIt(); });
+canvas.addEventListener('mousedown', () => { initAudio(); if (!READING) lockIt(); });
 addEventListener('mouseup', () => { dragging = false; });
 addEventListener('mousemove', (e) => {
-  if (!(ST.phase === 'play' || ST.phase === 'broken') || READING || KEYPAD) return;
+  if (!(ST.phase === 'play' || ST.phase === 'broken') || READING) return;
   if (!locked() && !dragging) return;
   if (handMouse(e.movementX || 0, e.movementY || 0)) return;   // turning a thing held up close
   const sk = 0.0022 * (window.SCF_SETTINGS ? window.SCF_SETTINGS.get('sens') : 1);
@@ -1631,12 +1605,6 @@ addEventListener('mousemove', (e) => {
 addEventListener('keydown', (e) => {
   initAudio();
   if (window.SCF_G && window.SCF_G.isOpen()) return;
-  if (KEYPAD) {
-    if (/^Digit\d$|^Numpad\d$/.test(e.code)) padKey(e.code.slice(-1));
-    else if (e.key === 'Enter') padKey('OK'); else if (e.key === 'Backspace') { KEYPAD.v = KEYPAD.v.slice(0, -1); padShow((KEYPAD.v + '____').slice(0, 4)); }
-    else if (e.key === 'Escape' || e.code === 'KeyE') { closePad(); if (e.code === 'KeyE') lockIt(); }
-    e.preventDefault(); return;
-  }
   if (READING) { if (e.code === 'KeyE' || e.key === 'Escape') { unread(); if (e.code === 'KeyE') lockIt(); } e.preventDefault(); return; }
   if (handKey(e)) { e.preventDefault(); return; }   // what you hold: look closer, take, switch
   keys[e.code] = true; if (e.code === 'Space') e.preventDefault();
@@ -1768,7 +1736,7 @@ function takeIt() {   // E on something just picked up: into your hand and into 
   tween(0.38, (t) => { HD.k = ease(t); }, () => { HD.mode = 'idle'; HD.viewing = false; const f = HD.take; HD.take = null; if (!viewing && f) f(); });
 }
 function viewHeld() {   // I: look at what is in your hand again
-  if (HD.mode !== 'idle' || !HD.cur) { if (!HD.inv.length) say([[null, 'Your pockets are empty.']]); return; }
+  if (HD.mode !== 'idle' || !HD.cur) { if (!HD.inv.length && !(SAY && SAY.then)) say([[null, 'Your pockets are empty.']]); return; }   // (never over a talk that leads somewhere: what it leads to would be lost)
   P.vel.set(0, 0, 0); handPose(HD.cur, _p, _q); HD.from = { p: _p.clone(), q: _q.clone(), s: 1 }; HD.id = HD.cur; HD.mode = 'view'; HD.viewing = true; HD.rx = HD.ry = 0; HD.lt = 0;
   HD.k = 0; tween(0.35, (t) => { HD.k = ease(t); }, () => { if (HD.mode === 'view') insp(); });
   insp();
@@ -1777,7 +1745,7 @@ function viewHeld() {   // I: look at what is in your hand again
 function useItem(id, how, done) {
   P.vel.set(0, 0, 0); HD.cur = id; HD.id = id; HD.mode = 'use'; bar(); const raised = HD.lower < 0.5; HD.lower = 0;
   handPose(id, _p, _q); const p0 = _p.clone(), q0 = _q.clone(); if (!raised) p0.y -= 0.25;
-  const fwd = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI / 2, 0)), qa = new THREE.Quaternion();
+  const qa = new THREE.Quaternion();
   if (how === 'turn') {
     const pA = new THREE.Vector3(0.02, -0.05, -0.32), qA = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI / 2, 0));
     tween(0.5, (t) => { const k = ease(t); HD.use = { p: p0.clone().lerp(pA, k), q: q0.clone().slerp(qA, k) }; }, () => {
@@ -1909,7 +1877,38 @@ async function prewarm() {
 }
 { const w = prewarm().catch((e) => console.warn('hospital warm-up', e)); if (window.SCF_LOADING) SCF_LOADING.hold(w); window.__warm = w; w.then(() => { window.__warmDone = true; }); }
 
+/* ================= shadows, only when something has moved ================= */
+// The sun's shadow map is 4096 square and was drawn again for every pass of every frame, though next to nothing in the ward moves. Now it is
+// drawn only on a frame where something that throws a shadow has moved, come or gone (Dr. Lin breathes all the time: she counts when you
+// are near enough to see her). In the grey model every light that throws a shadow is off, so there it is never drawn.
+const SHADOW = { list: [], drawn: 0 };
+function shadowSetup() {
+  const v = new THREE.Vector3(); scene.updateMatrixWorld(true);
+  scene.traverse((o) => {
+    if (!o.isMesh || !o.castShadow) return; v.setFromMatrixPosition(o.matrixWorld);
+    if (v.x < -8 || v.x > 82 || Math.abs(v.z) > RZ + 8) return;   // (the city: far outside the shadow box)
+    let lin = false; for (let p = o; p; p = p.parent) if (p === LIN.g) lin = true;
+    SHADOW.list.push({ o, lin, m: new Float32Array(16), on: null });
+  });
+  renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
+  scene.matrixWorldAutoUpdate = false;   // (shadowTick brings the matrices up to date once a frame, for every pass)
+}
+function shadowTick() {
+  scene.updateMatrixWorld(); if (GREYED) return;
+  const near = Math.hypot(P.pos.x - LIN.g.position.x, P.pos.z - LIN.g.position.z) < 16; let moved = false;
+  for (const c of SHADOW.list) {
+    if (c.lin && !near) continue;
+    let on = true; for (let p = c.o; p; p = p.parent) if (!p.visible) { on = false; break; }
+    const e = c.o.matrixWorld.elements; let d = on !== c.on; c.on = on;
+    for (let i = 0; i < 16; i++) { if (Math.abs(e[i] - c.m[i]) > 2e-3) { d = d || on; break; } }
+    if (d) c.m.set(e);
+    if (d) moved = true;
+  }
+  if (moved) { renderer.shadowMap.needsUpdate = true; SHADOW.drawn++; }
+}
+
 /* ================= the loop ================= */
+shadowSetup();
 canvas.style.display = 'block';
 let last = -1, flickT = 1, flickOn = false, TS = 1;
 function frame(now) {
@@ -1921,7 +1920,7 @@ function frame(now) {
     sayTick(dt);
     if (ST.phase === 'intro') introTick(dt);
     else if (ST.phase === 'rise') riseTick(dt);
-    else if (ST.phase === 'play' || ST.phase === 'broken') { if (!READING && !KEYPAD && HD.mode === 'idle') step(dt); }
+    else if (ST.phase === 'play' || ST.phase === 'broken') { if (!READING && HD.mode === 'idle') step(dt); }
     else if (ST.phase === 'sun') sunTick(dt);
     else if (ST.phase === 'credits') creditsTick(dt);
     else if (ST.phase === 'freeze') freezeTick(dt);
@@ -1933,8 +1932,7 @@ function frame(now) {
   if (!GREYED) {
     if ((flickT -= dt) < 0) {
       flickOn = !flickOn; flickT = flickOn ? 0.04 + Math.random() * 0.16 : 0.3 + Math.random() * 2.2;
-      D413.slab.material = flickOn ? GREY : D413.mat; D413.plate.visible = !flickOn; SIGN413.material = flickOn ? SIGN413.userData.greyMat : SIGN413.userData.cleanMat || SIGN413.material;
-      if (!SIGN413.userData.cleanMat && !flickOn) SIGN413.userData.cleanMat = SIGN413.material;
+      D413.slab.material = flickOn ? GREY : D413.mat; D413.plate.visible = !flickOn; SIGN413.material = flickOn ? SIGN413.userData.greyMat : SIGN413.userData.cleanMat;
       if (flickOn && P.pos.x > 30) noise(0.05, 'bandpass', 4000, 3, 0.03);   // a click, no voice (user: glitch sounds ok, no voices)
     }
   } else { D413.slab.material = D413.mat; D413.plate.visible = true; }
@@ -1945,8 +1943,8 @@ function frame(now) {
   for (const L of DEEP_L) L.visible = P.pos.x > 38.5 || D413.t > 0.01;   // (no light through the wall before 413 opens)
   GRADE.uniforms.uTime.value = GREY_U.uTime.value; aeroTick(dt); errTick(dt);
   placeCamera(); aimTick();
-  DOT.style.opacity = (ST.phase === 'play' || ST.phase === 'broken') && !READING && !KEYPAD && HD.mode === 'idle' ? '1' : '0';
-  composer.render(); vmRender();
+  DOT.style.opacity = (ST.phase === 'play' || ST.phase === 'broken') && !READING && HD.mode === 'idle' ? '1' : '0';
+  shadowTick(); composer.render(); vmRender();
 }
 requestAnimationFrame(frame);
 // a handle for testing from the console

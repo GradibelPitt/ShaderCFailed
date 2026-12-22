@@ -193,7 +193,18 @@ const VS_MAIN=`#version 300 es
 layout(location=0) in vec3 aPos;layout(location=1) in vec3 aNrm;layout(location=2) in vec2 aUV;layout(location=3) in vec4 aEdge;layout(location=4) in float aMat;
 uniform mat4 uVP;uniform mat4 uModel;
 out vec3 vPos;out vec3 vNrm;out vec3 vObj;out vec2 vUV;out vec4 vEdge;flat out int vMat;
+invariant gl_Position;
 void main(){vec4 w=uModel*vec4(aPos,1.0);vPos=w.xyz;vObj=aPos;vNrm=mat3(uModel)*aNrm;vUV=aUV;vEdge=aEdge;vMat=int(aMat+0.5);gl_Position=uVP*w;}`;
+// Only how far away things are, drawn before the checkerboard rooms themselves (level1.js): the costly material shader then runs once a pixel, for what
+// is really seen there, not for every wall behind it. Glass (4) and the painted words (17) have holes in them and are left out.
+const VS_DEPTH=`#version 300 es
+layout(location=0) in vec3 aPos;layout(location=4) in float aMat;
+uniform mat4 uVP;uniform mat4 uModel;
+invariant gl_Position;
+void main(){vec4 w=uModel*vec4(aPos,1.0);gl_Position=uVP*w;int m=int(aMat+0.5);if(m==4||m==17)gl_Position=vec4(2.0,2.0,2.0,1.0);}`;
+const FS_DEPTH=`#version 300 es
+precision mediump float;
+void main(){}`;
 const FS_MAIN=`#version 300 es
 `+GLSL_COMMON+`
 in vec3 vPos;in vec3 vNrm;in vec3 vObj;in vec2 vUV;in vec4 vEdge;flat in int vMat;

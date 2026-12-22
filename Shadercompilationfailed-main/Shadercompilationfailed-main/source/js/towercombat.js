@@ -127,7 +127,7 @@ export function initCombat(T) {
 
   /* ================= effects in the world ================= */
   // sparks: hot points flying out and falling, fading from white-orange to red
-  const SPK = { n: 700, i: 0, pos: null, vel: null, life: null, max: null, geo: null };
+  const SPK = { n: 700, i: 0, on: false, pos: null, vel: null, life: null, max: null, geo: null };
   {
     const n = SPK.n; SPK.pos = new Float32Array(n * 3); SPK.vel = new Float32Array(n * 3); SPK.life = new Float32Array(n); SPK.max = new Float32Array(n).fill(1);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(SPK.pos, 3)); g.setAttribute('aL', new THREE.BufferAttribute(new Float32Array(n), 1)); SPK.geo = g;
@@ -137,6 +137,7 @@ export function initCombat(T) {
     const pts = new THREE.Points(g, m); pts.frustumCulled = false; scene.add(pts);
   }
   function sparks(p, n, speed, dir) {
+    SPK.on = true;
     for (let k = 0; k < n; k++) {
       const i = SPK.i = (SPK.i + 1) % SPK.n; SPK.pos[i * 3] = p.x; SPK.pos[i * 3 + 1] = p.y; SPK.pos[i * 3 + 2] = p.z;
       const v = new V3(rnd(-1, 1), rnd(-0.5, 1.2), rnd(-1, 1)).normalize().multiplyScalar(speed * rnd(0.3, 1)); if (dir) v.addScaledVector(dir, speed * 0.6);
@@ -144,13 +145,15 @@ export function initCombat(T) {
     }
   }
   function sparkTick(dt) {
-    const L = SPK.geo.attributes.aL.array;
+    if (!SPK.on) return;   // (none flying: nothing to move, nothing to send to the card)
+    const L = SPK.geo.attributes.aL.array; let on = false;
     for (let i = 0; i < SPK.n; i++) {
       if (SPK.life[i] <= 0) { L[i] = 0; continue; }
       SPK.life[i] -= dt; SPK.vel[i * 3 + 1] -= 9.8 * dt;
       for (let c = 0; c < 3; c++) SPK.pos[i * 3 + c] += SPK.vel[i * 3 + c] * dt;
-      L[i] = Math.max(0, SPK.life[i] / SPK.max[i]);
+      L[i] = Math.max(0, SPK.life[i] / SPK.max[i]); if (SPK.life[i] > 0) on = true;
     }
+    SPK.on = on;
     SPK.geo.attributes.position.needsUpdate = true; SPK.geo.attributes.aL.needsUpdate = true;
   }
   // a glow (for eyes, the bolts' heads, the muzzle in the world)
@@ -215,8 +218,7 @@ export function initCombat(T) {
     const r2 = g.createRadialGradient(0, 0, 0, 0, 0, 30); r2.addColorStop(0, 'rgba(255,250,230,1)'); r2.addColorStop(1, 'rgba(255,160,60,0)'); g.fillStyle = r2; g.beginPath(); g.arc(0, 0, 30, 0, TAU); g.fill(); return new THREE.CanvasTexture(c); })();
   VM.flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTex, color: new THREE.Color(1.9, 1.35, 0.85), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); VM.flash.visible = false;
   const shellGeo = (() => { const g = new THREE.CylinderGeometry(0.0049, 0.0049, 0.019, 14); g.rotateZ(Math.PI / 2); return g; })(), shellMat = new THREE.MeshStandardMaterial({ color: 0xb08a3a, metalness: 1, roughness: 0.3 });
-  new GLTFLoader().loadAsync(T.modelPath + 'right.glb').then(async (gR) => {
-    const gL = await new GLTFLoader().loadAsync(T.modelPath + 'left.glb');
+  VM.built = Promise.all(['right.glb', 'left.glb'].map((f) => new GLTFLoader().loadAsync(T.modelPath + f))).then(([gR, gL]) => {   // (built: for the warm-up, js/blacktower.js)
     const B = buildPistol(true), H = buildHands(gR, gL);
     VM.P = B; VM.H = H;
     const gunRig = new THREE.Group(); gunRig.add(B.group); VM.rig.add(gunRig); VM.gun = gunRig;   // (no hands: the pistol alone, as in the sewer, one look everywhere; user 2026-12-16. H is still built for the reload's timing)
@@ -423,12 +425,13 @@ export function initCombat(T) {
   const discMat = new THREE.MeshBasicMaterial({ color: 0x050505, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
   const drones = [], bolts = [];
   // cine: true when they come in during the close-up (js below, CINE): each then comes down the shaft on a path of its own (d.arr)
+  const DRONE_DISC = new THREE.CircleGeometry(0.245 * DSC, 28), DRONE_STROBE = kindGeom(new THREE.BoxGeometry(0.025, 0.02, 0.025), 2);   // (the same for all of them)
   function makeDrone(k, slot, n, cine) {
     const g = new THREE.Group(); g.add(new THREE.Mesh(DRONE.body, metalMat)); const eye = new THREE.Mesh(DRONE.eye, metalMat); g.add(eye);
     const rotors = []; for (const [x, z] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const r = new THREE.Mesh(DRONE.rotor, metalMat); r.position.set(x * 0.42 * DSC, 0.067 * DSC, z * 0.42 * DSC); r.rotation.y = rnd(0, TAU); g.add(r); rotors.push(r);
-      const d = new THREE.Mesh(new THREE.CircleGeometry(0.245 * DSC, 28), discMat); d.rotation.x = -Math.PI / 2; d.position.copy(r.position); g.add(d); }
+      const d = new THREE.Mesh(DRONE_DISC, discMat); d.rotation.x = -Math.PI / 2; d.position.copy(r.position); g.add(d); }
     const halo = glow(0xff2a10, 0.6 * DSC); halo.position.set(0, -0.06 * DSC, -0.41 * DSC); halo.material.opacity = 0.6; g.add(halo);
-    const strobe = new THREE.Mesh(kindGeom(new THREE.BoxGeometry(0.025, 0.02, 0.025), 2), metalMat); strobe.position.set(-0.1 * DSC, 0.28 * DSC, 0.16 * DSC); g.add(strobe);
+    const strobe = new THREE.Mesh(DRONE_STROBE, metalMat); strobe.position.set(-0.1 * DSC, 0.28 * DSC, 0.16 * DSC); g.add(strobe);
     const ang0 = slot / n * TAU + rnd(-0.3, 0.3), r0 = rnd(9, 20), y0 = P.pos.y + rnd(38, 56);
     g.position.set(Math.cos(ang0) * r0, y0, Math.sin(ang0) * r0); g.rotation.order = 'YXZ'; scene.add(g);
     const d = { g, eye, halo, strobe, rotors, hp: 3, slot, n, phase: rnd(0, TAU), vel: new V3(0, -12, 0), fire: rnd(2.2, 4.0), charge: -1, dead: -1, spin: rnd(-6, 6), snd: null, rad: rnd(7, 10.5), hgt: rnd(2.2, 4.8), arr: null };
@@ -543,7 +546,8 @@ export function initCombat(T) {
     list[0].rad = 3.6; list[0].hgt = 1.4;   // the first one comes in close in front of you
     CINE.D = Math.max(7.0, Math.max(...list.map((d) => d.arr.s + d.arr.D)) - 1.2);   // (a bigger wave takes a little longer to come in)
     CINE.look.copy(camera.position).add(camera.getWorldDirection(new V3()).multiplyScalar(5));
-    P.vel.set(0, 0, 0); bars(true);   // (thin black bars top and bottom: it still is your own view) XH.style.display = 'none'; AMMO.style.display = 'none'; prompt(null);
+    P.vel.set(0, 0, 0); bars(true);   // (thin black bars top and bottom: it still is your own view)
+    XH.style.display = 'none'; AMMO.style.display = 'none'; prompt(null);
     tone(null, 0.35, 1.2, 'sine', 55, 38, 2.6); burst(null, 0.25, 1.4, 2.4, 'lowpass', 400, 0.7, 0, 0.9);   // a low swell, the shaft filling with them
   }
   function endCine() {
@@ -783,10 +787,15 @@ export function initCombat(T) {
     return [best, Math.sqrt(bd)];
   }
   function nearTh(a, y) { a = ((a % TAU) + TAU) % TAU; return a + Math.round((y - deckY(a)) / PITCH) * TAU; }
+  // spent cases: out of the port to the right, tumbling, gone (in the view, not on the gun: they fall on when the gun is put away)
+  function shellTick(dt) {
+    for (let i = VM.shells.length - 1; i >= 0; i--) { const s = VM.shells[i]; s.t += dt; s.v.y -= 9.8 * dt; s.m.position.addScaledVector(s.v, dt); s.m.rotation.x += s.w.x * dt; s.m.rotation.y += s.w.y * dt; s.m.rotation.z += s.w.z * dt; if (s.t > 0.7) { VM.cam.remove(s.m); VM.shells.splice(i, 1); } }
+  }
   function vmTick(dt, t) {
     VM.cam.aspect = camera.aspect;
     { const f = lerp(70, 56, S.ads); if (Math.abs(VM.cam.fov - f) > 0.01) VM.cam.fov = f; VM.cam.updateProjectionMatrix(); }
     VM.rig.visible = S.has && VM.ready && !INTRO.on && !CINE.on && S.dead < 0.6 && gunHeld();
+    shellTick(dt);
     if (!VM.rig.visible) return;
     const ads = S.ads, hip = 1 - ads;
     /* light, as it is where you stand */
@@ -837,13 +846,12 @@ export function initCombat(T) {
     VM.rig.position.copy(SHOULDER); VM.rig.rotation.set(ARMP.x * sw, ARMY.x * sw, TIPY.x * 1.8 * sw, 'YXZ');
     VM.gun.position.set(x - SHOULDER.x, y - SHOULDER.y, z - SHOULDER.z); VM.gun.rotation.set(rx + TIPP.x * sw, ry + TIPY.x * sw, rz, 'YXZ');
     VM.P.slide.position.z = Math.max(S.slide, S.slideLock ? 0.85 : 0) * 0.026;
-    // spent cases: out of the port to the right, tumbling, gone
-    for (let i = VM.shells.length - 1; i >= 0; i--) { const s = VM.shells[i]; s.t += dt; s.v.y -= 9.8 * dt; s.m.position.addScaledVector(s.v, dt); s.m.rotation.x += s.w.x * dt; s.m.rotation.y += s.w.y * dt; s.m.rotation.z += s.w.z * dt; if (s.t > 0.7) { VM.cam.remove(s.m); VM.shells.splice(i, 1); } }
   }
   return {
     tick,
     get frozen() { return S.dead >= 0 || CINE.on; },
     get cine() { return CINE.on; },
+    warmOne() { const d = makeDrone(0, 0, 1); drones.splice(drones.indexOf(d), 1); return () => scene.remove(d.g); },   // (for the warm-up, js/blacktower.js)
     state: S, phages, drones, shootBolt, fire, take, callLift, respawn, VM, damage, hook: HOOK, gunDmg: GUN_DMG, ammoEl: AMMO,
     lamp(on, k) { LAMP.visible = on; if (on) LAMP.position.copy(btnAt(k)); },
   };

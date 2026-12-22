@@ -62,16 +62,19 @@ let warmT = 0, lastWarm = 0, seenAt = 0;
 const t0 = performance.now();
 function meshCount(scene) { let n = 0; scene.traverseVisible((o) => { if (o.isMesh) n++; }); return n; }
 let warming = false;
-// draw: also draw one picture of it (all of it, culling off) into the scene's own target, as the driver finishes some of the work only at the first draw.
-// Only behind the loading screen, as that picture would show for a frame otherwise.
+// draw: also draw one picture of it (all of it, culling off), as the driver finishes some of the work only at the first draw.
+// Only behind the loading screen, as that picture would show for a frame otherwise. It goes into a small target made like the scene's own one,
+// not that one itself: the current target may be a mirror's, whose texture the floor being drawn reads (the card refuses that, and nothing was warmed).
 function warm(renderer, scene, camera, target, draw) {
   mats();
   try { renderer.initTexture(GT); renderer.initTexture(KT); } catch (e) {}
   const all = collect(scene), culled = [];
   warming = true;
   const prev = renderer.getRenderTarget();
+  let small = null;
   try {
-    if (draw) { renderer.setRenderTarget(target || null); for (const e of all) if (e.o.frustumCulled) { e.o.frustumCulled = false; culled.push(e.o); } }
+    if (draw && target && !target.isWebGLCubeRenderTarget) { small = target.clone(); small.setSize(64, 64); }
+    if (draw) { renderer.setRenderTarget(small || target || null); for (const e of all) if (e.o.frustumCulled) { e.o.frustumCulled = false; culled.push(e.o); } }
     for (const s of [1, 2]) {
       let any = false;
       for (const e of all) if (s === 1 || e.rad < 6) { put(e, s); any = true; }
@@ -80,7 +83,7 @@ function warm(renderer, scene, camera, target, draw) {
     }
   } finally {
     for (const o of culled) o.frustumCulled = true;
-    renderer.setRenderTarget(prev); warming = false;
+    renderer.setRenderTarget(prev); warming = false; if (small) small.dispose();
   }
   lastWarm = performance.now();
 }
