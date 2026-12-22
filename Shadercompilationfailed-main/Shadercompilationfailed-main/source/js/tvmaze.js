@@ -549,6 +549,12 @@ const sparkV = /* glsl */`
   }`;
 const sparkF = /* glsl */`uniform vec3 uCol; varying float vA; void main() { float d = length(gl_PointCoord - 0.5); gl_FragColor = vec4(uCol * vA * smoothstep(0.5, 0.0, d) * 0.8, 1.0); }`;
 const PW = 1.75, PH = 1.32, PD = 1.1;
+// under the front edge of each, the taped edge from backstage (js/backstage.js M.tape, the same stripes at the same size): this can be hooked
+const tapeTex = cTex(64, 64, (g, w) => { g.fillStyle = '#5e5e5e'; g.fillRect(0, 0, w, w); g.fillStyle = '#efeadb'; for (let k = -2; k < 3; k++) { g.beginPath(); g.moveTo(k * 32, 0); g.lineTo(k * 32 + 16, 0); g.lineTo(k * 32 + 16 + 64, w); g.lineTo(k * 32 + 64, w); g.closePath(); g.fill(); } });
+tapeTex.wrapS = tapeTex.wrapT = THREE.RepeatWrapping; tapeTex.repeat.set(2, 2);
+const tapeM = new THREE.MeshStandardMaterial({ map: tapeTex, roughness: 0.7, emissive: 0x4a4a46, emissiveMap: tapeTex });
+const TAPE = new THREE.BoxGeometry(PW + 0.14, 0.17, 0.36);
+{ const uv = TAPE.attributes.uv, S = [[0.36, 0.17], [0.36, 0.17], [PW + 0.14, 0.36], [PW + 0.14, 0.36], [PW + 0.14, 0.17], [PW + 0.14, 0.17]]; for (let i = 0; i < 24; i++) { const [a, b] = S[i >> 2]; uv.setXY(i, uv.getX(i) * a, uv.getY(i) * b); } }   // (in metres)
 for (const P of PORTALS) {
   const colr = new THREE.Color(PCOL[P.id]);
   const pivot = new THREE.Group(); pivot.position.set(P.at.x, CEIL, P.at.z); pivot.rotation.order = 'YXZ'; pivot.rotation.y = Math.atan2(P.n.x, P.n.z); scene.add(pivot);
@@ -563,6 +569,7 @@ for (const P of PORTALS) {
   for (const [w, h, x, y] of [[PW + 0.14, 0.07, 0, PH / 2 + 0.035], [PW + 0.14, 0.07, 0, -PH / 2 - 0.035], [0.07, PH + 0.14, PW / 2 + 0.035, 0], [0.07, PH + 0.14, -PW / 2 - 0.035, 0]]) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.07), rimM); m.position.set(x, y, PD / 2 - 0.02); set.add(m);
   }
+  const tp = new THREE.Mesh(TAPE, tapeM); tp.position.set(0, -PH / 2 - 0.155, PD / 2 - 0.165); set.add(tp);
   // the bracket and the two cables up into the dark
   const br = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.08, 0.5), cableM); br.position.set(0, PH / 2 + 0.08, -0.05); set.add(br);
   for (const sx of [-0.25, 0.25]) {
@@ -583,10 +590,10 @@ for (const P of PORTALS) {
 const towerCells = new Set(ROOMS.filter((r) => r[2] >= 3 && r[3] >= 3).map((r) => (r[0] + 1) + ',' + (r[1] + 1)));
 const cableV = /* glsl */`varying vec2 vUv; varying float vD; void main() { vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vD = -mv.z; gl_Position = projectionMatrix * mv; }`;
 const cableF = /* glsl */`
-  uniform float uTime, uLen, uFogN, uFogF; uniform vec3 uCol, uFogC; varying vec2 vUv; varying float vD;
+  uniform float uTime, uLen, uFogN, uFogF, uBr; uniform vec3 uCol, uFogC; varying vec2 vUv; varying float vD;
   void main() {
     float sL = vUv.x * uLen, p = pow(fract(sL / 2.4 - uTime * 0.85), 5.0), rim = 0.5 + 0.5 * sin(vUv.y * 6.2832);
-    vec3 col = uCol * (0.16 + 1.7 * p) * (0.55 + 0.45 * rim);
+    vec3 col = uCol * uBr * (0.16 + 1.7 * p) * (0.55 + 0.45 * rim);
     col = mix(col, uFogC, smoothstep(uFogN + 6.0, uFogF, vD) * 0.85);
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
@@ -595,7 +602,7 @@ const cableF = /* glsl */`
 const CABLES = [];
 PORTALS.forEach((P, k) => {
   const cells = []; let c = P.cell; while (c) { cells.unshift(c); c = par[c[0] + ',' + c[1]]; }
-  const off = (k - 1.5) * 0.2, y = P.id === 'hub' ? 0.06 : 0.045;
+  const main = P.id === 'hub', off = (k - 1.5) * 0.2, y = main ? 0.11 : 0.026;   // the way back to the hall is the main line: thick and bright; the side ways thin and dim
   const pts = [new V3(cx(START[0]) - 0.95, y, cz(START[1]) + off)];
   for (let m = 0; m < cells.length; m++) {
     const [i, j] = cells[m], nx = cells[m + 1], pv = cells[m - 1];
@@ -607,7 +614,7 @@ PORTALS.forEach((P, k) => {
   pts.push(new V3(cx(ei), y, cz(ej)), new V3(cx(ei), 0.6, cz(ej)), new V3(cx(ei), P.at.y - 0.5, cz(ej)));
   const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.15), len = curve.getLength();
   const m = new THREE.Mesh(new THREE.TubeGeometry(curve, Math.ceil(len * 3), y, 6, false), new THREE.ShaderMaterial({
-    uniforms: { uTime: U.uTime, uFogC: U.uFogC, uFogN: U.uFogN, uFogF: U.uFogF, uLen: { value: len }, uCol: { value: new THREE.Color(PCOL[P.id]) } }, vertexShader: cableV, fragmentShader: cableF }));
+    uniforms: { uTime: U.uTime, uFogC: U.uFogC, uFogN: U.uFogN, uFogF: U.uFogF, uLen: { value: len }, uBr: { value: main ? 1.4 : 0.4 }, uCol: { value: new THREE.Color(PCOL[P.id]) } }, vertexShader: cableV, fragmentShader: cableF }));
   m.layers.set(2); scene.add(m); CABLES.push(m);
 });
 { // where they all come from: a little box by the door you came in through, a lamp for each

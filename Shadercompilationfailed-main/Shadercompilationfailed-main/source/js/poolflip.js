@@ -556,24 +556,16 @@ function panel(w, h, x, y, z, ry = 0) { return rbox(w, h, 0.045, 0.02, M.orange,
   rbox(1.5, 0.08, 1.5, 0.03, M.mintPale, 5.4, 1.35, -3.6);
 })();
 
-// the little booklet leaning on the pink cushion — it flashes until it has been picked up once
-const bookMats = []; let bookGlow = null, bookLight = null, bookSeen = false;
+// the little booklet leaning on the pink cushion: out of reach in the turned room, so nothing on it flashes
 (function () {
   const cv = document.createElement('canvas'); cv.width = 256; cv.height = 332; const c = cv.getContext('2d');
   c.fillStyle = '#ffd84a'; c.fillRect(0, 0, 256, 332); c.fillStyle = '#fff8dc'; c.fillRect(16, 16, 224, 300);
   for (const [x, y, r, col] of [[70, 215, 40, '#d993c2'], [150, 235, 48, '#7fe3a8'], [200, 180, 30, '#e8742e'], [112, 170, 26, '#c4d232']]) { c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); c.fillStyle = 'rgba(255,255,255,.55)'; c.beginPath(); c.arc(x - r * 0.3, y - r * 0.35, r * 0.22, 0, 7); c.fill(); }
   c.fillStyle = '#e0692a'; c.textAlign = 'center'; c.font = 'bold 40px "Comic Sans MS", "Trebuchet MS", sans-serif'; c.fillText('WELCOME', 128, 70); c.fillText('BACK!', 128, 112);
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
-  const paper = std({ color: 0xfff3cf, roughness: 0.8, emissive: 0xffd84a, emissiveIntensity: 0 }), cover = std({ map: tex, roughness: 0.55, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0 });
-  bookMats.push(paper, cover);
+  const paper = std({ color: 0xfff3cf, roughness: 0.8 }), cover = std({ map: tex, roughness: 0.55 });
   const m = add(new THREE.BoxGeometry(0.2, 0.26, 0.014), [paper, paper, paper, paper, cover, paper], -5.32, 0.128, 5.25, { ry: Math.PI / 2 - 0.25 });
   m.rotateX(-0.3);
-  const gc = document.createElement('canvas'); gc.width = gc.height = 128; const g = gc.getContext('2d'), rg = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  rg.addColorStop(0, 'rgba(255,240,150,1)'); rg.addColorStop(0.35, 'rgba(255,216,74,.55)'); rg.addColorStop(1, 'rgba(255,216,74,0)'); g.fillStyle = rg; g.fillRect(0, 0, 128, 128);
-  const gt = new THREE.CanvasTexture(gc); gt.colorSpace = THREE.SRGBColorSpace;
-  bookGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: gt, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-  bookGlow.position.set(-5.3, 0.15, 5.25); bookGlow.scale.setScalar(0.7); scene.add(bookGlow);
-  bookLight = new THREE.PointLight(0xffd84a, 0, 1.6, 2); bookLight.position.set(-5.15, 0.3, 5.25); scene.add(bookLight);
 })();
 
 // left: tall ladder posts, a foam roller, loose bits
@@ -926,6 +918,12 @@ const SCENES = [
   { hole: STORE_HOLE, start: () => window.__storeStart, ready: () => window.__storeReady, failed: () => window.__storeFailed, size: () => window.__storeSize },
 ];
 const sceneOf = (k) => SCENES.find((S) => S.hole === k);
+// Each hole lets a little of the light of the place behind it out into the room: the bounce house's lamp yellow, the store's cold tubes. Dark until that place is built.
+const HOLE_L = [[0xffb340, 2.6], [0xcfe6ff, 1.7]].map(([col, power], k) => {
+  const a = TUNF[k], L = new THREE.PointLight(col, 0, 4.5, 2); L.position.set(a.mx - a.ix * 0.3, TUN_FLOOR_F + 0.3, a.mz - a.iz * 0.3); stage.add(L);
+  return { L, power, S: sceneOf(k), f: 0 };
+});
+function holeGlow(dt) { for (const h of HOLE_L) { h.f += ((h.S.ready() && !h.S.failed() ? 1 : 0) - h.f) * Math.min(1, dt * 0.8); h.L.intensity = h.power * h.f; } }
 let away = null;   // the scene that has the screen, while one does
 // At the hole (or HAND_IN metres into its tunnel, if you had to climb in while it was still being built): hand the player over. Both sides describe someone in a tunnel the same way:
 // d metres past the hand-over point, u metres to the side, y above the tunnel floor, heading and speed relative to the way in.
@@ -1181,9 +1179,9 @@ window.__poolSize = {
   },
   apply(toSmall) { if (away) { small = toSmall; away.size().apply(toSmall); return; } small = toSmall; if (!toSmall && growY !== null) { player.pos.y = growY; player.pos.x = growXZ[0]; player.pos.z = growXZ[1]; } growY = null; },
 };
-const BOOK = new V3(-5.32, 0.13, 5.25), bookEl = document.getElementById('book'), epEl = document.getElementById('ep'), _bp = new V3();
+const BOOK = new V3(-5.32, 0.13, 5.25), bookEl = document.getElementById('book'), epEl = document.getElementById('ep');
 function bookAim() { return false; camera.getWorldDirection(_cd); const c = camera.position, dx = BOOK.x - c.x, dy = BOOK.y - c.y, dz = BOOK.z - c.z, d = Math.hypot(dx, dy, dz); return d < 1.5 && (dx * _cd.x + dy * _cd.y + dz * _cd.z) / d > 0.6; } let bookOpen = false;
-function setBook(on) { bookOpen = on; if (on && !bookSeen) { bookSeen = true; for (const mt of bookMats) mt.emissiveIntensity = 0; bookGlow.visible = false; bookLight.intensity = 0; epEl.style.display = 'none'; } bookEl.style.display = on ? 'block' : 'none'; bookEl.style.filter = `grayscale(${grade.uniforms.uGray.value.toFixed(2)})`; }
+function setBook(on) { bookOpen = on; bookEl.style.display = on ? 'block' : 'none'; bookEl.style.filter = `grayscale(${grade.uniforms.uGray.value.toFixed(2)})`; }
 function interact() {
   return;
   if (player.frozen) return;
@@ -1364,6 +1362,33 @@ function initAudio() {
     acNoise = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate); { const d = acNoise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
   } catch (e) { AC = null; }
 }
+// The room's own sound: water, very low, from the pool overhead; and at each hole what goes on behind it (js/bounce.js's blower, js/store.js's lamps).
+let tone = null, toneAt = 0;
+function roomSound(time) {
+  if (!AC || AC.state !== 'running' || !acNoise || Math.abs(time - toneAt) < 0.1) return; toneAt = time;
+  if (!tone) {
+    const gain = (v, to) => { const g = AC.createGain(); g.gain.value = v; g.connect(to); return g; };
+    const osc = (type, f, v, to) => { const o = AC.createOscillator(); o.type = type; o.frequency.value = f; o.connect(gain(v, to)); o.start(); };
+    const hiss = (rate, type, f, q, v, to) => { const s = AC.createBufferSource(); s.buffer = acNoise; s.loop = true; s.playbackRate.value = rate; const b = AC.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; s.connect(b); const g = gain(v, to); b.connect(g); s.start(0, Math.random()); return g; };
+    const src = () => { const p = AC.createStereoPanner ? AC.createStereoPanner() : null; if (p) p.connect(acOut); return { g: gain(0, p || acOut), p }; };
+    const water = src(), blow = src(), lamps = src();
+    hiss(0.5, 'lowpass', 150, 0.6, 0.5, water.g);
+    const swell = hiss(0.37, 'bandpass', 340, 0.9, 0.16, water.g); osc('sine', 0.11, 0.07, swell.gain); osc('sine', 0.17, 0.05, swell.gain);   // (it comes and goes, slowly)
+    hiss(1, 'lowpass', 420, 0.5, 0.5, blow.g);
+    { const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 170; lp.connect(blow.g); osc('sawtooth', 58, 0.085, lp); osc('sine', 116.6, 0.03, blow.g); }
+    osc('sine', 59.8, 0.05, lamps.g); osc('sine', 120.2, 0.05, lamps.g);
+    { const bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2400; bp.Q.value = 2; bp.connect(lamps.g); osc('sawtooth', 120, 0.05, bp); }
+    tone = { water, holes: [blow, lamps] };
+  }
+  const c = camera.position, t = AC.currentTime;
+  const toPool = Math.hypot(Math.max(0, Math.abs(c.x) - PX), Math.max(0, PZ0 - c.z, c.z - PZ1));
+  tone.water.g.gain.setTargetAtTime(0.2 + 0.3 * sstep(12, 0, toPool), t, 0.4);
+  for (let k = 0; k < 2; k++) {
+    const a = TUNF[k], dx = a.mx - c.x, dz = a.mz - c.z, d = Math.hypot(dx, dz), H1 = tone.holes[k];
+    H1.g.gain.setTargetAtTime(HOLE_L[k].f * [0.6, 1.4][k] * Math.pow(sstep(6.5, 0.2, d), 2), t, 0.15);
+    if (H1.p) H1.p.pan.setTargetAtTime(clamp((dx * Math.cos(player.yaw) - dz * Math.sin(player.yaw)) / Math.max(d, 1), -1, 1) * 0.7, t, 0.1);
+  }
+}
 function voice(dst, t, dur, f0, f1, peak, vowel, rough = 0) {
   const o = AC.createOscillator(); o.type = 'sawtooth';
   o.frequency.setValueAtTime(f0 * 0.94, t); o.frequency.linearRampToValueAtTime(f0, t + dur * 0.2); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
@@ -1427,7 +1452,7 @@ function wail(tk) {
 /* ------------------------------------------------------------------ */
 /* music: plays from the first click until the first ball is swallowed */
 /* ------------------------------------------------------------------ */
-// Default is an original bouncy little playroom tune made here in code. Drop an audio file on the page (or press M to pick one)
+// Default is an original bouncy little playroom tune made here in code. Drop an audio file on the page
 // and that file is used instead; it is kept in this browser only (IndexedDB), never uploaded.
 let music = null, userTrack = null, musicDead = true;
 const TRIADS = [[60, 64, 67], [65, 69, 72], [67, 71, 74], [60, 64, 67], [69, 72, 76], [65, 69, 72], [67, 71, 74], [60, 64, 67]], PENTA = [72, 74, 76, 79, 81, 84, 86];
@@ -1524,8 +1549,6 @@ kv('readonly', (st) => st.get('music')).then((b) => { if (b && !userTrack) setUs
 const isAudio = (f) => f && ((f.type || '').startsWith('audio') || /\.(mp3|m4a|aac|ogg|oga|opus|wav|flac|webm)$/i.test(f.name || ''));
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; if (isAudio(f)) { initAudio(); setUserTrack(f, true); } });
-const musicPick = document.getElementById('mf');
-musicPick.addEventListener('change', () => { const f = musicPick.files && musicPick.files[0]; if (isAudio(f)) setUserTrack(f, true); musicPick.value = ''; });
 
 /* ------------------------------------------------------------------ */
 /* from the third ball on: the hum; once fully grey: the way out        */
@@ -1575,7 +1598,6 @@ addEventListener('keydown', (e) => {
   if (!poolOn) { if (!e.repeat) keys[e.code] = true; return; }
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
   if (e.repeat) return; keys[e.code] = true; initAudio(); startMusic();
-  if (e.code === 'KeyM') musicPick.click();
   if (e.code === 'Escape' && bookOpen) setBook(false);
   if (e.code === 'KeyE') interact();
   if (e.code === 'KeyC' && !player.swim && player.mode === 'walk') { cDownAt = performance.now(); if (player.crouch) { player.crouch = false; cToggledOn = false; } else { player.crouch = true; cToggledOn = true; } }
@@ -1703,13 +1725,7 @@ function frame(now) {
   const inTunnel = cp.y < H - 1.9 && (cp.z < Z0 - 0.3 || cp.x < -RX - 0.3) ? 1 : 0;
   wUni.uTime.value = time; flipPt(wUni.uCam.value.copy(cp));
   grade.uniforms.uTime.value = time; grade.uniforms.uUnder.value = under; intro = Math.max(0, intro - dt / 1.2); grade.uniforms.uFade.value = leaving ? grade.uniforms.uFade.value : Math.max(fade, intro * intro); grade.uniforms.uDeep.value = upFade;
-  if (!bookSeen) {
-    const f = Math.pow(0.5 + 0.5 * Math.sin(time * 7), 2);
-    for (const mt of bookMats) mt.emissiveIntensity = 0.15 + 1.6 * f;
-    bookGlow.material.opacity = 0.35 + 0.65 * f; bookGlow.scale.setScalar(0.55 + 0.3 * f); bookLight.intensity = 0.4 + 2.2 * f;
-    if (bookAim()) { _bp.copy(BOOK).project(camera); epEl.style.display = 'block'; epEl.style.left = ((_bp.x * 0.5 + 0.5) * innerWidth) + 'px'; epEl.style.top = ((-_bp.y * 0.5 + 0.5) * innerHeight) + 'px'; }
-    else epEl.style.display = 'none';
-  }
+  holeGlow(dt); roomSound(time);
   if (bookOpen && Math.hypot(BOOK.x - cp.x, BOOK.z - cp.z) > 2.2) setBook(false);
   grade.uniforms.uHappy.value += ((dread === 0 ? 1 : 0) - grade.uniforms.uHappy.value) * Math.min(1, dt * 6);
   grade.uniforms.uGray.value += ((dread === 0 ? 0 : Math.min(1, 0.38 + 0.62 * (dread - 1) / 7)) - grade.uniforms.uGray.value) * Math.min(1, dt * 0.8);

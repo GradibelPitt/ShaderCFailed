@@ -838,7 +838,7 @@ function drawWorld(w,pass,C,VP,fovy,asp,time,refl){
   const lw=FB.lw,lh=FB.lh,md=moodOf(w),tm=time%1000;
   let m=progMain;gl.useProgram(m.p);
   {const pl=C.g>0?0:WH;gl.uniform1f(m.u.uReal,realLook()?1:0);gl.uniform1f(m.u.uLin,refl?1:0);gl.uniform2f(m.u.uClip,pl,refl?(C.g>0?1:-1):0);
-    gl.uniform1f(m.u.uReflOn,!refl&&pass===0&&rfFB&&rfFB.ok?1:0);
+    gl.uniform1f(m.u.uReflOn,!refl&&pass===0&&rfFB&&rfFB.ok?1:0);gl.uniform1f(m.u.uPool,w===1&&!G.plucked?1:0);
     gl.uniform3fv(m.u.uSunCol,w?[0.55,0.20,0.16]:[1.15,1.20,1.30]);
     {const gb=window.SCF_GB;if(m.u.uGBox){gl.uniform1f(m.u.uGBox,gb?gb.r:0);gl.uniform1f(m.u.uGMag,gb?gb.mag:0);gl.uniform1f(m.u.uGSeed,gb?gb.seed:0);}} // js/glitch.js
     bindTex(5,aoTex,m.u.uAO);bindTex(6,sunTex[w],m.u.uSun);bindTex(4,rfFB&&rfFB.ok&&!refl?rfFB.tex:lightTex[0],m.u.uRefl);}
@@ -919,7 +919,7 @@ function sceneMaze(C,VP,fovy,asp,time){
   gl.disable(gl.DEPTH_TEST);
   gl.useProgram(progMerge.p);bindTex(0,FB.s1.tex,progMerge.u.uA);gl.drawArrays(gl.TRIANGLES,0,3);
   // the other scenes share these programs and keep their own look
-  for(const pr of [progMain,progSky]){gl.useProgram(pr.p);gl.uniform1f(pr.u.uReal,0);gl.uniform1f(pr.u.uLin,0);if(pr.u.uClip)gl.uniform2f(pr.u.uClip,0,0);if(pr.u.uReflOn)gl.uniform1f(pr.u.uReflOn,0);}
+  for(const pr of [progMain,progSky]){gl.useProgram(pr.p);gl.uniform1f(pr.u.uReal,0);gl.uniform1f(pr.u.uLin,0);if(pr.u.uClip)gl.uniform2f(pr.u.uClip,0,0);if(pr.u.uReflOn)gl.uniform1f(pr.u.uReflOn,0);if(pr.u.uPool)gl.uniform1f(pr.u.uPool,0);}
 }
 
 /* ---------- play ---------- */

@@ -313,21 +313,20 @@ void main(){
     if (r < R) pos.set(CX + x / r * R, CY + y / r * R, CZ + z / r * R);
     return true;
   };
-  // The autopilot's way: from pos straight toward `to`, unless the Moon is in the way; then toward a point over the Moon's edge on that side.
-  // dir (a unit vector, the straight way) is changed in place.
+  // The autopilot's way: from pos straight toward `to`, unless the Moon is in the way; then round the Moon on that side, level with the
+  // ground below (never down toward it, however fast the pod goes), climbing first if it starts too low. dir (a unit vector, the
+  // straight way) is changed in place.
   const KEEP = 9000;
   P.around = function (pos, to, dir) {
     const px = pos.x - CX, py = pos.y - CY, pz = pos.z - CZ, L2 = Math.hypot(to.x - pos.x, to.y - pos.y, to.z - pos.z);
     const t = -(px * dir.x + py * dir.y + pz * dir.z); if (t <= 0 || t >= L2) return dir;          // nearest the Moon's middle at one of the ends
-    let qx = px + dir.x * t, qy = py + dir.y * t, qz = pz + dir.z * t, q = Math.hypot(qx, qy, qz);
-    if (q >= RS + HIGH + KEEP) return dir;
-    if (q < 1) { qx = dir.y; qy = dir.z; qz = dir.x; q = Math.hypot(qx, qy, qz) || 1; }            // (dead through the middle: any side will do)
-    const pr = Math.hypot(px, py, pz) || 1, R = Math.max(RS + HIGH + KEEP * 2, Math.min(pr, RS + 60000));
-    dir.set(qx / q * R - px, qy / q * R - py, qz / q * R - pz);
-    if (pr < RS + HIGH + KEEP) dir.addScaledVector(P.up(pos, _u), dir.length() * 0.7);             // (hugging the ground: climb first)
-    return dir.normalize();
+    if (Math.hypot(px + dir.x * t, py + dir.y * t, pz + dir.z * t) >= RS + HIGH + KEEP) return dir;
+    const pr = Math.hypot(px, py, pz) || 1, ux = px / pr, uy = py / pr, uz = pz / pr, d = dir.x * ux + dir.y * uy + dir.z * uz;
+    let wx = dir.x - ux * d, wy = dir.y - uy * d, wz = dir.z - uz * d, w = Math.hypot(wx, wy, wz);
+    if (w < 1e-4) { wx = Math.abs(ux) < 0.6 ? 1 : 0; wy = 1 - wx; wz = 0; const e = wx * ux + wy * uy + wz * uz; wx -= ux * e; wy -= uy * e; wz -= uz * e; w = Math.hypot(wx, wy, wz) || 1; }   // (dead through the middle: any side will do)
+    const k = Math.min(0.7, Math.max(0, (RS + HIGH + KEEP * 2 - pr) / KEEP));
+    return dir.set(wx / w + ux * k, wy / w + uy * k, wz / w + uz * k).normalize();
   };
-  const _u = new V3();
 
   /* ---------------- for the console and for tests ---------------- */
   // a place by its angle from the station's "up" (0: the settlement, 180: the far side), its bearing, and its height over the sphere

@@ -45,8 +45,15 @@ function hubRows(){
   const top=hubRows.top=Math.max(0,Math.min(hubRows.top||0,n-m));
   rows.forEach((r,i)=>{r.y=0.5+(i-top-(m-1)/2)*gap;r.off=i<top||i>=top+m;});ROW_H=gap*0.77;HUB_ROWS=rows;hubRows.more=[top>0,top+m<n];if(hubRows.ready)HB.dirty=true;
 }
-const HB={x:0,z:HUB_Z,y:0,vy:0,title:-1,hover:-1,pick:-1,pt:0,gone:false,dirty:true,blink:0,step:0,tf:0.7,asp:1.78,mouse:null,down:null,tap:null,prog:null,tex:null,cv:null,wind:null,cur:''};
+const HB={x:0,z:HUB_Z,y:0,vy:0,title:-1,hover:-1,pick:-1,pt:0,gone:false,dirty:true,blink:0,step:0,tf:0.7,asp:1.78,mouse:null,down:null,tap:null,prog:null,tex:null,cv:null,wind:null,cur:'',pcOn:0,fl:-1};
 hubRows();hubRows.ready=true;
+// The cord of the computer behind the screen (js/hubpc.js): out of its back, along the foot of the screen, round the left-hand edge (the sunny side) and out
+// into the grass in front, where its plug lies: from the front it is all there is to see of a computer with no power. A smooth line through a
+// few knots (x, z), handed to the shader as short straight pieces.
+const CORD=(()=>{const K=[[-0.45,-0.80],[-1.6,-0.62],[-3.4,-0.95],[-5.4,-0.55],[-7.3,-0.85],[-8.45,-0.45],[-8.85,0.40],[-8.35,1.20],[-7.2,1.55],[-6.2,2.20],[-6.15,3.15],[-6.9,3.80],[-6.7,4.75],[-5.4,5.20],[-4.2,5.85],[-3.2,5.45]],o=[];
+  for(let i=0;i<K.length-1;i++){const a=K[Math.max(0,i-1)],b=K[i],c=K[i+1],d=K[Math.min(K.length-1,i+2)];
+    for(let j=0;j<3;j++){const t=j/3;o.push([0,1].map(k=>0.5*(2*b[k]+(c[k]-a[k])*t+(2*a[k]-5*b[k]+4*c[k]-d[k])*t*t+(3*b[k]-a[k]-3*c[k]+d[k])*t*t*t)));}}
+  o.push(K[K.length-1]);return o;})();
 const HUB_TINT=[1.0,0.995,0.94]; // printed a little warm, like an old photograph of a desktop picture
 
 /* ---------- the picture ---------- */
@@ -55,6 +62,10 @@ precision highp float;
 #define RUIN ${HUB_RUIN?1:0}
 in vec3 vDir;out vec4 o;
 uniform vec3 uEye;uniform float uTime;uniform sampler2D uScr;
+uniform float uPC;                                   // the computer behind the screen: 0 no power .. 1 on
+uniform float uFl;                                   // the screen's flicker as you get up (wakeFlash): below 0 darker, above 0 a surge of light
+const vec3 CRT=vec3(0.30,1.0,0.85);                  // the colour of that computer's light
+const vec2 CORD[${CORD.length}]=vec2[${CORD.length}](${CORD.map(glv).join(',')});
 uniform float uGBox;uniform float uGMag;uniform float uGSky; // story glitch (js/glitch.js): the field turns to bare grey model out to uGBox metres
 const vec3 SUN=vec3(-0.699,0.619,-0.359);          // over your right shoulder as you arrive: the grass ahead is all in the light, the screen's shadow lies off to one side
 const vec3 BOX=vec3(${SW}.0,${SH/2},${ST});
@@ -272,6 +283,33 @@ float box(vec3 ro,vec3 rd,out vec3 n){
   n=-sign(rd)*step(t1.yzx,t1.xyz)*step(t1.zxy,t1.xyz);
   return (tN>tF||tF<0.0)?-1.0:tN;
 }
+float gPx=0.0;                                       // how far apart two rows of pixels look, up and down
+float crt(){return uPC*(0.90+0.06*sin(uTime*23.0)*sin(uTime*7.3)+0.04*sin(uTime*1.7));} // an old tube is never quite steady
+// the cord lying in the grass (CORD, above the shader), laid over the grass colour c; q where the eye's ray passes at the height it lies at, w how much of it a pixel covers
+vec3 cord(vec3 c,vec2 p,vec2 q,float w,float midK){
+  if(q.x>-0.2||q.x<-9.2||q.y<-1.3||q.y>6.4||(uPC>=1.0&&q.x<-5.0))return c;
+  float dm=1e3,al=0.0,sh=1e3;vec2 off=vec2(0.0);
+  for(int k=0;k<${(CORD.length-1)/3};k++){ // three pieces at a time, and only those that pass near here
+    vec2 m=0.5*(CORD[3*k]+CORD[3*k+3]);if(dot(q-m,q-m)>2.0&&dot(p-m,p-m)>2.0)continue;
+    for(int i=3*k;i<3*k+3;i++){vec2 a=CORD[i],b=CORD[i+1]-a;float bb=dot(b,b),h=clamp(dot(q-a,b)/bb,0.0,1.0);vec2 d=q-a-b*h;float l=length(d);
+      if(l<dm){dm=l;off=d;al=(float(i)+h)/${CORD.length-1}.0;}
+      vec2 e=p-a;sh=min(sh,length(e-b*clamp(dot(e,b)/bb,0.0,1.0)));}}
+  if(dm>0.6&&sh>0.12)return c;
+  // its plug, at the end of it: a block with two prongs
+  vec2 E=CORD[${CORD.length-1}],D=normalize(E-CORD[${CORD.length-2}]),r=vec2(dot(q-E,D),dot(q-E,vec2(-D.y,D.x)));
+  const float R=0.040;
+  vec2 bd=abs(r-vec2(0.12,0.0))-vec2(0.13,0.10+0.12*min(r.x-0.10,0.0));float pl=max(bd.x,bd.y),pr=max(abs(r.x-0.34)-0.10,abs(abs(r.y)-0.052)-0.017);
+  // with the power on it is not needed out here: only the part by the computer is left, going down into the grass
+  float lies=1.0-uPC*smoothstep(0.05,0.17,al);
+  // blades stand up over it here and there
+  float tuft=vn(q*5.0,1920.0),bl=mix(0.30,h1(floor(vec2(0.6*q.x-0.8*q.y,0.8*q.x+0.6*q.y)*62.5)),midK),cov=1.0-smoothstep(0.60,0.85,tuft)*0.75-step(0.86,bl)*0.7;
+  cov=max(clamp(cov,0.0,1.0),0.85*(1.0-smoothstep(0.35,0.70,length(r))))*lies;
+  float k=max(1.0-smoothstep(R-w,R+w,dm),1.0-smoothstep(-w,w,pl))*cov,km=(1.0-smoothstep(-w,w,pr))*cov;
+  c*=1.0-0.45*lies*(1.0-smoothstep(R*0.8,R*2.6,sh));
+  vec2 u=off/R;vec3 n=normalize(vec3(u.x,sqrt(max(1.0-dot(u,u),0.05)),u.y));if(pl<w)n=vec3(0.0,1.0,0.0);
+  vec3 cc=vec3(0.86,0.80,0.68)*(0.50+0.75*max(dot(n,SUN),0.0));if(pl<w)cc*=0.95-0.35*step(0.5,fract(r.x*20.0))*step(r.x,0.10);
+  c=mix(c,vec3(0.62,0.62,0.58),km);return mix(c,cc,k);
+}
 // The grass. Far off it is only colour, moved over by wind and cloud shadow; close by it is cut into blades:
 // a dozen level sheets between the roots and the tips, each showing the cross-sections of the blades that reach that high.
 vec3 field(vec3 ro,vec3 rd,float t,float seen){
@@ -298,6 +336,7 @@ vec3 field(vec3 ro,vec3 rd,float t,float seen){
     }
     c=mix(c,nc,nearK);
   }
+  if(seen>0.0&&t<60.0)c=cord(c,p,ro.xz+rd.xz*(0.11-ro.y)/rd.y,min(0.7*t*gPx/max(-rd.y,0.02),0.2)+0.004,nearK);
   // the screen throws a long shadow forward over the grass, and lights what is right in front of it
   float ts=-p.y/SUN.z;vec2 sp=vec2(p.x+SUN.x*ts,SUN.y*ts);
   float pen=0.05+0.04*ts,sh=ts>0.0?1.0-smoothstep(-pen,pen,max(abs(sp.x)-BOX.x,sp.y-2.0*BOX.y)):0.0;
@@ -305,6 +344,10 @@ vec3 field(vec3 ro,vec3 rd,float t,float seen){
   float glow=p.y>BOX.z?exp(-(p.y-BOX.z)/6.5)*(1.0-smoothstep(BOX.x-1.0,BOX.x+7.0,abs(p.x))):0.0;
   c=mix(c,c*1.5+vec3(0.05,0.06,0.05),0.5*glow*seen);
   c*=1.0-0.45*seen*(1.0-smoothstep(0.0,0.5,max(abs(p.x)-BOX.x,abs(p.y)-BOX.z)));                  // and it is dark right against its foot
+  // the computer's light: a pool of it on the grass before its screen, and what gets past the two edges of the white one, seen from the front
+  vec3 pcl=vec3(0.0);if(uPC>0.0){vec2 d=p-vec2(0.0,-2.3);float a=max(abs(p.x)-BOX.x,0.0),g=step(p.y,-BOX.z)*exp(-length(d*vec2(0.8,1.0))/1.5)*0.55;
+    float e=smoothstep(0.30+0.30*a,-0.20,p.y)*smoothstep(-1.2,0.2,abs(p.x)-BOX.x)*exp(-a/2.4)*exp(min(p.y,0.0)/7.0)*smoothstep(-1.0,3.0,ro.z);
+    pcl=CRT*(0.10+dot(c,vec3(0.3,0.6,0.1))*1.6)*(g+1.7*e)*crt()*seen;} // (laid on at the end, so that the red sky does not turn it red)
   // cloud shadows drift across
   float cl=vn(p/96.0+uTime*vec2(0.012,0.004),4.0)*0.6+vn(p/32.0+uTime*vec2(0.03,0.01),12.0)*0.4;
   c*=mix(1.0,0.80,smoothstep(0.48,0.66,cl));
@@ -320,17 +363,19 @@ vec3 field(vec3 ro,vec3 rd,float t,float seen){
     dead=mix(dead,vec3(0.030,0.014,0.012)*(0.5+nz),burn*seen);
     dead=mix(dead,vec3(0.075,0.040,0.030)*(0.45+1.1*vn(p*7.0,2048.0)),fur*seen);
     vec2 fd=p-F1.xz;dead+=vec3(1.0,0.40,0.10)*(gl+0.05)*2.4*flick()*seen/(1.0+dot(fd,fd)*0.30);
-    c=dead;}
+    // the screen's surge goes out over the grass, past you
+    if(uFl>0.0)dead+=vec3(1.0,0.95,0.90)*(gl*1.5+0.012)*uFl*seen*smoothstep(-0.5,1.5,p.y)*exp(-max(p.y,0.0)/45.0)*(1.0-smoothstep(BOX.x,BOX.x+16.0,abs(p.x)-0.35*max(p.y,0.0)));
+    c=dead+pcl*0.6;}
   return mix(c,vec3(0.42,0.06,0.035),0.55*(1.0-exp(-t*0.0045)));
 #else
-  return mix(c,HAZE,0.55*(1.0-exp(-t*0.0045)));
+  c+=pcl;return mix(c,HAZE,0.55*(1.0-exp(-t*0.0045)));
 #endif
 }
 void main(){
   vec3 rd=normalize(vDir),ro=uEye;
   float seen=1.0-smoothstep(110.0,176.0,length(ro.xz));      // the screen and everything it does to the grass is gone into the haze long before the field repeats
   // ground, with the horizon drawn as a clean line
-  float e=fwidth(rd.y)+1e-6,gk=clamp(0.5-rd.y/e,0.0,1.0),tg=1e9;
+  float e=fwidth(rd.y)+1e-6;gPx=e;float gk=clamp(0.5-rd.y/e,0.0,1.0),tg=1e9;
   // the screen, where it stands before everything else: neither the sky nor the grass behind it is worked out there
   vec3 n;float tb=box(ro,rd,n);
   bool hid=tb>0.0&&tb<=120.0&&seen>=1.0&&tb<(gk>0.0?min(-ro.y/min(rd.y,-2e-5),6e4):1e9);
@@ -342,13 +387,16 @@ void main(){
       fc=mix(vec3(0.52)*(1.0-0.30*ln),vec3(0.62,0.63,0.65),1.0-exp(-tg*0.012));}
     col=mix(col,fc,gk);}
   if(rd.y>=0.0)tg=1e9;
+  // the computer's light in the air just past the edges of the screen, low down, as seen from the front
+  if(uPC>0.0&&ro.z>BOX.z&&rd.z<0.0&&!hid){float ts=(-BOX.z-ro.z)/rd.z;vec2 h=(ro+rd*ts).xy;float a=abs(h.x)-BOX.x;
+    if(a>0.0&&h.y>0.0)col=mix(col,CRT*(0.55+0.45*max(max(col.r,col.g),col.b)),0.80*crt()*seen*exp(-a/0.9)*exp(-h.y/3.2)*smoothstep(0.0,0.12,h.y)*smoothstep(0.2,2.5,ro.z));}
   // the screen. What is on it is looked up out here, where every pixel does it, so the picture is filtered cleanly.
   float tp=(BOX.z-ro.z)/rd.z;vec3 fp=ro+rd*tp;
   vec3 shown=texture(uScr,vec2((fp.x+BOX.x)/(2.0*BOX.x),1.0-fp.y/(2.0*BOX.y))).rgb;
   float alpha=1.0;
   if(tb>0.0&&tb<tg&&seen>0.0){
     vec3 q=ro+rd*tb,sc;float em=0.0;
-    if(n.z>0.5){sc=shown;em=1.0;}
+    if(n.z>0.5){sc=shown*(1.0+min(uFl,0.0));em=1.0;}
     else sc=vec3(0.85,0.87,0.91)*(0.60+0.52*max(dot(n,SUN),0.0));
     // grass stands up against its foot
     float s=abs(n.z)>0.5?q.x:q.z,fr=0.035+0.10*h1(vec2(floor(s*70.0),3.0))+0.05*h1(vec2(floor(s*23.0),9.0));
@@ -577,6 +625,7 @@ function enterHub(){
   G.fade=1;G.flashA=0;G.shock=0;G.pix=0;G.dark=0;G.hold=0;G.fovAdd=0;G.hint=0;G.fall=0;G.plunge=false;G.print=1;G.tCrouch=false;G.jb=0;
   P.g=1;P.vx=P.vz=P.av=0;P.small=!!SCF_SAVE.get('small');P.size=P.small?0.28:1;P.cr=0;P.yaw=0;P.pitch=0; // facing out over the grass: the screen is behind you
   HB.x=0;HB.z=HUB_Z;HB.y=0;HB.vy=0;HB.hover=-1;HB.pick=-1;HB.pt=0;HB.gone=false;HB.blink=0;HB.step=0;HB.dirty=true;
+  HB.pcOn=SCF_SAVE.get('pcPower')?1:0;
   HB.title=ttlFirst()?0:-1; // the first time here, the name of the game comes before the field does
 }
 function updateHub(dt){
@@ -614,6 +663,7 @@ function updateHub(dt){
   const cur=locked?'':row>=0?'pointer':'default';if(cur!==HB.cur){HB.cur=cur;canvas.style.cursor=cur;} // with the pointer free you can simply point at a line
 }
 function hubGo(i){
+  if(WK.obj){WK.obj=false;if(window.SCF_OBJ)SCF_OBJ(null);} // (the box of the waking stays in the hall)
   windOff();ttlOff();lsOff();canvas.style.cursor='';HB.cur='';G.hint=0;
   const go=HUB_ROWS[i].go;
   // ask the place to put you back where you last were in it (js/resume.js; noted only when you left it)
@@ -735,6 +785,8 @@ function resumeBoot(){
 }
 function tickHub(dt){
   if(WK.t>=0)wakeTick(dt);
+  if(HB.fl>=0){HB.fl+=dt;if(HB.fl>3)HB.fl=-1;}
+  if(HB.pcOn<1&&SCF_SAVE.get('pcPower'))HB.pcOn=Math.min(1,HB.pcOn+dt/1.6); // the computer has just been given power (js/hubpc.js): its light comes up
   if(HB.title>=0&&!(window.SCF_LOADING&&SCF_LOADING.active)){HB.title+=dt;if(HB.title>=TTL_END){ttlOff();SCF_SAVE.set('titleSeen',true);}else ttlDraw(HB.title);}
   if(HB.title>=0)G.fade=1; // daylight waits behind the black until the name has been and gone
   else if(HB.pick<0){if(G.fade>0)G.fade=Math.max(0,G.fade-dt/2.6);} // out of the white, the way eyes take a moment in daylight
@@ -752,7 +804,7 @@ function cameraHub(){const fx=Math.sin(P.yaw),fz=Math.cos(P.yaw),cp=Math.cos(P.p
 // Only when the page is opened as hub.html#wake (the end of js/earthfall.js: the pod is hit, black). Out of the black the eyes open, shut
 // and open again: you are lying on your back in the grass, looking up at the sky, head a little to one side. Then you get up, and it is
 // the hall as always. Opened any other way, none of this runs (WK.t stays -1).
-const WK={t:location.hash==='#wake'?0:-1,lid:null},WK_UP=4.2,WK_LEN=3.2,WK_FREE=6.4;
+const WK={t:location.hash==='#wake'?0:-1,lid:null,obj:false},WK_UP=4.2,WK_LEN=3.2,WK_FREE=6.4;
 if(WK.t>=0){WK.lid=document.createElement('div');WK.lid.style.cssText='position:fixed;inset:0;background:#000;z-index:9;pointer-events:none';document.body.appendChild(WK.lid);}
 function wakeTick(dt){
   if(G.mode!=='hub'||HB.menu){wakeEnd();return;}
@@ -760,7 +812,26 @@ function wakeTick(dt){
   if(WK.t===0){try{history.replaceState(null,'',location.pathname);}catch(e){}P.yaw=0.30;}
   G.fade=0;WK.t+=dt;const t=WK.t,st=(a,b)=>{const u=clamp((t-a)/(b-a),0,1);return u*u*(3-2*u);};
   if(WK.lid)WK.lid.style.opacity=String(t<2.0?1-0.78*st(0.6,2.0):t<2.5?0.22+0.72*st(2.0,2.5):0.94*(1-st(2.5,3.7)));
-  if(t>=WK_UP+WK_LEN)wakeEnd();
+  if(t>=WK_UP+WK_LEN){wakeEnd();wakeCall();}
+}
+// On your feet, with the wreck in front of you and the white screen behind: the screen falters twice and surges, once, and its light goes out
+// over the red grass past you. And the box on the left says what is still to be done (the lines of js/levelobj.js, which has them only once the
+// Spire has turned you away: rootBlocked).
+function wakeCall(){
+  HB.fl=0;Snd.noise(0.05,2400,2,0.05);Snd.tone(118,0.34,'square',0.014);Snd.tone(660,0.09,'square',0.035,0.46,true);Snd.tone(990,0.16,'square',0.03,0.54,true);
+  wakeObj();
+}
+function wakeObj(){
+  const B=window.SCF_BREACH,O=window.SCF_OBJ;if(!B||!O||SCF_SAVE.get('rootBlocked'))return;
+  if(B.canUpload()){if(WK.obj)O.done();WK.obj=false;return;}
+  const left=[];if(!B.has('pool'))left.push('The pool hall is still dry.');if(!B.has('sat'))left.push('Something above the moon is still broadcasting.');if(!B.has('hub'))left.push('There is still a top to the stairs.');
+  WK.obj=true;O('Break another hook in the stamp',left.join(' '));
+}
+window.addEventListener('scf-breach',()=>{if(WK.obj)wakeObj();});
+// how the screen stands in that flicker (uFl)
+function wakeFlash(){
+  const t=HB.fl;if(t<0)return 0;if(reducedMotion)return 0.6*Math.sin(Math.PI*clamp(t/2.4,0,1));
+  if(t<0.10||(t>0.24&&t<0.42))return -0.62;return t<0.42?0:Math.min(1,(t-0.42)/0.06)*Math.exp(-Math.max(0,t-0.75)/0.5);
 }
 function wakeEnd(){WK.t=-1;if(WK.lid){WK.lid.remove();WK.lid=null;}}
 function wakeCam(){
@@ -774,6 +845,7 @@ function sceneHub(C,VP,fovy,asp,time){
   gl.bindFramebuffer(gl.FRAMEBUFFER,FB.s2.fb);gl.viewport(0,0,FB.lw,FB.lh);gl.disable(gl.DEPTH_TEST);gl.useProgram(m.p);
   gl.uniform3f(m.u.uR,Rt[0]*tf*asp,Rt[1]*tf*asp,Rt[2]*tf*asp);gl.uniform3f(m.u.uU,C.U[0]*tf,C.U[1]*tf,C.U[2]*tf);gl.uniform3fv(m.u.uF,C.F);
   gl.uniform3fv(m.u.uEye,C.eye);gl.uniform1f(m.u.uTime,time%4096);bindTex(0,HB.tex,m.u.uScr);
+  gl.uniform1f(m.u.uPC,HB.pcOn);gl.uniform1f(m.u.uFl,wakeFlash());
   {const gb=window.SCF_GB;if(m.u.uGBox){gl.uniform1f(m.u.uGBox,gb?gb.r:0);gl.uniform1f(m.u.uGMag,gb?gb.mag:0);gl.uniform1f(m.u.uGSky,gb?gb.sky:0);}} // js/glitch.js
   gl.bindVertexArray(vaoSky);gl.drawArrays(gl.TRIANGLES,0,3);gl.bindVertexArray(vao);
 }

@@ -787,12 +787,20 @@ export function initDeep(T) {
   const BEAM = (() => { const g = new THREE.Group(); deep.add(g); g.visible = false; const core = new THREE.Mesh(new THREE.CylinderGeometry(BEAM_R, BEAM_R, 1, 8, 1, true), beamMat); core.geometry.translate(0, 0.5, 0); core.geometry.rotateX(Math.PI / 2); core.frustumCulled = false; g.add(core); return { g, core }; })();
   const BEAM_BITS = [[1.1, 0.55, 0.1], [1.3, 1.0, 0.4], [0.06, 0.05, 0.05], [0.13, 0.12, 0.12], [0.9, 0.2, 0.04]];   // the beam's end: hot squares and soot
   const beamBits = (end, n) => { if (CRAWL) CRAWL.bits({ root: deep, pos: { y: 0 } }, end, false, { n, sp: 4.5, cols: BEAM_BITS, em: 0.25, T: 0.8, sz: 1.8 }); };
-  const aimMat = new THREE.LineBasicMaterial({ color: new THREE.Color(4, 0.3, 0.1), transparent: true, opacity: 0.8 });
-  const AIM = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new V3(), new V3(0, 0, 1)]), aimMat); AIM.visible = false; AIM.frustumCulled = false; deep.add(AIM);
+  const aimMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.3, 0.1), transparent: true, opacity: 0.8 });
+  const AIM = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1, 6, 1, true).translate(0, 0.5, 0).rotateX(Math.PI / 2), aimMat); AIM.visible = false; AIM.frustumCulled = false; deep.add(AIM);   // (a rod, not a one-pixel line: seen as it swings over you)
   const ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 0.8, 0.25), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   const SHOCK = new THREE.Mesh(new THREE.RingGeometry(0.85, 1.0, 64), ringMat); SHOCK.rotation.x = -Math.PI / 2; SHOCK.visible = false; deep.add(SHOCK);
   const markMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.15, 0.05), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-  const MARK = new THREE.Mesh(new THREE.RingGeometry(1.9, 2.3, 48), markMat); MARK.rotation.x = -Math.PI / 2; MARK.visible = false; deep.add(MARK);
+  const MARK = new THREE.Mesh(new THREE.RingGeometry(2.2, 2.6, 48), markMat); MARK.rotation.x = -Math.PI / 2; MARK.visible = false; deep.add(MARK);   // (its outer edge is where the stamp stops hurting: actTick)
+  // where the beam is about to go: dashes along the floor, laid from its start to its end while it charges, taken up again as it passes
+  const PATH_N = 32, pathMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.15, 0.05), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+  const PATH = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.14, 0.6).rotateX(-Math.PI / 2), pathMat, PATH_N); PATH.visible = false; PATH.frustumCulled = false; deep.add(PATH);
+  function pathSet(from, to, eye) {   // (none where a pillar or the wall keeps the beam off the floor)
+    const M = new THREE.Matrix4(), q = new V3(), d = new V3(), one = new V3(1, 1, 1), none = new V3(0, 0, 0), turn = new THREE.Quaternion().setFromAxisAngle(UPV, Math.atan2(to.x - from.x, to.z - from.z));
+    for (let i = 0; i < PATH_N; i++) { q.lerpVectors(from, to, (i + 0.5) / PATH_N).setY(0.05); const L = d.subVectors(q, eye).length(); PATH.setMatrixAt(i, M.compose(q, turn, rayWorld(eye, d.divideScalar(L)) > L - 0.3 ? one : none)); }
+    PATH.instanceMatrix.needsUpdate = true;
+  }
 
   const _x = new V3(), _y = new V3(), _z = new V3(), _mm = new THREE.Matrix4();
   function placeSeg(mesh, from, to, up) { _z.subVectors(to, from).normalize(); _x.crossVectors(up, _z); if (_x.lengthSq() < 1e-6) _x.set(1, 0, 0); _x.normalize(); _y.crossVectors(_z, _x); _mm.makeBasis(_x, _y, _z); mesh.quaternion.setFromRotationMatrix(_mm); mesh.position.copy(from); }
@@ -813,7 +821,7 @@ export function initDeep(T) {
     BOSS.pos.set(ARENA.x, 0, ARENA.z - 4); BOSS.yaw = 0; BOSS.down = false; BOSS.dead = false; BOSS.hp = BOSS.hpMax; BOSS.irisK = 0; BOSS.calls = 0; BOSS.act = null; BOSS.actT = 0; BOSS.beamHit = false; BOSS.landed2 = false; BOSS.flash = 0; BOSS.blown = false; BOSS.eye.visible = true;   // (landed2: its last fall, heard and felt again in every fight)
     BOSS.cd = { sweep: 3.5, stomp: 2, call: 22, pulse: 6 }; BOSS.h = drop ? 70 : 13; BOSS.hT = 13; BOSS.st = drop ? 'drop' : 'idle'; BOSS.t = 0;
     for (const lg of BOSS.legs) { lg.hp = KNEE_HP; lg.dead = false; lg.st = -1; lg.coreMat.color.copy(KNEE_ON); lg.foot.copy(footRest(lg)); if (drop) lg.foot.y = 60; }
-    BEAM.g.visible = false; AIM.visible = false; SHOCK.visible = false; MARK.visible = false; BOSS.ringR = -1; BOSS.eyeMat.color.setRGB(2, 0.15, 0.05);
+    BEAM.g.visible = false; AIM.visible = false; PATH.visible = false; SHOCK.visible = false; MARK.visible = false; BOSS.ringR = -1; BOSS.eyeMat.color.setRGB(2, 0.15, 0.05);
     bossShow(true); BOSS.g.position.copy(bossBody());
   }
   // the beam: from the eye to where it strikes (a pillar, the wall, the floor), and whether it went through you
@@ -928,11 +936,13 @@ export function initDeep(T) {
     const B = BOSS, A = B.act; A.t += dt;
     if (A.kind === 'sweep') {
       const eyeP = B.eye.getWorldPosition(new V3());
-      if (A.ph === 0) {   // charging: a thin red line from the eye to where it will start
-        AIM.visible = true; AIM.geometry.setFromPoints([eyeP, A.a]); aimMat.opacity = 0.3 + 0.6 * Math.abs(Math.sin(A.t * 20));
-        if (A.t >= A.cT) { A.ph = 1; A.t = 0; AIM.visible = false; BEAM.g.visible = true; if (!B.beamSnd && ac()) B.beamSnd = loop('beam'); shake(0.3); }
+      if (A.ph === 0) {   // charging: a thin red line from the eye runs along the way it will sweep, then waits where it will start
+        const run = clamp(A.t / (A.cT * 0.7), 0, 1), k = ease(run); if (!PATH.visible) { pathSet(A.a, A.b, eyeP); PATH.visible = true; }
+        PATH.count = Math.ceil(k * PATH_N); pathMat.opacity = 0.75;
+        const tip = run < 1 ? A.a.clone().lerp(A.b, k) : A.a; AIM.visible = true; AIM.position.copy(eyeP); AIM.lookAt(tip); AIM.scale.z = eyeP.distanceTo(tip); aimMat.opacity = 0.3 + 0.6 * Math.abs(Math.sin(A.t * 20));
+        if (A.t >= A.cT) { A.ph = 1; A.t = 0; AIM.visible = false; pathSet(A.b, A.a, eyeP); BEAM.g.visible = true; if (!B.beamSnd && ac()) B.beamSnd = loop('beam'); shake(0.3); }
       } else {
-        const dur = B.down ? 1.9 : 2.2, k = clamp(A.t / dur, 0, 1), q = A.a.clone().lerp(A.b, ease(k));
+        const dur = B.down ? 1.9 : 2.2, k = clamp(A.t / dur, 0, 1), q = A.a.clone().lerp(A.b, ease(k)); PATH.count = Math.floor((1 - ease(k)) * PATH_N);
         const d = q.clone().sub(eyeP).normalize(), tEnd = rayWorld(eyeP, d), end = eyeP.clone().addScaledVector(d, tEnd);
         BEAM.g.position.copy(eyeP); BEAM.g.lookAt(end); const len = tEnd; const wob = 1 + 0.12 * Math.floor(Math.random() * 3); BEAM.core.scale.set(wob, wob, len); beamMat.uniforms.uLen.value = len;
         B.beamEnd = end; if (CRAWL) { if (!A.bitsOn) { A.bitsOn = true; beamBits(end, 30); } beamBits(end, Math.random() < 0.5 ? 3 : 2); } else { sparks(end, 6, 7, new V3(0, 1, 0)); if (Math.random() < 0.5) spark(end, new V3(rnd(-1, 1), rnd(1, 3), rnd(-1, 1)), [3, 0.6, 0.2], rnd(1, 2.5), 2, 0.9); }   // (where it strikes: a burst of square bits, then a steady spray)
@@ -942,7 +952,7 @@ export function initDeep(T) {
           const open = (q) => { const v = q.clone().sub(eyeP), L = v.length(); return rayPillars(eyeP, v.divideScalar(L), L) >= L - 0.02; };
           const hitAt = (q) => segDist(q, eyeP, end) < 0.65 && open(q);
           if (hitAt(feet) || hitAt(headP) || hitAt(feet.clone().lerp(headP, 0.5))) { B.beamHit = true; COMBAT.damage(B.down ? 28 : 32, end); P.vel.addScaledVector(d.clone().setY(0).normalize(), 5); } }
-        if (k >= 1) { BEAM.g.visible = false; B.act = null; if (B.beamSnd) { B.beamSnd.stop(); B.beamSnd = null; } }
+        if (k >= 1) { BEAM.g.visible = false; PATH.visible = false; B.act = null; if (B.beamSnd) { B.beamSnd.stop(); B.beamSnd = null; } }
       }
     } else if (A.kind === 'stomp') {
       const lg = A.leg; markMat.opacity = 0.5 + 0.5 * Math.abs(Math.sin(A.t * 12));
@@ -972,11 +982,11 @@ export function initDeep(T) {
     if (D.phase === 'back') return null;
     if (part.leg) { const lg = part.leg; if (lg.dead) return null; lg.hp -= (window.SCF_DMG ? SCF_DMG(GD(), lg.hp) : GD()); lg.hurtT = 0.12; sparks(p, 16, 6); SND.ping(p);
       if (lg.hp <= 0) { lg.dead = true; lg.coreMat.color.copy(KNEE_OFF); SND.boom(lg.knee, false); sparks(lg.knee, 120, 12); B.flash = 1.5; shake(0.8); SND.scream(bossBody());
-        if (B.legs.every((l) => l.dead)) { B.st = 'collapse'; B.t = 0; B.hFrom = B.h; B.act = null; BEAM.g.visible = false; AIM.visible = false; MARK.visible = false; if (B.beamSnd) { B.beamSnd.stop(); B.beamSnd = null; } }
+        if (B.legs.every((l) => l.dead)) { B.st = 'collapse'; B.t = 0; B.hFrom = B.h; B.act = null; BEAM.g.visible = false; AIM.visible = false; PATH.visible = false; MARK.visible = false; if (B.beamSnd) { B.beamSnd.stop(); B.beamSnd = null; } }
         return 'kill'; }
       return 'hit'; }
     if (part.eye) { if (!B.down || B.dead) { sparks(p, 10, 5); SND.ping(p); return null; } B.hp -= (window.SCF_DMG ? SCF_DMG(GD(), B.hp) : GD()); B.flash = Math.max(B.flash, 0.6); sparks(p, 20, 7); SND.ping(p);
-      if (B.hp <= 0) { B.dead = true; B.st = 'dying'; B.t = 0; B.act = null; BEAM.g.visible = false; AIM.visible = false; SHOCK.visible = false; B.ringR = -1; if (B.beamSnd) { B.beamSnd.stop(); B.beamSnd = null; } SND.whine(bossBody()); for (const h of alive()) { h.hp = 0; hurtHusk(h, 1, h.root.position.clone().setY(1)); } return 'kill'; }
+      if (B.hp <= 0) { B.dead = true; B.st = 'dying'; B.t = 0; B.act = null; BEAM.g.visible = false; AIM.visible = false; PATH.visible = false; SHOCK.visible = false; B.ringR = -1; if (B.beamSnd) { B.beamSnd.stop(); B.beamSnd = null; } SND.whine(bossBody()); for (const h of alive()) { h.hp = 0; hurtHusk(h, 1, h.root.position.clone().setY(1)); } return 'kill'; }
       return 'hit'; }
     sparks(p, 8, 4); SND.ping(p); return null;   // armour
   }
@@ -1208,9 +1218,15 @@ export function initDeep(T) {
     ['wall', 3.6, 7.6, 16.6, 17.4, 2.9], ['crates', -7.4, -5.0, 16.0, 18.0, 2.6],
     ['pillar', -5.8, -4.4, 8.3, 9.7, 4.2], ['pillar', 4.4, 5.8, 8.3, 9.7, 4.2],
   ];
+  // the last stretch, from the third bulkhead to the gate: dz from the gate (clear of where the two big ones drop in, and of the way through)
+  const COVER_LAST = [
+    ['wall', -8.2, -4.4, 25.6, 26.4, 2.7], ['crates', 4.4, 6.8, 25.0, 27.0, 2.6],
+    ['block', -1.3, 1.3, 18.4, 19.6, 3.4],
+    ['pillar', -5.8, -4.4, 10.3, 11.7, 4.2], ['pillar', 4.4, 5.8, 10.3, 11.7, 4.2],
+  ];
   const COVER = [];
   { const ck = new Kit();
-    for (const bz of BULK_DEF.map((B) => B.z)) for (const [type, x0, x1, d0, d1, h] of COVER_PLAN) {
+    for (const [bz, plan] of [...BULK_DEF.map((B) => [B.z, COVER_PLAN]), [GATE_Z, COVER_LAST]]) for (const [type, x0, x1, d0, d1, h] of plan) {
       const z0 = bz + d0, z1 = bz + d1; COVER.push({ x0, x1, z0, z1, h });
       const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
       if (type === 'wall') {   // a concrete barrier: a footing, the panel, a steel cap, stripes at its foot, ribs down both faces

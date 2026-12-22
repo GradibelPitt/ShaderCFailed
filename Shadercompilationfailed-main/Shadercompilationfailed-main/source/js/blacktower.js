@@ -98,6 +98,10 @@ vec3 lightAt(vec3 p, vec3 n, vec3 alb, float shine){
       vec3 L = lp - p; float d2 = dot(L, L); L *= inversesqrt(d2);
       col += (alb * max(dot(n, L), 0.0) + pow(max(dot(reflect(-L, n), v), 0.0), 24.0) * shine) * vec3(0.75, 0.86, 1.0) * 1.6 / (1.0 + d2 * 0.9);
     }
+    // the two at the bridge's mouth burn brighter, and light the walkway round them: the way over
+    vec3 L = vec3(33.0, yk, sign(p.z + 1e-4) * 0.72) - p; float d2 = dot(L, L);
+    if (d2 < 64.0) { L *= inversesqrt(d2);
+      col += (alb * max(dot(n, L), 0.0) + pow(max(dot(reflect(-L, n), v), 0.0), 24.0) * shine) * vec3(0.75, 0.86, 1.0) * 4.5 / (1.0 + d2 * 0.5) * (1.0 - d2 / 64.0); }
     if (r < 14.0) {
       float LS = TAU / 8.0, al = floor((a - LS * 0.5) / LS + 0.5) * LS + LS * 0.5;
       vec3 lp = vec3(cos(al) * 6.6, yk, sin(al) * 6.6);
@@ -135,6 +139,7 @@ const metalMat = new THREE.ShaderMaterial({
     float grime = vnoise(vW * 1.7) * 0.6 + vnoise(vW * 7.3) * 0.4;
     vec3 alb = vec3(0.12, 0.12, 0.13) * (0.6 + 0.6 * grime); float shine = 0.5;
     if (k == 2.0) { gl_FragColor = vec4(haze(vec3(2.6, 3.1, 3.8), vW), 1.0); return; }
+    if (k == 8.0) { gl_FragColor = vec4(haze(vec3(2.6, 3.1, 3.8) * mix(1.1, 4.5, smoothstep(4.0, 22.0, length(vW - cameraPosition))), vW), 1.0); return; }   // the pair of lamps at the bridge's mouth: seen from afar, no glare up close
     if (k == 5.0) { float bl = step(0.5, fract(uTime * 0.5 + hash2(floor(vW.xz * 3.0)))); gl_FragColor = vec4(haze(vec3(3.0, 0.15, 0.08) * (0.25 + 0.75 * bl), vW), 1.0); return; }
     if (k == 6.0) { gl_FragColor = vec4(haze(vec3(5.0, 0.35, 0.12) * (0.85 + 0.15 * sin(uTime * 9.0 + vW.x * 3.0)), vW), 1.0); return; }   // the machines' red sensors
     if (k == 7.0) { gl_FragColor = vec4(haze(vec3(2.2, 1.1, 0.25), vW), 1.0); return; }                                                   // the lift's call button, waiting
@@ -250,7 +255,7 @@ function kindGeom(g, k) { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute(
       beam(new V3(x0, 1.05, z * 0.97), new V3(x1, 1.05, z * 0.97), 0.06, 0.06, 1);
       beam(new V3(x0, 0.55, z * 0.97), new V3(x1, 0.55, z * 0.97), 0.035, 0.035, 1);
       for (let x = x0 + 0.5; x < x1; x += 3) beam(new V3(x, 0, z * 0.97), new V3(x, 1.1, z * 0.97), 0.05, 0.05, 1);
-      for (let x = 9; x <= 33; x += 6) box(new V3(x, 0.95, z * 0.9), new V3(1, 0, 0), UP, 0.07, 0.025, 0.03, 2);
+      for (let x = 9; x <= 33; x += 6) { const m = x === 33 ? 1.7 : 1; box(new V3(x, 0.95, z * 0.9), new V3(1, 0, 0), UP, 0.07 * m, 0.025 * m, 0.03 * m, m > 1 ? 8 : 2); }
     }
     for (let x = x0; x < x1 - 2; x += 2.5) { beam(new V3(x, -0.45, -w), new V3(x + 2.5, -1.6, 0), 0.06, 0.06, 1); beam(new V3(x, -0.45, w), new V3(x + 2.5, -1.6, 0), 0.06, 0.06, 1); }
     beam(new V3(x0, -1.6, 0), new V3(x1, -1.6, 0), 0.14, 0.14, 1);

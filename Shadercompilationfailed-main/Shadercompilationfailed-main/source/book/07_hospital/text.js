@@ -10,10 +10,10 @@ SCF_BOOK.add('hospital', {
     text: {
       en: ['A hospital floor: clean, quiet, sunny. Ward 407 is yours.',
            'Her office is at the end of the hall.',
-           '<kbd>E</kbd> to read, use or talk, when you are close enough. Keypads take the number keys and <kbd>Enter</kbd>.'],
+           '<kbd>E</kbd> to read, use or talk, when you are close enough.'],
       zh: ['一层医院病房：干净、安静、阳光充足。407 病房是你的。',
            '她的办公室在走廊尽头。',
-           '走近了按 <kbd>E</kbd> 阅读、使用或交谈。密码锁用数字键和 <kbd>Enter</kbd>。'],
+           '走近了按 <kbd>E</kbd> 阅读、使用或交谈。'],
     },
   },
   'lin-file': {

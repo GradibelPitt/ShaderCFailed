@@ -54,7 +54,7 @@ function pcUse(){
   if(!PC.near)return false;
   const E=window.Equip,b=PC.el.querySelector('.power-btn-3d');if(b){b.classList.add('pressed');setTimeout(()=>b.classList.remove('pressed'),160);}
   if(window.SCF_SAVE&&SCF_SAVE.get('pcPower')){pcBoot(true);if(window.PCOS){pcSay('');pcAsk(false);PCOS.open();return true;}PC.msgT=3.2;pcSay(PC_HUM);return true;}
-  if(E&&(E.holding?E.holding('socket'):E.sel()==='socket')){E.remove('socket');SCF_SAVE.set('pcPower',true);pcBoot(false);PC.msgT=4.5;pcSay(PC_PLUG);try{Snd.thud();}catch(e){}return true;}
+  if(E&&(E.holding?E.holding('socket'):E.sel()==='socket')){E.remove('socket');SCF_SAVE.set('pcPower',true);pcBoot(false);PC.msgT=4.5;pcSay(PC_PLUG);try{Snd.thud();if(window.PCOS)PCOS.bootSound(4.2);}catch(e){}return true;}
   PC.msgT=3.2;pcSay(E&&E.has('socket')?PC_SCROLL:PC_MSG);try{Snd.thud();}catch(e){}
   return true;
 }

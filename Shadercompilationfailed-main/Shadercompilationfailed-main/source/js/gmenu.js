@@ -164,7 +164,7 @@
       (window.scfGo?scfGo('hub.html'):(location.href='hub.html'));
     };
   }
-  const hubSeen = () => !!(window.SCF_SAVE && (SCF_SAVE.get('hubSeen') || SCF_SAVE.get('pcPower') || SCF_SAVE.get('allLevels')));
+  const hubSeen = () => !!(window.SCF_SAVE && (SCF_SAVE.get('hubSeen') || SCF_SAVE.get('pcPower') || SCF_SAVE.get('allLevels') || SCF_SAVE.get('rootBlocked')));   // (rootBlocked: the Spire has sent you back for the hooks still holding, so the way back must be open)
   function hubButton() {
     const b = root.querySelector('#gmHub'), ok = hubSeen();
     b.classList.toggle('locked', !ok); b.innerHTML = ok ? 'Level select' : 'Level select (locked)';
@@ -367,6 +367,7 @@
     if (on) {
       let own = []; try { own = pagesFn() || []; } catch (e) { own = []; }
       pages = own.map(terse).concat([controlsPage()]); if (page >= pages.length) page = 0; view = 'pages';
+      if (window.SCF_SAVE && !SCF_SAVE.get('gOpened')) { SCF_SAVE.set('gOpened', true); page = pages.length - 1; }   // the first time in this save: the keys (always the last page)
       try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) {}
       window.dispatchEvent(new Event('blur'));   // every scene lets go of held keys on blur: nobody keeps walking while the book is open
       hubButton(); render();

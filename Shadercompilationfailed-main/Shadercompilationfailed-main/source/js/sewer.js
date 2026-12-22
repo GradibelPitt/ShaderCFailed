@@ -25,6 +25,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshBVH } from 'three-mesh-bvh';
 import { createHPBar } from './hpbar.js';
 import './ctlpanel.js';
+import { SP } from './sewerplay.js';   // the playground look for the Render Console's X key, and its slides (user 2026-12-22)
 // (user 2026-12-17: under water like a real renderer, not a sheet of green over the screen) fog with a negative density is water:
 // each colour is absorbed at its own rate (red first, then green; blue goes furthest) and the murk's own colour takes its place
 THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );',
@@ -1574,6 +1575,7 @@ function abAdd(g, col, shade = 0, list = AB) {
   const p = g.attributes.position, n = p.count, c = new Float32Array(n * 3); let y0 = Infinity, y1 = -Infinity;
   if (shade) for (let i = 0; i < n; i++) { const y = p.getY(i); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
   for (let i = 0; i < n; i++) { const k = shade ? 1 - shade * (1 - (p.getY(i) - y0) / Math.max(1e-3, y1 - y0)) : 1; c[i * 3] = col[0] * k; c[i * 3 + 1] = col[1] * k; c[i * 3 + 2] = col[2] * k; }
+  SP.paint(g, col);
   g.setAttribute('color', new THREE.BufferAttribute(c, 3)); list.push(g); return g;
 }
 function aBox(x, y, z, w, h, d, col, ry = 0, shade = 0) { const g = new THREE.BoxGeometry(w, h, d); if (ry) g.rotateY(ry); g.translate(x, y, z); return abAdd(g, col, shade); }
@@ -1629,6 +1631,7 @@ const CUTS = [], APIPES = [], CUTSEL = new Set([44, 45, 46, 47, 48, 49, 50, 51, 
 function longRun(S, runs) { let bi = 0, bl = 0; runs.forEach((k, j) => { const l = S[k].distanceTo(S[k - 1]); if (l > bl) { bl = l; bi = j; } }); return [bi, 0, 1e9]; }
 function aPipe(pts, r, col, o = {}) {
   const seg = o.seg || 12, fil = o.fillet || r * 2.0, P = pts, S = [P[0].clone()], rings = [], dark = [col[0] * 0.72, col[1] * 0.72, col[2] * 0.72], runs = [];
+  SP.pipe(dark, r);
   for (let i = 1; i < P.length - 1; i++) {
     const a = new V3().subVectors(P[i], P[i - 1]), b = new V3().subVectors(P[i + 1], P[i]), la = a.length(), lb = b.length(); a.normalize(); b.normalize();
     const phi = Math.acos(clamp(a.dot(b), -1, 1)); if (phi < 0.03) continue;
@@ -1660,6 +1663,7 @@ function aPipe(pts, r, col, o = {}) {
     const kept = []; for (const R of rings) if (!kept.some((K) => K[0].distanceTo(R[0]) < fr * 1.3)) kept.push(R);
     for (const [p, d] of kept) aCyl(p.clone().addScaledVector(d, -ft), p.clone().addScaledVector(d, ft), fr, fr, seg, dark);
   }
+  SP.pipe(null);
   return S;
 }
 // a square lattice girder from a to b (level or nearly), w wide, h deep
@@ -1933,6 +1937,7 @@ const DK = mkLists(), COL = [], GLOW2 = []; let DT = DK;   // DK: what is always
 const WHITE = [1, 1, 1], C_ST = [0.20, 0.23, 0.25], C_YEL = [0.50, 0.35, 0.05], C_RED = [0.34, 0.08, 0.06], C_GRN = [0.13, 0.22, 0.18], C_BLU = [0.11, 0.17, 0.26], C_GRY = [0.27, 0.28, 0.28], C_DRK = [0.07, 0.075, 0.08];
 function dAdd(key, g, col = WHITE, nc = false) {
   const n = g.attributes.position.count, c = new Float32Array(n * 3); for (let i = 0; i < n; i++) { c[i * 3] = col[0]; c[i * 3 + 1] = col[1]; c[i * 3 + 2] = col[2]; }
+  SP.paint(g, col, key);
   g.setAttribute('color', new THREE.BufferAttribute(c, 3)); if (nc) g.userData.nc = true; DT[key].push(g); return g;
 }
 // a box; its UVs are in metres
@@ -2707,6 +2712,8 @@ function armPart(a, node, lv, groups) {
   const hg = mergeGeometries(all.map(bare), false), hull = new THREE.Mesh(hg, HULL), tint = new THREE.Mesh(hg, TINT); hull.visible = tint.visible = false; node.add(hull, tint);
   const p = { lv, solid: armRaw(solid), rails: armRaw(rails), hl: [hull, tint] }; a.parts.push(p); all.forEach((q) => q.dispose()); return p;
 }
+// Which arms of each set are found turned away; the rest already reach the next pad (user 2026-12-22: the first set leaves one to practise on, the others two).
+const OPENARM = [[0], [2, 3], [1, 2], [2, 3], [0, 2], [1, 3]];
 {
   const OFFS = [[0.95, 0.2], [-1.2, -0.14], [0.7, 0.26], [-1.45, 0.17], [1.05, -0.2], [-0.8, 0.24]], MAG = [0.9, 1.3, 0.75, 1.15, 1.4];
   const dl = (fn) => { const L = mkLists(), keep = DT; DT = L; fn(); DT = keep; return Object.keys(L).map((k) => [L[k], DM[k]]); };
@@ -2717,7 +2724,7 @@ function armPart(a, node, lv, groups) {
       const g = new THREE.Group(), t = new THREE.Group(), x = new THREE.Group(); g.position.copy(a); t.position.set(0, hy, -h); g.add(t); t.add(x); AG.add(g);
       const hd = Math.atan2(-dx, -dz), sp = Math.atan2(b.y - a.y, dh - h), o = OFFS[i] || [(i % 2 ? -1 : 1) * MAG[i % 5], OFFS[i % 6][1]];
       const A = { i, st, kind, g, t, x, o: a.clone(), lat: new V3(-dz, 0, dx).normalize(), hd, mid: new V3().addVectors(a, b).multiplyScalar(0.5), pipe, len, h, d3: a.distanceTo(b), E, free: h > 0, up: 1.6, sy: hd, sp, sp0: Math.atan2(b.y - a.y, dh),
-        y0: hd + o[0] * 0.5 - 1.9, y1: hd + o[0] * 0.5 + 1.9, p0: -Math.PI, p1: Math.PI, dy: hd + o[0], dp: clamp(sp + o[1], -0.5, 0.4), yaw: 0, pitch: 0, ty: 0, tp: 0, ext: 0, tl: 0, parts: [], cp: null, half: 0 };
+        y0: hd + o[0] * 0.5 - 1.9, y1: hd + o[0] * 0.5 + 1.9, p0: -Math.PI, p1: Math.PI, dy: hd + o[0], dp: clamp(sp + o[1], -0.5, 0.4), b: b.clone(), L: Math.hypot(dh - h, b.y - a.y), hit: null, lit: 0, yaw: 0, pitch: 0, ty: 0, tp: 0, ext: 0, tl: 0, parts: [], cp: null, half: 0 };
       if (kind === 'walk') {   // a grating walk in a yellow frame, a rail each side; a short level piece on the pad out to the hinge
         armPart(A, g, 0, dl(() => { dRect('grate', -0.6, 0.6, -h, -0.45, 0.06, WHITE);
           for (const s of [-0.6, 0.6]) dBox('paint', s, -0.03, -(h + 0.45) / 2, 0.09, 0.18, h - 0.45, C_YEL);
@@ -2733,6 +2740,7 @@ function armPart(a, node, lv, groups) {
           for (const s of [-0.68, 0.68]) dRail(P3(s, 0.035, -0.6), P3(s, 0.035, -len + 1.5), 0.98, C_YEL); }));
       } else if (pipe) {       // a rusty pipe from an elbow at the pad to a ball joint, and on: you walk its crest
         const r = 0.7, rust = [0.36, 0.2, 0.13];
+        SP.pipe(rust, r, 0.15);
         armPart(A, g, 0, dl(() => { dCyl('paint', P3(0, -1.2, 0), P3(0, -0.01, 0), 0.8, 0.8, 16, C_DRK, true); dCyl('paint', P3(0, hy, -0.3), P3(0, hy, -h), r, r, 16, rust); }));
         armPart(A, t, 1, dl(() => { dAdd('paint', new THREE.SphereGeometry(0.78, 14, 10), C_DRK);
           dCyl('paint', P3(0, 0, 0), P3(0, 0, -len), r, r, 16, rust);
@@ -2740,6 +2748,7 @@ function armPart(a, node, lv, groups) {
           dCyl('paint', P3(0, 0, -len - 0.08), P3(0, 0, -len), r * 1.12, r * 1.12, 16, C_DRK, true); }));
         // (the section that slides out: a thinner pipe inside)
         armPart(A, x, 2, dl(() => { dCyl('paint', P3(0, 0, -len * 0.1), P3(0, 0, -len + 0.02), 0.58, 0.58, 14, [0.3, 0.25, 0.21]); dCyl('paint', P3(0, 0, -len + 0.14), P3(0, 0, -len + 0.02), 0.64, 0.64, 14, C_DRK, true); }));
+        SP.pipe(null);
       } else {                 // a draw (posts, stays and weights) or a slide (shoes on the rails)
         armPart(A, t, 1, dl(() => { dRect('grate', -0.6, 0.6, -len, -0.45, 0.06, WHITE);
           for (const s of [-0.6, 0.6]) dBox('paint', s, -0.03, -(len + 0.45) / 2, 0.09, 0.18, len - 0.45, C_YEL);
@@ -2751,6 +2760,7 @@ function armPart(a, node, lv, groups) {
       }
       if (kind === 'draw') { A.y0 = A.y1 = A.dy = hd; A.p0 = -1.45; A.p1 = 1.45; A.dp = sp + 1.05; }   // (found raised)
       if (kind === 'slide') { A.sy = 0; A.y0 = -8.4; A.y1 = 8.4; A.dy = o[0] > 0 ? 4.4 : -4.4; A.p0 = A.p1 = A.dp = sp; }   // (its 'yaw' is metres along the rails)
+      if (!OPENARM[st].includes(j)) { A.dy = kind === 'slide' ? 0 : A.sy; A.dp = sp; }   // (found already joined to the next pad)
       ARMS.push(A);
     } });
   // the long pipes kept out of the still mesh (CUTS): each whole until the console cuts it, then two halves, each turning and tipping
@@ -2758,6 +2768,7 @@ function armPart(a, node, lv, groups) {
   CUTS.forEach((C, n) => {
     const d = new V3().subVectors(C.b, C.a), span = d.length(), r = C.r, Lh = span / 2 - Math.max(0.25, r * 0.11), mid = new V3().lerpVectors(C.a, C.b, 0.5); d.normalize();
     const cp = { n, cut: false, U: new THREE.Group(), mid, r, d: d.clone(), halves: [] }; AG.add(cp.U); PIPES.push(cp);
+    SP.pipe(C.dark, C.r);
     let st = 0; HI.stages.forEach((S, k) => { if (S.c.distanceToSquared(mid) < HI.stages[st].c.distanceToSquared(mid)) st = k; });
     const ab = (fn) => { const sv = AB.length; fn(); return [[AB.splice(sv), abyssMat]]; };
     for (const hf of [0, 1]) {
@@ -2772,6 +2783,7 @@ function armPart(a, node, lv, groups) {
         const f = new THREE.CircleGeometry(r * 1.03, C.seg); f.rotateY(Math.PI); f.translate(0, 0, -Lh - 0.02); abAdd(f, [0.78, 0.76, 0.7]).userData.nc = true; }));
       cp.halves.push(A); ARMS.push(A);
     }
+    SP.pipe(null);
   });
   // some of the platforms on the walls (LIFTS) ride up and down, each as it was built, its machines and lights with it (its 'yaw' is metres up)
   LIFTS.forEach((L) => {
@@ -2833,6 +2845,22 @@ function armsPlace(list) { armsFill(list); ABY.dyn.refit(); ABY.dynRail.refit();
 }
 // put them as given ([[yaw, pitch, length out] an arm]; null: as they were first found; 'solved': so that they make the way down), and keep that
 function armsSet(v) { armsLoad(v === 'solved' ? ARMS.map((a) => [a.sy, a.sp, 0]) : v); armsPlace(); armsSave(); }
+// An arm that reaches the next pad lights the ring on it, with a click (user 2026-12-22). Joined: its far end within a stride of where it
+// ends when it lies right. The rings are drawn over the console's picture as well (layer 1).
+const _j0 = new V3(), _j1 = new V3();
+const armEnd = (a, yaw, pitch, out) => { const y = a.kind === 'slide' ? a.hd : yaw, m = a.kind === 'slide' ? yaw : 0, r = a.h + Math.cos(pitch) * a.L; return out.set(a.o.x - Math.sin(y) * r + a.lat.x * m, a.o.y + Math.sin(pitch) * a.L, a.o.z - Math.cos(y) * r + a.lat.z * m); };
+function armJoined(a) { armEnd(a, a.yaw, a.pitch, _j0); armEnd(a, a.sy, a.sp, _j1); const k = a.hit ? 1.25 : 1; return Math.hypot(_j0.x - _j1.x, _j0.z - _j1.z) < 0.9 * k && Math.abs(_j0.y - _j1.y) < 0.4 * k; }
+const JOIN = { list: ARMS.filter((a) => a.b), mesh: null, m: new THREE.Matrix4(), c: new THREE.Color(), n: 0 };
+{ const g = new THREE.TorusGeometry(1.42, 0.075, 6, 36); g.rotateX(Math.PI / 2);
+  const M = JOIN.mesh = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, fog: false, toneMapped: false }), JOIN.list.length);
+  M.frustumCulled = false; M.renderOrder = 6; M.layers.enable(1); AG.add(M); JOIN.list.forEach((a, i) => { M.setMatrixAt(i, JOIN.m.makeScale(0, 0, 0)); M.setColorAt(i, JOIN.c.setRGB(1, 0.62, 0.1)); }); }
+function stepJoin(dt) {
+  const M = JOIN.mesh; let ch = false;
+  JOIN.list.forEach((a, i) => { const was = a.hit, on = armJoined(a);
+    if (on !== was) { a.hit = on; ch = true; M.setMatrixAt(i, on ? JOIN.m.makeTranslation(a.b.x, a.b.y + 0.05, a.b.z) : JOIN.m.makeScale(0, 0, 0)); M.instanceMatrix.needsUpdate = true;
+      if (on && was === false) { a.lit = 1; JOIN.n++; noiseHit(0.5, 2600, 900, 0.05, 1.4); toneHit(0.32, 210, 95, 0.13, 'triangle'); } }   // (null: as the page opened, no click)
+    if (a.lit > 0 || ch) { a.lit = Math.max(0, a.lit - dt / 0.9); const b = 1 + 1.6 * a.lit; M.setColorAt(i, JOIN.c.setRGB(1.0 * b, 0.62 * b, 0.1 + 0.7 * a.lit)); M.instanceColor.needsUpdate = true; } });
+}
 function stepArms(dt) {
   const moved = [], k = 1 - Math.exp(-dt * 9);
   for (const a of ARMS) { const dy = a.ty - a.yaw, dp = a.tp - a.pitch, de = a.tl - a.ext; if (Math.abs(dy) + Math.abs(dp) + Math.abs(de) < 1e-6) continue;
@@ -2961,8 +2989,8 @@ function conUi() {
   const a = ARMS[CON.sel], whole = !!a.cp && !a.cp.cut, name = armName(a), key = (CON.grab ? 'g' : 'c') + (CON.tex ? 't' : '') + (whole ? 'w' : '') + (a.E ? 'x' : '') + a.kind;
   if (key !== CON.uiKey || !CON.ui) {
     CON.uiKey = key; const rows = [];
-    if (CON.grab) { const tw = a.kind === 'draw' ? 'Tip' : a.kind === 'slide' ? 'Slide' : a.kind === 'lift' ? 'Raise' : 'Turn'; rows.push({ k: a.kind === 'lift' ? 'W S' : 'W A S D', t: tw }, { k: a.kind === 'lift' ? '↑ ↓' : '← ↑ ↓ →', t: tw }, { k: 'Mouse', t: tw }); if (a.E) rows.push({ k: 'Wheel', t: 'Length' }, { k: 'R F', t: 'Length' }); rows.push({ sep: true }, { k: 'LMB', t: 'Release' }, { k: 'RMB', t: 'Release' }, { k: 'Enter', t: 'Release' }, { k: 'X', t: 'Textures', led: !!CON.tex }, { k: 'E', t: 'Leave' }); }
-    else rows.push({ k: 'Mouse', t: 'Look' }, { k: 'W A S D', t: 'Move' }, { k: 'Space', t: 'Up' }, { k: 'C', t: 'Down' }, { k: 'Shift', t: 'Fast' }, { sep: true }, { k: 'Wheel', t: 'Select part' }, { k: 'LMB', t: whole ? 'Cut' : 'Take part' }, { k: 'RMB', t: whole ? 'Cut' : 'Take part' }, { k: 'Enter', t: whole ? 'Cut' : 'Take part' }, { k: 'X', t: 'Textures', led: !!CON.tex }, { k: 'E', t: 'Leave' });
+    if (CON.grab) { const tw = a.kind === 'draw' ? 'Tip' : a.kind === 'slide' ? 'Slide' : a.kind === 'lift' ? 'Raise' : 'Turn'; rows.push({ k: a.kind === 'lift' ? 'W S' : 'W A S D', t: tw }, { k: a.kind === 'lift' ? '↑ ↓' : '← ↑ ↓ →', t: tw }, { k: 'Mouse', t: tw }); if (a.E) rows.push({ k: 'Wheel', t: 'Length' }, { k: 'R F', t: 'Length' }); rows.push({ sep: true }, { k: 'LMB', t: 'Release' }, { k: 'RMB', t: 'Release' }, { k: 'Enter', t: 'Release' }, { k: 'X', t: SP.label(CON.tex), led: !!CON.tex }, { k: 'E', t: 'Leave' }); }
+    else rows.push({ k: 'Mouse', t: 'Look' }, { k: 'W A S D', t: 'Move' }, { k: 'Space', t: 'Up' }, { k: 'C', t: 'Down' }, { k: 'Shift', t: 'Fast' }, { sep: true }, { k: 'Wheel', t: 'Select part' }, { k: 'LMB', t: whole ? 'Cut' : 'Take part' }, { k: 'RMB', t: whole ? 'Cut' : 'Take part' }, { k: 'Enter', t: whole ? 'Cut' : 'Take part' }, { k: 'X', t: SP.label(CON.tex), led: !!CON.tex }, { k: 'E', t: 'Leave' });
     CON.ui = C.panel('sewer', { title: 'Render Console', pos: 'tl', rows, reads: [{ id: 'part', t: 'Part', v: name }] }); CON.ui.el.id = 'conHelp'; CON.ui.show();
   }
   CON.ui.read('part', name);
@@ -2973,7 +3001,7 @@ addEventListener('keydown', (e) => {
   if (CON.on) {
     if (e.code === 'Enter' || e.code === 'NumpadEnter') { conGrab(); e.preventDefault(); e.stopImmediatePropagation(); }
     else if (e.code === 'KeyE' || e.code === 'Escape') { conLeave(); e.preventDefault(); e.stopImmediatePropagation(); }
-    else if (e.code === 'KeyX' && !paused()) { CON.tex = !CON.tex; e.stopImmediatePropagation(); }   // (the camera view: white model <-> the sewer as it is; user 2026-12-16)
+    else if (e.code === 'KeyX' && !paused()) { CON.tex = SP.next(CON.tex); CON.uiKey = ''; e.stopImmediatePropagation(); }   // (the camera view: white model <-> the sewer as it is; user 2026-12-16)
     return;
   }
   if (e.code === 'KeyE' && !paused() && LIFE.dead < 0 && conNear()) { conEnter(); e.stopImmediatePropagation(); }
@@ -3002,7 +3030,7 @@ function stepCon(dt) {
   if (CON.on && CON.grab) { const fx = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0), fy = (keys.has('ArrowUp') ? 1 : 0) - (keys.has('ArrowDown') ? 1 : 0), wx = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0), wy = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
     conTurn(-(wx * 0.7 + fx * 0.22) * dt, (wy * 0.45 + fy * 0.15) * dt);   // (the arrows: the same, a third as fast, for the last few degrees; user 2026-12-16)
     const kl = (keys.has('KeyR') ? 1 : 0) - (keys.has('KeyF') ? 1 : 0); if (kl) conLen(kl * a.E * 0.4 * dt); }
-  stepArms(dt);
+  stepArms(dt); stepJoin(dt);
   // the camera: on its way to an arm just picked, or flown by hand (not while an arm is held)
   if (CON.on) {
     const ku = CON.grab ? 0 : (keys.has('Space') ? 1 : 0) - (keys.has('KeyC') ? 1 : 0), F = CON.fly;
@@ -3309,6 +3337,22 @@ const pitWet = (x, y, z) => PITW.y > PITF + 0.05 && pitIn(x, z) && y + 0.9 < PIT
   PITW.door = aPart(() => { aBox(0, PITD.h / 2, 0, 0.07, PITD.h, 2 * PITD.hw, PAL.iron); for (const k of [0.5, 1.1, 1.7]) aBox(0.04, k, 0, 0.02, 0.06, 2 * PITD.hw - 0.2, PAL.ochre); });   // (a shutter, down out of the wall over the car's mouth)
   PITW.door.position.set(PIT.x0 - 3.9, PITF + PITD.h, PITD.z); AG.add(PITW.door);
   if (window.SCF_SAVE && window.SCF_SAVE.get('sewerPitWater')) { PITW.open = true; PITW.y = PITW.top; } }
+// The small door's lamp throws a shaft of light up the wall and a pool on the floor before it, seen from the rim and through the water
+// (user 2026-12-22: nothing told you the way out was down there). No lamp of its own: one soft tube and one disc, added on top.
+const PITL = (() => { const H = 165, seg = 28, pos = [], idx = [], c = P3(PIT.x0 + 1.9, PITF, PITD.z);
+  for (let j = 0; j <= 10; j++) for (let i = 0; i <= seg; i++) { const a = i / seg * Math.PI * 2, t = j / 10, r = 1.3 + 6.2 * t; pos.push(Math.cos(a) * r, 0.03 + H * t, Math.sin(a) * r); }
+  for (let j = 0; j < 10; j++) for (let i = 0; i < seg; i++) { const a = j * (seg + 1) + i, b = a + seg + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+  const n0 = pos.length / 3; for (const [x, z] of [[-1.85, -7], [7, -7], [7, 7], [-1.85, 7]]) pos.push(x, 0.05, z); idx.push(n0, n0 + 2, n0 + 1, n0, n0 + 3, n0 + 2);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+  const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false, uniforms: { uTime: abyssU.uTime, uH: { value: H } },
+    vertexShader: 'varying vec3 vP; varying vec3 vW; void main() { vP = position; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: `uniform float uTime, uH; varying vec3 vP, vW;
+      void main() { vec3 V = cameraPosition - vW; float d = length(V), a; V /= d;
+        if (vP.y < 0.06) { float r = length(vP.xz) / 6.6; a = pow(max(0.0, 1.0 - r), 2.0) * 1.5; }
+        else { float t = vP.y / uH; vec2 n = normalize(vP.xz); float e = abs(dot(n, normalize(V.xz + 1e-5))); e = mix(e, 0.55, smoothstep(0.8, 0.99, abs(V.y)));   // (soft at its sides; looked at along its length, even)
+          a = e * e * pow(1.0 - t, 1.1) * mix(0.3, 0.8, smoothstep(25.0, 130.0, d)) * (0.94 + 0.06 * sin(uTime * 0.7 + vP.y * 0.11)); a *= smoothstep(0.4, 5.0, d); }
+        gl_FragColor = vec4(vec3(1.0, 0.82, 0.5) * a * exp(-d * 0.0012), 1.0); }` });
+  const M = new THREE.Mesh(g, m); M.position.copy(c); M.renderOrder = 5; AG.add(M); return M; })();
 function pitOpen() { if (PITW.open) return; PITW.open = true; if (window.SCF_SAVE) window.SCF_SAVE.set('sewerPitWater', true); noiseHit(0.4, 900, 200, 0.5); toneHit(0.2, 180, 90, 0.5); }
 function stepPit(dt) {
   const W = PITW, x = player.pos.x - MOUTH.x, y = player.pos.y, z = player.pos.z - MOUTH.z, live = ABY.on && !CON.on && LIFE.dead < 0;
@@ -3738,6 +3782,7 @@ function walkStep(dt) {
   }
   if (ride.fly) { ride.fly = false; rideRescue(); }
   if (ride.on) { rideStep(dt); return; }
+  if (SP.step(dt)) return;
   if (window.SCF_PULL && SCF_PULL(GR_SCENE, p, dt, player.vel, H)) { player.onGround = false; player.eyeY = p.y; ABY.lad = ABY.auto = null; ABY.chk = true; ABY.fallTop = p.y; return; }   // the grapple's line has you
   // out of the mouth: the abyss has its own way of walking
   if (ABY.on && p.z > MOUTH.z + 0.5) ABY.on = false;
@@ -4237,6 +4282,7 @@ function frame() {
     camera.position.set(p.x, player.eyeY + H - EYE - stoop.v - (ABY.on ? ABY.dip : 0) + (moving ? Math.sin(bob.t) * 0.03 : 0), p.z);
     camera.rotation.set(player.pitch - PG.rec, player.yaw, 0);
   }
+  SP.cam(camera);
   // dying: down and over on your side
   if (LIFE.dead >= 0) { const k = ease(clamp(LIFE.dead / 0.9, 0, 1)); camera.position.y -= 1.25 * k; camera.rotation.x += 0.22 * k; camera.rotation.z += 0.95 * k; }
   if (arrive && busy) { camera.position.set(WELL.x, -8.2, WELL.z); camera.rotation.set(1.42, -0.07, 0); zone.under = true; }
@@ -4266,7 +4312,8 @@ function warmUp() {
 }
 if (window.SCF_LOADING && window.SCF_LOADING.hold) window.SCF_LOADING.hold(() => frames > 3 && warm === 2);
 requestAnimationFrame(frame);
-window.__sw = { player, keys, scene, camera, renderer, LAMPS, SPAWNS, SITES, POOL, settle, floorAt, ground, walkStep, edge, branches, regions, regionsAt, ROUTE, MOUTH, GP, VP, WELL, zone, M, AG,
+SP.init({ scene, camera, AG, abyssU, abyssMat, abyssMat2, glowMat, DM, dome, player, keys, ABY, ARMS, CUTS, APIPES, abFloor, abInside, abHas, dust, lightMat, renderer });
+window.__sw = { SP, JOIN, PITL, stepJoin, player, keys, scene, camera, renderer, LAMPS, SPAWNS, SITES, POOL, settle, floorAt, ground, walkStep, edge, branches, regions, regionsAt, ROUTE, MOUTH, GP, VP, WELL, zone, M, AG,
   paths: { R1, P2, D2, N3, W3, FP }, ends: { D2: D2_FALL, W3: W3_BARS }, get arrive() { return arrive; }, get tris() { return abyssTris; },
   ABY, PIT, PITF, PITW, PITV, PITD, pitOpen, LADDERS, WAYS, CHUNKS, LSITES, VENTS, TOWERS, abRay, abInside, abFloor, abHas, get detTris() { return detTris; },
   HI, ENTRY, LIFE, DROP, FOE, FOES, SHOTS, SOOT, GUN, PG, CON, ARMS, HPB, hurt, respawn, fallDamage, stepGame, gunFire, gunHeld, armsSet, APIPES, CUTS, PIPES, DECKN, LIFTS, armLit, armHid, armName, pipeCut, conLen, conUi, conEnter, conLeave, conPick, conGrab, conTurn, conNear, conLook, conSees, conView, camGo, CAMB, toArrival, spawn,

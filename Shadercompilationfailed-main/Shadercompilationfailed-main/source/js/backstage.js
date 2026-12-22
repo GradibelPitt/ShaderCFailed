@@ -179,44 +179,64 @@ function pointerOnBench() {
 }
 pointerOnBench();
 let hasGrapple = !!(window.Equip && (window.Equip.found || window.Equip.has)('grapple'));   // taken off this bench (Admin's launcher leaves it lying here)
+if (hasGrapple) grapple.visible = false;   // (coming back: it is with you, not on the bench)
 
 /* ---------------------------------------------------------------- */
 /* the climb: galleries on the walls, battens across, each a little higher and the other way      */
 /* ---------------------------------------------------------------- */
 // (each edge is a hook: aim at the tape; the line puts your eyes at the hook, you pull yourself over)
+// Three stretches (2026-12-22): three short hops up to gallery 2; then three edges you do not see from where you land (the shelves are in
+// the way: go to an end of the gallery; batten C is right over your head: go to the other end and look back; a cloth hides gallery 3's
+// edge: back off along the batten); last, from gallery 3, the taped line on the wall over your head, and from the air the loading gallery.
 const P = [];
 P.push(plat(T.x0, -7, -6, 6, 6.5, 0.4, 'gallery 1'));          // left fly gallery
-P.push(plat(-5, 3, -1.8, -0.6, 11.5, 0.4, 'batten A'));         // a batten truss across the middle
-P.push(plat(7, T.x1, -6, 6, 16.5, 0.4, 'gallery 2'));          // right fly gallery
-P.push(plat(-3, 5, 1.2, 2.4, 21.5, 0.4, 'batten B'));
-P.push(plat(T.x0, -7, -6, 6, 26.5, 0.4, 'gallery 3'));
-P.push(plat(-4, 4, -5.0, -3.8, 31.5, 0.4, 'batten C'));
+P.push(plat(-4.2, 3.8, -1.8, -0.6, 11.0, 0.4, 'batten A'));      // a batten truss across the middle
+P.push(plat(7, T.x1, -6, 6, 14.6, 0.4, 'gallery 2'));          // right fly gallery
+P.push(plat(-6, 2, 1.2, 2.4, 20.0, 0.4, 'batten B'));
+P.push(plat(-2, 6, 1.2, 2.4, 25.6, 0.4, 'batten C'));
+P.push(plat(T.x0, -7, -6, 6, 31.5, 0.4, 'gallery 3'));
 P.push(plat(5, T.x1, T.z0, T.z1, 36.5, 0.5, 'loading gallery')); // the top: the little door is here
 // the galleries' hand rails, against the wall side only (the edge is left open, it is the way on)
-for (const p of [P[0], P[2], P[4]]) { const wx = p.x0 < 0 ? T.x0 + 0.2 : T.x1 - 0.2; box(wx - 0.03, wx + 0.03, p.top + 0.95, p.top + 1.0, p.z0, p.z1, M.steel, false); }
+for (const p of [P[0], P[2], P[5]]) { const wx = p.x0 < 0 ? T.x0 + 0.2 : T.x1 - 0.2; box(wx - 0.03, wx + 0.03, p.top + 0.95, p.top + 1.0, p.z0, p.z1, M.steel, false); }
 // battens hang on cables from the gridiron
-for (const p of [P[1], P[3], P[5]]) for (const x of [p.x0 + 0.4, (p.x0 + p.x1) / 2, p.x1 - 0.4]) cable(x, (p.z0 + p.z1) / 2, p.top, 42.6);
+for (const p of [P[1], P[3], P[4]]) for (const x of [p.x0 + 0.4, (p.x0 + p.x1) / 2, p.x1 - 0.4]) cable(x, (p.z0 + p.z1) / 2, p.top, 42.6);
+// Two bare cloths hang under the top, so no line from the deck gets there (one hook used to skip the whole climb). They overlap like slats:
+// what passes the edge of one is stopped by the other. They have one side only, like any unfinished model: from above you look
+// (and fall) straight through them. No floor, never solid.
+const clothM = new THREE.MeshStandardMaterial({ map: gridTex, color: 0x9a9a96, roughness: 1, emissive: 0x1c1c1e, emissiveMap: gridTex });
+function cloth(x0, x1, y, nx) {   // from wall to wall, a little slack and tied lower along both side walls (so that, hung right under it, your eyes never come over it)
+  const w = x1 - x0, d = T.z1 - T.z0, g = new THREE.PlaneGeometry(w, d, nx, 24), p = g.attributes.position, uv = g.attributes.uv;
+  g.rotateX(Math.PI / 2);   // (its one side looks down)
+  for (let i = 0; i < p.count; i++) { const u = (p.getX(i) / w + 0.5) * Math.round(w / 4.2), v = (p.getZ(i) / d + 0.5) * 4; p.setY(i, Math.abs(p.getZ(i)) > d / 2 - 0.01 ? -0.9 : -0.26 * Math.pow(Math.sin(u * Math.PI) * Math.sin(v * Math.PI), 2)); uv.setXY(i, p.getX(i), p.getZ(i)); }
+  g.computeVertexNormals(); const m = new THREE.Mesh(g, clothM); m.position.set((x0 + x1) / 2, y, 0); scene.add(m);
+  for (const e of [x0, x1]) if (e > T.x0) box(e - 0.05, e + 0.05, y - 0.05, y + 0.05, T.z0 + 0.7, T.z1 - 0.7, M.steel, false);
+}
+cloth(T.x0, -4.5, 30.0, 8);
+cloth(-7, 5.6, 34.6, 18);
+// the taped line on the wall over gallery 3: what you hook first on the last climb
+{ const g = new THREE.PlaneGeometry(8, 0.4), uv = g.attributes.uv; for (let i = 0; i < 4; i++) uv.setXY(i, uv.getX(i) * 8, uv.getY(i) * 0.4);
+  const m = new THREE.Mesh(g, M.tape); m.rotation.y = Math.PI / 2; m.position.set(T.x0 + 0.012, 40.8, 0); scene.add(m); }
 
 // grey pieces of places you have been, flown in on their battens
 const greyM2 = M.grey;
 { // a length of the playroom's slide under batten A
   const sh = new THREE.Shape(); sh.moveTo(-0.45, 0); sh.lineTo(0.45, 0); sh.lineTo(0.45, 0.32); sh.lineTo(0.38, 0.32); sh.lineTo(0.38, 0.06); sh.lineTo(-0.38, 0.06); sh.lineTo(-0.38, 0.32); sh.lineTo(-0.45, 0.32); sh.closePath();
-  const path = new THREE.CatmullRomCurve3([new V3(-4, 10.2, -1.2), new V3(-2, 9.4, -1.0), new V3(0, 8.2, -1.6), new V3(2.2, 7.4, -1.2)]);
+  const path = new THREE.CatmullRomCurve3([new V3(-3.2, 9.7, -1.2), new V3(-1.2, 8.9, -1.0), new V3(0.8, 7.7, -1.6), new V3(3.0, 6.9, -1.2)]);
   const g = new THREE.ExtrudeGeometry(sh, { steps: 40, extrudePath: path }); const m = new THREE.Mesh(g, greyM2); scene.add(m);
-  cable(-3.6, -1.2, 10.4, 11.1); cable(2.0, -1.2, 7.6, 11.1);
+  cable(-2.8, -1.2, 9.9, 10.6); cable(2.8, -1.2, 7.1, 10.6);
 }
 { // a chess pawn under batten B, as big as you
   const pts = [[0, 0], [0.55, 0], [0.55, 0.12], [0.42, 0.2], [0.42, 0.3], [0.25, 0.4], [0.18, 1.0], [0.32, 1.08], [0.32, 1.16], [0.16, 1.2], [0.0, 1.2]].map(([x, y]) => new THREE.Vector2(x, y * 1.4));
-  const m = new THREE.Mesh(new THREE.LatheGeometry(pts, 24), greyM2); m.position.set(1.2, 17.2, 1.8); scene.add(m);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.34, 20, 14), greyM2); head.position.set(1.2, 17.2 + 1.68 + 0.26, 1.8); scene.add(head);
-  cable(1.2, 1.8, 17.2 + 2.2, 21.1);
+  const m = new THREE.Mesh(new THREE.LatheGeometry(pts, 24), greyM2); m.position.set(-1.0, 15.7, 1.8); scene.add(m);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.34, 20, 14), greyM2); head.position.set(-1.0, 15.7 + 1.68 + 0.26, 1.8); scene.add(head);
+  cable(-1.0, 1.8, 15.7 + 2.2, 19.6);
 }
-{ // a row of the store's shelves under batten C
-  const x0 = -3.4, x1 = 2.6, z = -4.4, y0 = 26.6;
-  for (let k = 0; k < 4; k++) box(x0, x1, y0 + k * 0.7, y0 + k * 0.7 + 0.05, z - 0.35, z + 0.35, M.grey, false);
-  box(x0, x1, y0, y0 + 2.2, z + 0.33, z + 0.37, M.dark, false);
-  for (const x of [x0, x1]) { box(x - 0.04, x + 0.04, y0, y0 + 2.2, z - 0.35, z + 0.35, M.steel, false); cable(x, z, y0 + 2.2, 31.1); }
-  for (let i = 0; i < 18; i++) { const bx = x0 + 0.25 + (i % 9) * 0.65, by = y0 + 0.05 + (i < 9 ? 0.7 : 1.4); box(bx, bx + 0.32, by, by + 0.42, z - 0.2, z + 0.1, i === 13 ? M.miss : M.grey, false); }
+{ // a row of the store's shelves, hung in front of gallery 2: batten B is behind it
+  const z0 = -3.0, z1 = 3.0, x = 5.95, y0 = 16.4;
+  for (let k = 0; k < 4; k++) box(x - 0.35, x + 0.35, y0 + k * 0.7, y0 + k * 0.7 + 0.05, z0, z1, M.grey, false);
+  box(x - 0.37, x - 0.33, y0, y0 + 2.2, z0, z1, M.dark, false);
+  for (const z of [z0, z1]) { box(x - 0.35, x + 0.35, y0, y0 + 2.2, z - 0.04, z + 0.04, M.steel, false); cable(x, z, y0 + 2.2, 42.6); }
+  for (let i = 0; i < 18; i++) { const bz = z0 + 0.25 + (i % 9) * 0.65, by = y0 + 0.05 + (i < 9 ? 0.7 : 1.4); box(x - 0.1, x + 0.2, by, by + 0.42, bz, bz + 0.32, i === 13 ? M.miss : M.grey, false); }
 }
 { // a slice of the moon on its own batten by the front wall, one side not painted
   const g = new THREE.CylinderGeometry(2.6, 2.6, 0.3, 40, 1, false, 0, Math.PI); const m = new THREE.Mesh(g, [M.grey, M.miss, M.grey]); m.rotation.set(Math.PI / 2, 0, -Math.PI / 2); m.position.set(1.5, 26.0, 5.6); scene.add(m);
@@ -249,7 +269,7 @@ const slitL = new THREE.PointLight(0xfff0dc, 14, 30, 1.6); slitL.position.set(0,
 const benchL = new THREE.PointLight(0xffd9a0, 14, 9, 2); benchL.position.set(-9.0, 2.6, 2.4); scene.add(benchL);
 { const b = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), lampM); b.position.set(-9.0, 2.5, 2.4); scene.add(b); const c = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, T.h - 2.5, 3), M.wire); c.position.set(-9.0, 2.5 + (T.h - 2.5) / 2, 2.4); scene.add(c); }
 // a work light on each level, so the next edge is always lit from beside it
-for (const [x, y, z] of [[-8.5, 9.6, -5.2], [8.5, 14.6, 5.2], [-1, 18.8, 3.6], [-8.5, 29.6, 4.8], [0, 33.6, -6.4], [7.5, 39.8, -5.0]]) {
+for (const [x, y, z] of [[-8.5, 9.6, -5.2], [8.5, 12.7, 5.2], [-1, 17.4, 3.6], [-5.2, 25.0, 4.6], [-4.2, 32.4, -3.0], [7.5, 39.8, -5.0]]) {
   const l = new THREE.PointLight(0xffe2b8, 26, 16, 2); l.position.set(x, y, z); scene.add(l);
   const b = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), lampM); b.position.set(x, y, z); scene.add(b);
 }
@@ -271,11 +291,11 @@ const legsM = [];
 }
 // where he walks: along the level above yours, away from you, then he is gone (once per level)
 const ROUTES = {
-  0: [new V3(-4.6, 11.5, -1.2), new V3(2.6, 11.5, -1.2)],
-  1: [new V3(8.5, 16.5, -5.2), new V3(8.5, 16.5, 5.6)],
-  2: [new V3(4.6, 21.5, 1.8), new V3(-2.6, 21.5, 1.8)],
-  3: [new V3(-8.5, 26.5, 5.6), new V3(-8.5, 26.5, -5.6)],
-  4: [new V3(-3.6, 31.5, -4.4), new V3(3.6, 31.5, -4.4)],
+  0: [new V3(-3.8, 11.0, -1.2), new V3(3.4, 11.0, -1.2)],
+  1: [new V3(8.5, 14.6, -5.2), new V3(8.5, 14.6, 5.6)],
+  2: [new V3(1.6, 20.0, 1.8), new V3(-5.6, 20.0, 1.8)],
+  3: [new V3(5.6, 25.6, 1.8), new V3(-1.6, 25.6, 1.8)],
+  4: [new V3(-8.5, 31.5, 5.6), new V3(-8.5, 31.5, -5.6)],
   5: [new V3(7.0, 36.5, 7.0), new V3(9.2, 36.5, 0.0)],
 };
 const walked = new Set(); let walk = null;

@@ -427,6 +427,8 @@ css.textContent = `
 #fbSlots .bg .bn{position:absolute;right:3px;top:2px;font:600 11px/1 'SCF Pixel',Tahoma,Arial,sans-serif;color:#000080;pointer-events:none}
 #fbSlots .s.on{border-color:rgba(255,230,220,.6)}
 #fbSlots svg{display:block;overflow:visible}
+#fbSlots .s.fresh{animation:fbFresh .9s ease-out}
+@keyframes fbFresh{0%{box-shadow:0 0 0 rgba(200,230,255,0);border-color:rgba(255,230,220,.12)}25%{box-shadow:0 0 18px rgba(200,230,255,.75);border-color:rgba(235,245,255,1)}100%{box-shadow:0 0 0 rgba(200,230,255,0);border-color:rgba(255,230,220,.12)}}
 #fbSlots .ts{color:#9fe0ff}
 #fbSlots .ts.cool{color:#c08a80}
 #fbSlots .ts.act{color:#d8f4ff;border-color:rgba(160,220,255,.8);opacity:1;box-shadow:0 0 12px rgba(120,200,255,.35)}
@@ -498,12 +500,19 @@ HUD.white = el('fbWhite');
 const HB = { fill: Q(HUD.boss, '.fill'), lag: Q(HUD.boss, '.lag'), ph: Q(HUD.boss, '.ph') }, HS = {};
 for (const k of ['gun', 'ts', 'bg', 'gd', 'rw', 'bl']) { const e = Q(HUD.slots, '.' + k); HS[k] = { e, cdn: Q(e, '.cdn'), bar: Q(e, '.bar') }; }
 Object.assign(HS, { bn: Q(HS.bg.e, '.bn'), pips: [...HS.bl.e.querySelectorAll('.pip')], prog: Q(HS.ts.e, '.prog'), hand: Q(HS.ts.e, '.hand') });
+const FRESH = { left: ['bl', 'gd', 'rw', 'ts'], t: 1.2 };   // one after another, once the fight is yours
+function freshTick(dt) {
+  if (!FRESH.left.length || S.mode !== 'fight' || S.dead >= 0 || S.bossTS > 0) return;
+  FRESH.t -= dt; if (FRESH.t > 0) return;
+  const k = FRESH.left.shift(), e = HS[k].e; FRESH.t = 0.7; if (e.style.display === 'none') return;
+  e.classList.add('fresh'); setTimeout(() => e.classList.remove('fresh'), 950);
+}
 const shown = new Map();
 function text(e, t, html) { if (shown.get(e) === t) return; shown.set(e, t); if (html) e.innerHTML = t; else e.textContent = t; }
 const PHP = createHPBar({ heals: false });   // your health: the shared bar, lower left (js/hpbar.js)
 function hudTick(dt) {
   S.hpShown = S.hpShown > S.hp ? Math.max(S.hp, S.hpShown - dt * 30) : S.hp;
-  PHP.update(dt, S.hp, BAL.playerHP);
+  PHP.update(dt, S.hp, BAL.playerHP); freshTick(dt);
   B.hpShown = B.hpShown > B.hp ? Math.max(B.hp, B.hpShown - dt * 260) : B.hp;
   HB.fill.style.transform = `scaleX(${B.hp / BAL.bossHP})`; { const lock = B.state === 'transition' || cloneLock() || B.hidden || !!PLANE || (B.planes < PLANE_ORDER.length && B.hp <= BAL.bossHP * (PLANE_AT(B.planes) - 0.03) + 0.5); HUD.boss.classList.toggle('lock', lock); }
   text(HB.ph, 'PHASE ' + ['I', 'II', 'III'][B.phase - 1]); HB.lag.style.transform = `scaleX(${B.hpShown / BAL.bossHP})`;
@@ -997,7 +1006,7 @@ function bossTick(dt, rdt) {
   if (B.giant) giantTick(dt); if (B.clone) cloneTick(dt);
   BS.update(dt, WT, { open: (B.state === 'attack' || B.state === 'transition' || B.state === 'regen' || B.stagger > 0 || XL.length > 0) && !(B.giant && B.giant.leg !== 'shrink'), p2, flare: B.flare, stagger: B.stagger > 0, state: B.state, deadT: B.state === "dead" && !B.burst ? Math.min(B.t, 2.9) : B.t, intro: S.mode === 'intro' ? S.intro : -1, title: S.mode === 'title' });
   if (B.clone && CLONE.sets.some((f) => f.alive)) { cloneMirror(); BS.coreLight.intensity = 0; }   // (its light would give it away)
-  if (B.stagger > 0) { B.stagger -= dt; if (B.stagger <= 0) showSub('', 0.1); }
+  if (B.stagger > 0) { B.stagger -= dt; if (B.stagger <= 0) { showSub('', 0.1); if (B.phase === 1 && B.state === 'fight' && B.hp <= BAL.bossHP * BAL.phase2At) phase2(); } }   // (its second phase waits until the exposed core has closed)
   // what it does
   B.t += dt;
   if (B.state === 'fight' || (B.state === 'attack' && B.t > B.attackDur)) {
@@ -1021,7 +1030,7 @@ function hurtBoss(dmg, p, part) {
   B.hp = Math.max(floor, B.hp - dmg); hitmark(part === 'core');
   if (part === 'core') { GORE.emit(p, 14, 4); SND.flesh(p, true); SPK.emit(p, 8, 4); } else { SPK.emit(p, 7, 3); SND.ping(p, false); }   // the shell rings; the core bleeds
   if (B.hp <= 0) { bossDie(); return; }
-  if (B.phase === 1 && B.hp <= BAL.bossHP * BAL.phase2At) phase2();
+  if (B.phase === 1 && B.hp <= BAL.bossHP * BAL.phase2At) { if (B.stagger <= 0) phase2(); }
   else if (B.phase === 2 && B.hp <= BAL.bossHP * BAL.phase3At && B.state !== 'transition') phase3();
 }
 // The moment you are back from the last plane (the pool), it mends itself for REGEN.dur s: no attacks, it only heals
@@ -1072,6 +1081,8 @@ function bossTimeStop() {
 }
 function keysClear() { for (const k in keys) keys[k] = false; }
 function bossDie() {
+  if (window.SCF_ENDING) window.SCF_ENDING.won();   // js/endingroute.js: in the save at once, so closing the page during its death does not bring the fight back (user 2026-12-22)
+  if (S.dead >= 0) { S.dead = -1; S.mode = 'fight'; S.hp = Math.max(1, S.hp); showMsg('', '', 0.1); }   // a ball still on its way finished it just after you fell: the win stands, or the fight would start over (user 2026-12-22)
   blinkCancel();
   B.state = 'dead'; B.t = 0; EV.length = 0; clearX(); clearFeathers(); S.end = 0;
   for (const te of WINGS) { te.mode = 'limp'; if (te.dec) { te.dec.kill = true; te.dec = null; } }
@@ -1489,6 +1500,27 @@ function litHit(idx, p) {
     setTimeout(() => { for (const [k, v] of LIT.on) if (v.f === f) LIT.on.delete(k); LIT.face = ''; }, 600);
   }
 }
+// The first time you stop time in front of it (once a save), one whole side of the cube, the one turned most to you, breathes pale blue twice:
+// nine squares laid over that side's small cubes (js/cubeboss.js is not touched). Goes as soon as you have lit something.
+const HINT = { t: -1, k: 0, h: 1, seen: !!(window.SCF_SAVE && window.SCF_SAVE.get('litSeen')), im: new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.35, 0.9, 1.8), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false }), 9) };
+HINT.im.frustumCulled = false; HINT.im.visible = false; HINT.im.renderOrder = 6; scene.add(HINT.im);
+const _hm = new THREE.Matrix4(), _hs = new V3();
+function hintTick(dt) {
+  if (HINT.seen && HINT.t < 0) return;
+  const on = S.ts > 0 && !PLANE && !S.trans && S.mode === 'fight' && !B.hidden && !B.clone && !B.giant && B.state !== 'dead';
+  if (HINT.t < 0) {
+    if (!on) return;
+    HINT.t = 0; HINT.seen = true; try { if (window.SCF_SAVE) window.SCF_SAVE.set('litSeen', true); } catch (e) {}
+    litFrame(); _hs.copy(P.pos).setY(P.pos.y + EYE).sub(BOSS.position); let best = -1;
+    for (let k = 0; k < 3; k++) { const d = FN[k].dot(_hs); if (Math.abs(d) > best) { best = Math.abs(d); HINT.k = k; HINT.h = d > 0 ? 1 : -1; } }
+  }
+  HINT.t += dt; const a = Math.max(0, Math.sin(HINT.t / 1.5 * Math.PI)) ** 2;
+  if (!on || HINT.t > 3 || LIT.on.size) { HINT.t = -1; HINT.im.visible = false; return; }
+  litFrame(); _ln.copy(FN[HINT.k]).multiplyScalar(HINT.h); let i = 0;
+  for (const c of BS.cubes) { if (Math.round(c.home.getComponent(HINT.k)) !== HINT.h || i >= 9) continue;
+    if (!c.docked) continue; const w = _ax.setFromMatrixColumn(c.m, 0).length(); _hm.makeBasis(FN[(HINT.k + 1) % 3], FN[(HINT.k + 2) % 3], _ln).scale(_ax.set(w * 0.94, w * 0.94, 1)).setPosition(_hs.copy(c.pos).addScaledVector(_ln, w * 0.53)); HINT.im.setMatrixAt(i++, _hm); }
+  HINT.im.count = i; HINT.im.instanceMatrix.needsUpdate = true; HINT.im.material.opacity = 0.5 * a; HINT.im.visible = true;
+}
 function litBest() { const cnt = {}; for (const v of LIT.on.values()) cnt[v.f] = (cnt[v.f] || 0) + 1; return Math.max(0, ...Object.values(cnt)); }
 function litTick(dt) {
   if (!(S.ts > 0) && LIT.on.size) LIT.fade += dt * 2.5; else if (S.ts > 0) LIT.fade = 0;
@@ -1840,7 +1872,7 @@ function frame(now) {
     for (const w of waves) waveTick(w, wdt); for (let i = waves.length - 1; i >= 0; i--) if (waves[i].gone) waves.splice(i, 1);
     for (const d of drones) droneTick(d, wdt); for (let i = drones.length - 1; i >= 0; i--) if (drones[i].gone) drones.splice(i, 1);
     for (const b of bolts) boltTick(b, wdt); for (let i = bolts.length - 1; i >= 0; i--) if (bolts[i].gone) bolts.splice(i, 1);
-    litTick(rdt); for (const a of anchors) anchorTick(a, wdt); for (let i = anchors.length - 1; i >= 0; i--) if (anchors[i].gone) anchors.splice(i, 1);
+    litTick(rdt); hintTick(rdt); for (const a of anchors) anchorTick(a, wdt); for (let i = anchors.length - 1; i >= 0; i--) if (anchors[i].gone) anchors.splice(i, 1);
     SPK.tick(wdt); GORE.tick(wdt); DUST.tick(wdt); BLK.tick(rdt);
     planeTick(wdt); transTick(rdt);
     if (!PLANE) arena.tick(wdt, WT, B.phase > 1 ? 1 : 0); else if (PLANE.tick) PLANE.tick(wdt, WT);
@@ -1866,7 +1898,7 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 // a handle for testing from the console
-window.__bossPos = () => BOSS.position.toArray().map((v) => v.toFixed(1)).join(","); window.__R = renderer; window.__SC = scene; window.__boss = { CLONE, PG, P, S, B, anchors, litHit, LIT, canStand, BAL, BS, WINGS, camera, doAttack, startIntro, resetFight, damage, hurtBoss, enterPlane, exitPlane, startTrans, makeX, featherFall, phase2, TP, ME, get PLANE() { return PLANE; }, skip() { S.intro = INTRO_END - 0.01; } };
+window.__bossPos = () => BOSS.position.toArray().map((v) => v.toFixed(1)).join(","); window.__R = renderer; window.__SC = scene; window.__boss = { HINT, CLONE, PG, P, S, B, anchors, litHit, LIT, canStand, BAL, BS, WINGS, camera, doAttack, startIntro, resetFight, damage, hurtBoss, enterPlane, exitPlane, startTrans, makeX, featherFall, phase2, TP, ME, get PLANE() { return PLANE; }, skip() { S.intro = INTRO_END - 0.01; } };
 
 // The same for the arena itself: what only shows up later in the fight (attacks, wings, shields, you from behind) is drawn once behind the
 // loading screen, under the lights the fight really has (a light under something hidden stays out: the number of lights is part of every shader).

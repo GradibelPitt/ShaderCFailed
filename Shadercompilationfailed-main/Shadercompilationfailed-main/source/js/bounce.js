@@ -227,8 +227,8 @@ function ball(x, y, z, r, col) {
 }
 
 // The inflatable rocket: a body turned on a lathe and sewn from eight gores, a red nose, four fins, portholes, standing on a ring.
-// It stands in a room of its own. With the air pump in your hand, E on it pumps it up and you carry it off (SCF_SAVE rocketTaken).
-const rocket = { x: 0, z: 0, r: 0.26, y0: 0.22, y1: 1.56, v0: 0, v1: 0, s0: 0, s1: 0, gone: false };
+// In a room of its own, slumped over with no air in it (rocketAir below). With the air pump in your hand, E on it pumps it up and you carry it off (SCF_SAVE rocketTaken).
+const rocket = { x: 0, z: 0, r: 0.26, y0: 0.22, y1: 1.56, v0: 0, v1: 0, s0: 0, s1: 0, gone: false, ring: 0, pump: -1 };
 function buildRocket(cx, cz) {
   rocket.x = cx; rocket.z = cz; rocket.v0 = nv; rocket.s0 = solids.length;
   const prof = [[0.1, 0.22], [0.16, 0.26], [0.205, 0.33], [0.24, 0.43], [0.257, 0.56], [0.26, 0.7], [0.255, 0.84], [0.24, 0.96], [0.215, 1.07], [0.18, 1.18], [0.18, 1.18], [0.15, 1.27], [0.115, 1.36], [0.078, 1.44], [0.042, 1.51], [0.006, 1.56]];
@@ -254,6 +254,7 @@ function buildRocket(cx, cz) {
     const a = k * Math.PI / 2, dx = Math.sin(a), dz = Math.cos(a);
     ball(cx + dx * 0.195, 0.84, cz + dz * 0.195, 0.085, YEL); ball(cx + dx * 0.232, 0.84, cz + dz * 0.232, 0.062, CYAN);
   }
+  rocket.ring = nv;
   for (let k = 0; k < 8; k++) {   // the ring it stands in
     const a0 = k * Math.PI / 4, a1 = (k + 1) * Math.PI / 4, R = 0.6;
     tube(cx + Math.sin(a0) * R, 0.1, cz + Math.cos(a0) * R, cx + Math.sin(a1) * R, 0.1, cz + Math.cos(a1) * R, 0.11, k & 1 ? YEL : ORA, { capA: 0.5, capB: 0.5, seg: 0.16, rs: 10 });
@@ -817,7 +818,7 @@ function leaveBy(i) {
   if (SOLO || !window.__bounceReturn) {   // nothing outside: the far end of one tube is the far end of the other
     st.port = 1 - i; st.d = Math.max(0, -d); st.vs = -st.vs; st.vu = -st.vu; st.u = -u; st.yaw += Math.PI; fromPort(st); inflate(); entry = st.port; return;
   }
-  on = false; inflate(); if (EQ()) EQ().prompt(null); st.held = Object.keys(keys).filter((k) => keys[k]); for (const k in keys) keys[k] = false;
+  on = false; if (rocket.pump >= 0) { rocket.pump = 4; pumpRocket(0); } inflate(); if (EQ()) EQ().prompt(null); st.held = Object.keys(keys).filter((k) => keys[k]); for (const k in keys) keys[k] = false;
   try { if (AC && AC.state === 'running') AC.suspend(); } catch (e) {}
   canvas.style.display = 'none';
   window.__bounceReturn(st);
@@ -904,7 +905,7 @@ const _rp = new THREE.Vector3();
 function tick(dt) {
   if (keys.ArrowLeft) player.yaw += 1.8 * dt; if (keys.ArrowRight) player.yaw -= 1.8 * dt;
   if (keys.ArrowUp) player.pitch = Math.min(1.5, player.pitch + 1.3 * dt); if (keys.ArrowDown) player.pitch = Math.max(-1.5, player.pitch - 1.3 * dt);
-  updatePlayer(dt); dark = updateAir(dt);
+  updatePlayer(dt); dark = updateAir(dt); pumpRocket(dt);
   let pi = portOf(player.pos); if (pi < 0) return 99;
   let P = ports[pi], d = (player.pos.x - P.hx) * P.dx + (player.pos.z - P.hz) * P.dz;
   if (d < -0.6) { leaveBy(pi); if (!on) return -1; pi = portOf(player.pos); if (pi < 0) return 99; P = ports[pi]; d = (player.pos.x - P.hx) * P.dx + (player.pos.z - P.hz) * P.dz; }
@@ -918,7 +919,7 @@ function frame(now) {
   const d = tick(dt); if (!on) return;
   placeCamera(dt);
   updateGlints(dt);
-  if (EQ()) { if (rocketAimed()) { _rp.set(rocket.x, clamp(camera.position.y + 0.15, 0.5, 1.2), rocket.z).project(camera); EQ().prompt((_rp.x * 0.5 + 0.5) * innerWidth, (-_rp.y * 0.5 + 0.5) * innerHeight); } else EQ().prompt(null); }
+  if (EQ()) { if (rocketAimed()) { _rp.set(rocket.x, 0.42, rocket.z + 0.2).project(camera); EQ().prompt((_rp.x * 0.5 + 0.5) * innerWidth, (-_rp.y * 0.5 + 0.5) * innerHeight); } else EQ().prompt(null); }
   U.uTime.value = time; grade.uniforms.uTime.value = time;
   since += dt; grade.uniforms.uFade.value = Math.max(dark, 1 - sstep(-0.6, -0.05, d), 1 - sstep(0, 0.5, since));   // half a second of black on arrival; dark again as you walk back out past the hand-over point
   if (AC && acOut) acOut.gain.value += (sstep(-0.6, 1.2, d) * 0.9 - acOut.gain.value) * Math.min(1, dt * 6);
@@ -932,16 +933,54 @@ function frame(now) {
 function hideRocket() {
   if (rocket.gone) return; rocket.gone = true;
   for (let v = rocket.v0; v < rocket.v1; v++) { posA[v * 3] = rocket.x; posA[v * 3 + 1] = -3; posA[v * 3 + 2] = rocket.z; }
-  geo.attributes.position.needsUpdate = true; try { bvh.refit(); } catch (e) {}
+  geo.attributes.position.clearUpdateRanges(); geo.attributes.position.needsUpdate = true; try { bvh.refit(); } catch (e) {}
   for (let i = rocket.s0; i < rocket.s1; i++) { solids[i].y1 = -1; solids[i].y0 = -2; }
+}
+// How much air is in it: 1 as it was built (and lit), 0 an empty skin. Its spine buckles just over the nozzle and folds down sideways to the door
+// (+z), so the nose lies across the ring; the skin goes flat, spreads and creases; the fins hang. Only its own part of the mesh changes.
+let _rk = null;
+function rocketAir(k) {
+  if (rocket.gone) return;
+  const v0 = rocket.v0, n = rocket.ring - v0, P = geo.attributes.position, N = geo.attributes.normal;
+  if (!_rk) { const tri = []; for (let i = 0; i < GI.length; i += 3) if (GI[i] >= v0 && GI[i] < rocket.ring) tri.push(GI[i], GI[i + 1], GI[i + 2]); _rk = { p: posA.slice(v0 * 3, rocket.ring * 3), n: norA.slice(v0 * 3, rocket.ring * 3), tri, sp: new Float32Array(65 * 3) }; }
+  if (k >= 1) { posA.set(_rk.p, v0 * 3); norA.set(_rk.n, v0 * 3); }
+  else {
+    const e = 1 - k, Y0 = 0.08, LEN = 1.48, sp = _rk.sp; let z = 0, y = Y0;   // the spine: [z, y, how far over it leans] at 64 steps up it
+    for (let i = 0; i <= 64; i++) { const s = i / 64, a = e * (1.86 * sstep(0.04, 0.4, s) - 0.12 * Math.sin(s * 15)); sp[i * 3] = z; sp[i * 3 + 1] = y; sp[i * 3 + 2] = a; const d = LEN / 64 * (1 - 0.36 * e); z += Math.sin(a) * d; y += Math.cos(a) * d; }
+    for (let v = 0; v < n; v++) {
+      const dx = _rk.p[v * 3] - rocket.x, y1 = _rk.p[v * 3 + 1], dz = _rk.p[v * 3 + 2] - rocket.z, s = clamp((y1 - Y0) / LEN, 0, 1), i = Math.min(63, Math.floor(s * 64)), f = s * 64 - i, o = i * 3;
+      const a = sp[o + 2] + (sp[o + 5] - sp[o + 2]) * f, low = sstep(0, 0.3, s), rad = Math.hypot(dx, dz), th = Math.atan2(dx, dz);
+      const cr = e * low * (0.02 * Math.sin(s * 47 + 3 * Math.sin(th * 2)) + 0.014 * Math.sin(th * 7 + s * 23)), w = dz * (1 - 0.68 * e * low) + (dz < 0 ? -cr : cr * 0.5);
+      const yy = sp[o + 1] + (sp[o + 4] - sp[o + 1]) * f - Math.sin(a) * w - e * Math.max(0, rad - 0.2) * 0.35;
+      posA[(v0 + v) * 3] = rocket.x + dx * (1 + 0.3 * e * low) + e * 0.03 * Math.sin(s * 9);
+      posA[(v0 + v) * 3 + 1] = Math.max(0.03 + 0.01 * rad, yy);
+      posA[(v0 + v) * 3 + 2] = rocket.z + sp[o] + (sp[o + 3] - sp[o]) * f + Math.cos(a) * w;
+    }
+    norA.fill(0, v0 * 3, rocket.ring * 3); const t = _rk.tri;
+    for (let q = 0; q < t.length; q += 3) {
+      const A = t[q] * 3, B = t[q + 1] * 3, D = t[q + 2] * 3, ux = posA[B] - posA[A], uy = posA[B + 1] - posA[A + 1], uz = posA[B + 2] - posA[A + 2], vx = posA[D] - posA[A], vy = posA[D + 1] - posA[A + 1], vz = posA[D + 2] - posA[A + 2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      for (let c = 0; c < 3; c++) { const O = t[q + c] * 3; norA[O] += nx; norA[O + 1] += ny; norA[O + 2] += nz; }
+    }
+    for (let v = v0 * 3; v < rocket.ring * 3; v += 3) { const l = Math.hypot(norA[v], norA[v + 1], norA[v + 2]) || 1; norA[v] /= l; norA[v + 1] /= l; norA[v + 2] /= l; }
+  }
+  for (const at of [P, N]) { at.clearUpdateRanges(); at.addUpdateRange(v0 * 3, n * 3); at.needsUpdate = true; }   // (only this stretch goes to the graphics card)
+}
+// the pump's four strokes (whoosh) fill it, then it is yours
+function pumpRocket(dt) {
+  if (rocket.pump < 0) return; rocket.pump += dt / 0.32;
+  const u = Math.min(4, rocket.pump), i = Math.floor(u), k = (i + sstep(0, 0.75, u - i)) / 4;
+  if (u < 4) { rocketAir(k * 0.999); return; }
+  rocket.pump = -1; hideRocket(); SV().set('rocketTaken', true); const E = EQ();
+  if (E) { E.add('rocket', { at: { x: rocket.x, y: (rocket.y0 + rocket.y1) / 2, z: rocket.z }, camera }); E.say('You pump the rocket up. It is light enough to carry.', 3.5); }
 }
 const SV = () => window.SCF_SAVE || { get: () => undefined, set() {} };
 const EQ = () => window.Equip;
 // E: the rocket, if you are looking at it (the air pump is only for that: it does nothing for the castle, which still comes down)
 function rocketAimed() {
-  if (rocket.gone) return false; const c = camera.position; camera.getWorldDirection(_rd);
+  if (rocket.gone || rocket.pump >= 0) return false; const c = camera.position; camera.getWorldDirection(_rd);
   const dx = rocket.x - c.x, dz = rocket.z - c.z, dh = Math.hypot(dx, dz); if (dh > 1.25) return false;
-  const dy = clamp(c.y, rocket.y0, rocket.y1 - 0.2) - c.y, d = Math.hypot(dx, dy, dz) || 1;
+  const dy = clamp(c.y, rocket.y0, 0.4) - c.y, d = Math.hypot(dx, dy, dz) || 1;
   return (dx * _rd.x + dy * _rd.y + dz * _rd.z) / d > 0.55;
 }
 const _rd = new THREE.Vector3();
@@ -953,7 +992,7 @@ function whoosh() {   // air going in: the pump's strokes
 function useE() {
   const E = EQ(), sel = E ? E.sel() : null;
   if (rocketAimed()) {
-    if (sel === 'pump' || (E && E.holding && E.holding('pump'))) { whoosh(); hideRocket(); SV().set('rocketTaken', true); if (E) { E.add('rocket', { at: { x: rocket.x, y: (rocket.y0 + rocket.y1) / 2, z: rocket.z }, camera }); E.say('You pump the rocket up. It is light enough to carry.', 3.5); } }
+    if (sel === 'pump' || (E && E.holding && E.holding('pump'))) { whoosh(); rocket.pump = 0; }
     else if (E && E.has('pump')) E.say('It needs air.  (Scroll to the air pump.)', 3);
     else if (E) E.say('It needs air.', 2.5);
     return;
@@ -1012,6 +1051,7 @@ window.__bounce = { player, camera, keys, ports, solids, lamps, grade, U, rocket
   sim(sec) { for (let t = 0; t < sec && on; t += 1 / 60) tick(1 / 60); const p = player.pos; return [+p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2), +player.yaw.toFixed(2)]; } };
 (async () => {
   await light();
+  rocketAir(0); try { bvh.refit(); } catch (e) {}   // (after its light is worked out: that is kept from one visit to the next, for the shapes as they were built)
   const cubeRT = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType }), pm = new THREE.PMREMGenerator(renderer);
   stage.environment = pm.fromCubemap(cubeRT.texture).texture;   // still black, so it adds nothing: the shaders are built once with a reflection in, not once without and again with
   await warmShaders(renderer, stage, camera);   // first, a few at a time: the picture below then draws without stalling the page

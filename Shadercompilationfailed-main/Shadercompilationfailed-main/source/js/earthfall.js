@@ -51,15 +51,17 @@ const bump = (t, a, b, c, d) => smooth((t - a) / (b - a)) * (1 - smooth((t - c) 
 function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 
 /* ---------------- when things happen (seconds) ---------------- */
-const T_MIS = 15.6, MIS_DUR = 1.9;        // the missile comes in; it takes this long to reach the Earth
+// (2026-12-22: cut from 58.5 s to 45 s, out of the quiet before the missile, the wait for the wave and the gaps between the pieces in the
+// hall; the hit itself and the first seconds of the fire run as they did)
+const T_MIS = 9.6, MIS_DUR = 1.9;        // the missile comes in; it takes this long to reach the Earth
 const T_IMP = T_MIS + MIS_DUR;            // it hits
-const T_WAVE = T_IMP + 6.0;               // the red wave sets out from the Earth
-const T_HIT = T_IMP + 12.4;               // the wave reaches the pod: thrown round
+const T_WAVE = T_IMP + 5.0;               // the red wave sets out from the Earth
+const T_HIT = T_IMP + 10.6;               // the wave reaches the pod: thrown round
 const T_SWAP = T_HIT + 0.55;              // (in the white of it) the view is the station's from here on
-const B_LEN = 24.5;                       // the flight back in, up to the last piece hitting the pod
+const B_LEN = 19;                         // the flight back in, up to the last piece hitting the pod
 const T_CRASH = T_SWAP + B_LEN;
 const T_END = T_CRASH + 3.6;              // black, held; then the grass
-const SHOT1 = 5.2, SHOT2 = 10.6, SHOT3 = 15.0, FINAL0 = 19.5;   // (seconds after T_SWAP) when each lot of pieces comes in at the roof; when the last one starts in
+const SHOT1 = 3.2, SHOT2 = 7.4, SHOT3 = 11.5, FINAL0 = 15;   // (seconds after T_SWAP) when each lot of pieces comes in at the roof; when the last one starts in
 
 /* ---------------- the hall's measures (metres), as in js/bossplane_moon.js ---------------- */
 const XL = -4300, XR = 4800, TOPY = 11800;
@@ -709,8 +711,8 @@ export function playEarthfall(opts = {}) {
     // 1: ahead and to the left, through the roof where it comes down to the floor; it lands in the pod's way, a long way ahead
     podHall(SHOT1 + 2.4, p); makeShot(SHOT1, 2300, podHall(SHOT1, _a).z + 5200, new V3(p.x - 420, 0, p.z + 2500), 1500, 430, 11, true);
     // 2: two, down through the great tear overhead; the pod tips back to watch. The second goes past close
-    podHall(SHOT2, p); makeShot(SHOT2, 7600, p.z + 4500, new V3(p.x - 900, 0, p.z + 3300), 1550, 380, 23, false);
-    podHall(SHOT2 + 5.0, p); makeShot(SHOT2 + 0.7, 6800, podHall(SHOT2, _a).z + 5600, new V3(p.x - 190, p.y + 70, p.z), 1500, 150, 37, false);
+    podHall(SHOT2, p); makeShot(SHOT2, 7600, p.z + 4500, new V3(p.x - 900, 0, p.z + 3800), 1550, 380, 23, false);
+    podHall(SHOT2 + 4.75, p); makeShot(SHOT2 + 0.7, 6800, podHall(SHOT2, _a).z + 5600, new V3(p.x - 190, p.y + 70, p.z), 1500, 150, 37, false);
     // 3: through the roof again, nearer: a long slice, down close ahead
     podHall(SHOT3 + 2.3, p); makeShot(SHOT3, 2000, podHall(SHOT3, _a).z + 3800, new V3(p.x + 330, 0, p.z + 1100), 1450, 520, 51, true);
   }
@@ -882,11 +884,11 @@ export function playEarthfall(opts = {}) {
     const hall = tb >= 0;
     if (hall !== inHall) { inHall = hall; sky.visible = !hall; plane.root.visible = hall; hallG.visible = hall; moonG.visible = !hall; if (hall) plane.enter(); else plane.exit(); camera.far = hall ? 3e5 : 2.6e6; camera.updateProjectionMatrix(); }
     /* ----- the pod: where, and which way it points ----- */
-    let yaw = 0.025 * Math.sin(t * 0.17), pitch = lerp(-0.42, 0.07, smooth((t - 1.2) / 8.6)) + 0.012 * Math.sin(t * 0.31), roll = 0.03 * Math.sin(t * 0.23 + 1);
+    let yaw = 0.025 * Math.sin(t * 0.17), pitch = lerp(-0.42, 0.07, smooth((t - 1.0) / 6.4)) + 0.012 * Math.sin(t * 0.31), roll = 0.03 * Math.sin(t * 0.23 + 1);
     if (t >= T_HIT) { const k = clamp((t - T_HIT) / 3.4, 0, 1), e = 1 - Math.pow(1 - k, 4); yaw += Math.PI * e; roll += 0.8 * (1 - k) * (1 - k) * Math.sin(k * 9); pitch -= 0.22 * Math.sin(k * Math.PI) * (1 - k); }
     if (hall) {
       podHall(tb, podH); podPos.copy(podH).sub(H0);
-      pitch += -0.05 * smooth(tb / 4) + 0.52 * bump(tb, SHOT2 - 2.0, SHOT2 - 0.4, SHOT2 + 2.6, SHOT2 + 4.2) + 0.12 * bump(tb, SHOT3 - 1.5, SHOT3 - 0.3, SHOT3 + 1.2, SHOT3 + 2.6);
+      pitch += -0.05 * smooth(tb / 4) + 0.52 * bump(tb, SHOT2 - 1.3, SHOT2 - 0.1, SHOT2 + 2.6, SHOT2 + 4.2) + 0.12 * bump(tb, SHOT3 - 1.5, SHOT3 - 0.3, SHOT3 + 1.2, SHOT3 + 2.6);
       yaw += 0.2 * bump(tb, SHOT1 - 1.8, SHOT1 - 0.3, SHOT1 + 1.2, SHOT1 + 3.2) + 0.3 * bump(tb, SHOT3 - 1.8, SHOT3 - 0.3, SHOT3 + 0.8, SHOT3 + 2.6);
       const k = smooth((tb - FINAL0 - 0.3) / 1.8);   // and it turns to face the last one
       yaw = lerp(yaw, Math.PI + Math.atan2(FIN_DIR.x, FIN_DIR.z), k); pitch = lerp(pitch, Math.asin(FIN_DIR.y), k); roll *= 1 - k;
@@ -909,7 +911,7 @@ export function playEarthfall(opts = {}) {
     const blastK = boom > 0 ? 3.2 * Math.exp(-boom * 2.6) + 0.55 * Math.exp(-boom / 3.5) * smooth(boom / 0.3) : 0;
     GU.uBlast.value = hall ? 0 : blastK * 0.5; blastL.intensity = hall ? 0 : blastK * 1.6; blastL.color.setRGB(1, lerp(0.86, 0.55, smooth(boom / 2)), lerp(0.70, 0.25, smooth(boom / 2)));
     SU.uBoom.value = boom > 0 ? boom : -1;
-    SU.uRed.value = smooth((boom - 9) / 4);
+    SU.uRed.value = smooth((boom - 7.4) / 3.5);
     SU.uShock.value = t > T_WAVE ? 0.25 + Math.pow((t - T_WAVE) / (T_HIT - T_WAVE), 2.2) * 3.2 : 0;
     { const k = (t - T_MIS) / MIS_DUR;
       if (k > 0 && k < 1.04) { MIS_B.copy(SU.uC.value).addScaledVector(SU.uHit.value, 6371).normalize(); const e = 1 - Math.pow(1 - Math.min(k, 1), 2.6), e0 = 1 - Math.pow(1 - clamp(k - 0.17, 0, 1), 2.6);
@@ -975,6 +977,7 @@ export function playEarthfall(opts = {}) {
   function finish() {
     if (ended) return; ended = true;
     if (opts.onEnd) { stop(); opts.onEnd(); return; }
+    try { const SV = window.SCF_SAVE; if (SV) { const mark = (k, v) => (SV.keep ? SV.keep(k, v) : SV.set(k, v)); mark('earthfall', true); mark('kernelDown', false); if (SV.get('scene') === 'earthfall') SV.set('scene', 'hub'); } } catch (e) {}   // seen to the end: from here on the world is red and broken until THE KERNEL is beaten (js/save.js SCF_RUIN), however this page was opened, Admin > Scenes included (user 2026-12-22)
     cancelAnimationFrame(raf);   // (the black stays up over the page until the hall has taken its place)
     if (typeof window.scfGo === 'function') window.scfGo('hub.html#wake', { bg: '#000' }); else location.href = 'hub.html#wake';
   }

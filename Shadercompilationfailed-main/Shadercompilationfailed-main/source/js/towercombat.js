@@ -633,7 +633,7 @@ export function initCombat(T) {
     T.respawn();
     for (const d of drones) { scene.remove(d.g); if (d.snd) d.snd.stop(); } drones.length = 0;
     for (const b of bolts) scene.remove(b.m); bolts.length = 0;
-    S.lift = null; LAMP.visible = false; S.mag = MAG; S.reload = -1; S.slideLock = false; showAmmo();
+    S.lift = null; S.wave = 0; LAMP.visible = false; S.mag = MAG; S.reload = -1; S.slideLock = false; showAmmo();   // (wave: dying does not make the next try a bigger one)
   }
 
   /* ================= input ================= */
@@ -656,6 +656,13 @@ export function initCombat(T) {
     if (e.code === 'KeyE') { const w = what(); if (w === 'gun') take(); else if (w === 'lift') callLift(P.k); }
   });
   function give() { S.has = true; GROUND.g.visible = false; S.draw = 0; S.mag = MAG; XH.style.display = 'block'; AMMO.style.display = 'block'; showAmmo(); pages(); if (window.Equip) window.Equip.refresh(); }
+  // the first time you hold it (once per save): which button does what; waits for the loading screen
+  function gunTip() {
+    if (HOOK.deep && HOOK.deep.on) { S.tipped = true; return; }
+    if (window.SCF_LOADING && window.SCF_LOADING.active) return;
+    S.tipped = true; const V = window.SCF_SAVE; if (!window.SCF_OBJ || !window.SCF_OBJ.tip || (V && V.get('tipGun'))) return;
+    if (V) V.set('tipGun', 1); window.SCF_OBJ.tip('Tips', [['LMB', 'Shoot'], ['RMB', 'Aim']], 8000);
+  }
   function take() {
     const done = () => { S.has = true; S.draw = 0; S.mag = MAG; XH.style.display = 'block'; AMMO.style.display = 'block'; showAmmo(); pages(); if (window.Equip) window.Equip.refresh(); };
     SND.pickup(); if (window.SCF_INSPECT) { S.lifting = true; window.SCF_INSPECT.pickup('pistol', { from: GROUND.g, camera, onTaken: () => { S.lifting = false; done(); } }); GROUND.g.visible = false; } else { GROUND.g.visible = false; done(); }   // up close first (js/inspect.js), then into your hands
@@ -716,6 +723,7 @@ export function initCombat(T) {
     const live = !INTRO.on;
     // out of the pod: the pistol is already in your hand (nothing to pick up)
     if (live && !S.has) give();
+    if (live && S.has && !S.tipped) gunTip();
     // being dead: dark, then awake by the pod again
     if (S.dead >= 0) { S.dead += dt; T.grade.uniforms.uDead.value = ease(S.dead / 1.1); if (S.dead > 2.6) respawn(); }
     else T.grade.uniforms.uDead.value = Math.max(0, T.grade.uniforms.uDead.value - dt * 0.8);

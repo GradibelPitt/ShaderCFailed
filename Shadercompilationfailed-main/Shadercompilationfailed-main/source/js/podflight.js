@@ -26,11 +26,16 @@ const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
 // the pad, in the relay's own units (its group is scaled; SS turns them into metres)
 const PAD_X = 40, PAD_Z = 0, TOP_Y = 2200, PAD_Y = 2620, PAD_R = 30, STOP_H = 20, RING_R = 26;
-// the relay's body for knocking into, in its own units: the tower (a column), the broken ring (a fat torus), the pad
-const COL_R = 310, COL_Y0 = -2600, RING_RR = 2000, RING_Y = 300, RING_A = 390, RING_B = 300;
+// the relay's body for knocking into, in its own units: the tower (a column, and the slimmer block at its top, which stands off to one
+// side under the pad), the broken ring (a fat torus, open between its two ends: RING_G0 to one side of +x, RING_G1 to the other), the pad
+const COL_R = 310, COL_Y0 = -2600, COL_Y1 = 1640, TOP_R = 200, RING_G0 = 0.535, RING_G1 = 0.625, RING_RR = 2000, RING_Y = 300, RING_A = 390, RING_B = 300;
 // docking: how close to the middle of the ring (m), how slow against it (m/s), how long held (s)
 const DOCK_D = 70, DOCK_V = 15, DOCK_HOLD = 0.5;   // (made wide on purpose, 2026-12-08: the user found the first, tight one too fiddly)
 const ACC = 34, BRAKE = 140, BOOST_ACC = 420, CRUISE = 160, BOOST_MAX = 2600, ROT = 1.25, ROLL = 1.4;
+// Far from the relay (user 2026-12-22: round the Moon in minutes, not half an hour): past FAR_D the top speed on boost climbs with the
+// distance, FAR_K m/s for every metre farther out, up to FAR_MAX; the thrust and the brake grow with it, so the pod turns and stops as
+// briskly as it does near home. Within FAR_D of the relay (the station, the gantry, the whole way to the dock) nothing is different.
+const FAR_D = 200000, FAR_K = 0.03, FAR_MAX = 30000;
 
 export function initPod(ctx) {
   const { scene, camera, canvas, megas } = ctx;
@@ -38,6 +43,7 @@ export function initPod(ctx) {
   const SAVE = window.SCF_SAVE || { get: () => undefined, set() {} };
   const sat = megas[0].g, SS = sat.scale.x;
   const POD = { active: false, phase: 'off', onDock: null };
+  const farMax = (d) => ctx.planet ? Math.min(FAR_MAX, BOOST_MAX + Math.max(0, d - FAR_D) * FAR_K) : BOOST_MAX;   // top speed at d metres from the relay (only with the whole Moon to fly round)
 
   /* ---------------- the docking pad on the relay ---------------- */
   const padG = new THREE.Group(); sat.add(padG);
@@ -222,17 +228,20 @@ export function initPod(ctx) {
     const p = _v.copy(S.pos).applyMatrix4(_inv), R = 2.2 / SS;
     let n = null, pen = 0;
     // the tower
-    if (p.y > COL_Y0 - R && p.y < TOP_Y + R) {
-      const d = Math.hypot(p.x, p.z);
-      if (d < COL_R + R) {
-        const pr = COL_R + R - d, pt = TOP_Y + R - p.y, pb = p.y - (COL_Y0 - R);
-        if (pt < pr && pt < pb) { n = _r.set(0, 1, 0); pen = pt; } else if (pb < pr) { n = _r.set(0, -1, 0); pen = pb; } else { n = _r.set(p.x / (d || 1), 0, p.z / (d || 1)); pen = pr; }
+    for (const [cx, cr, y0, y1] of [[PAD_X, TOP_R, COL_Y1, TOP_Y], [0, COL_R, COL_Y0, COL_Y1]]) {
+      if (n || p.y <= y0 - R || p.y >= y1 + R) continue;
+      const dx = p.x - cx, d = Math.hypot(dx, p.z);
+      if (d < cr + R) {
+        const pr = cr + R - d, pt = y1 + R - p.y, pb = y0 === COL_Y0 ? p.y - (y0 - R) : 1e9;
+        if (pt < pr && pt < pb) { n = _r.set(0, 1, 0); pen = pt; } else if (pb < pr) { n = _r.set(0, -1, 0); pen = pb; } else { n = _r.set(dx / (d || 1), 0, p.z / (d || 1)); pen = pr; }
       }
     }
     // the ring
     if (!n) {
       const rad = Math.hypot(p.x, p.z), dr = rad - RING_RR, dy = p.y - RING_Y, A = RING_A + R, B = RING_B + R, e = Math.hypot(dr / A, dy / B);
-      if (e < 1) { const gx = dr / (A * A), gy = dy / (B * B), gl = Math.hypot(gx, gy) || 1; n = _r.set(p.x / (rad || 1) * gx / gl, gy / gl, p.z / (rad || 1) * gx / gl); pen = (1 - e) * Math.min(A, B); }
+      const a = Math.atan2(p.z, p.x), pg = (a > 0 ? a - RING_G0 : -a - RING_G1) * rad + R;   // how far past the nearer end of it, along the ring (below 0: in the gap)
+      if (e < 1 && pg > 0) { const gx = dr / (A * A), gy = dy / (B * B), gl = Math.hypot(gx, gy) || 1; n = _r.set(p.x / (rad || 1) * gx / gl, gy / gl, p.z / (rad || 1) * gx / gl); pen = (1 - e) * Math.min(A, B);
+        if (pg < pen) { const k = a > 0 ? 1 : -1; n = _r.set(k * Math.sin(a), 0, -k * Math.cos(a)); pen = pg; } }   // (at an end: out into the gap)
     }
     // the pad and its pylon
     if (!n) {
@@ -283,12 +292,13 @@ export function initPod(ctx) {
       if (S.auto) autopilot(dt);
       else {
       const rv = relVel(_w), rs = rv.length();
-      const boostCap = clamp(dist * 0.12, 60, BOOST_MAX), canBoost = boostCap > CRUISE * 1.05;
-      _v.set(sd * ACC, up * ACC, -fw * (boost && canBoost ? BOOST_ACC : ACC)).applyQuaternion(S.q);
+      const top = farMax(dist), farK = top / BOOST_MAX;   // (farK: 1 anywhere near home)
+      const boostCap = clamp(dist * 0.12, 60, top), canBoost = boostCap > CRUISE * 1.05;
+      _v.set(sd * ACC, up * ACC, -fw * (boost && canBoost ? BOOST_ACC * farK : ACC)).applyQuaternion(S.q);
       S.vel.addScaledVector(_v, dt);
       const anyIn = fw || sd || up;
-      if (brake && rs > 0.01) S.vel.addScaledVector(rv, -Math.min(1, BRAKE * dt / rs));
-      else if (!anyIn && rs < CRUISE * 1.2) S.vel.addScaledVector(rv, -(1 - Math.exp(-0.22 * dt)));   // the flight computer settles you against the relay
+      if (brake && rs > 0.01) S.vel.addScaledVector(rv, -Math.min(1, BRAKE * farK * dt / rs));
+      else if (!anyIn) S.vel.addScaledVector(rv, -(1 - Math.exp(-0.22 * dt)));   // the flight computer settles you against the relay, from any speed (user 2026-12-22: it only did below cruise, so letting go never stopped you)
       // a top speed against the relay: cruise without boost; with it, more the farther out you are (it closes down as you come in,
       // so you cannot ram the relay at full speed). Let go of boost and the pod eases back down toward cruise.
       relVel(_w); const rs2 = _w.length(), lim = boost && canBoost ? boostCap : Math.max(CRUISE, Math.min(rs2, boostCap));
@@ -359,10 +369,11 @@ export function initPod(ctx) {
     apW.applyMatrix4(sat.matrixWorld);
     apD.copy(apW).sub(S.pos); const L = apD.length(); if (L > 1e-3) apD.divideScalar(L);
     if (ctx.planet) ctx.planet.around(S.pos, apW, apD);   // (from the Moon's far side: over its edge, not through it)
-    const vDes = S.apStage === 0 ? Math.min(BOOST_MAX, Math.max(150, Math.sqrt(2 * 90 * L)))
+    const top = farMax(S.pos.distanceTo(dockW)), farK = top / BOOST_MAX;   // (far out it flies as fast as you may, and turns and slows in step)
+    const vDes = S.apStage === 0 ? Math.min(top, Math.max(150, Math.sqrt(2 * 90 * farK * L)))
       : S.apStage === 1 ? Math.min(900, Math.sqrt(2 * 35 * L)) : Math.min(60, Math.sqrt(2 * 8 * L), L * 0.8);
     const rv = relVel(_w); _r.copy(apD).multiplyScalar(vDes).sub(rv);   // the change of speed wanted
-    const need = _r.length(), aMax = S.apStage === 0 ? 260 : 90;
+    const need = _r.length(), aMax = S.apStage === 0 ? 260 * farK : 90;
     if (need > 1e-4) S.vel.addScaledVector(_r, Math.min(1, aMax * dt / need));
     // face the way it goes (keeping the pod's own up, so it never flips over)
     if (L > 5) { apUp.set(0, 1, 0).applyQuaternion(S.q); if (Math.abs(apUp.dot(apD)) > 0.98) apUp.set(0, 0, 1).applyQuaternion(S.q);

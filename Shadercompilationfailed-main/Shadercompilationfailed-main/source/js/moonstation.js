@@ -1643,7 +1643,8 @@ function walkClamp(pos, m) {
 // The hall is far too big to walk, so by the door there is something to drive, absurdly fast. E to get in (and out,
 // once it has stopped; F hides the car's body, and brings it back). W to go, S to brake (and back up), A/D to steer, Space for the hand brake. Flat out it does about 160 m/s,
 // so the light at the far end is a bit over a minute away. It stops dead at the walls.
-const CAR = { x: DOOR.x + 7, z: ZB - 10, yaw: 0, v: 0, steer: 0, sv: 0, yr: 0, on: false, g: new THREE.Group(), hintT: 0, fov: 72, roll: 0, wheels: [], hide: null, keep: [], bare: false, pT: null, tipT: 0 };
+// It is parked ahead and to the right of where you arrive, in your first view but clear of the Earth.
+const CAR = { x: DOOR.x + 6, z: ZB - 23, yaw: 0, v: 0, steer: 0, sv: 0, yr: 0, on: false, g: new THREE.Group(), hintT: 0, fov: 72, roll: 0, wheels: [], hide: null, keep: [], bare: false, pT: null, tipT: 0 };
 // bare: the car hidden while you drive (F), nothing of it left in view, so the floor streams past uncovered; pT: a pitch the view eases to
 const CAR_MAX = 160, CAR_ACC = 75, SEAT = [0.0, 1.62, 0.6], BUS = { hw: 0.75, hl: 1.55 };
 // It is an airport baggage tug, done as close to the real thing as I can: a white steel body with a blue stripe and rounded edges, a big

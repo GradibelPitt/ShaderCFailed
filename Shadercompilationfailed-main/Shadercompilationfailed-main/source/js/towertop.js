@@ -47,7 +47,7 @@ function run01(t, T, ta, td) {
 
 /* ---------------- measures (metres) ---------------- */
 const ROOF_R = 40.2, WALK_R = 38.9, EYE = 1.62;
-const LIFT = { x: 0, z: 12, from: -150, T: 27, half: 1.8 };   // the shaft, where the lift comes up from, how long it takes
+const LIFT = { x: 0, z: 12, from: -77, T: 16, half: 1.8 };   // the shaft, where the lift comes up from, how long it takes
 const CAR_A = new V3(0, 0, -46.5), CAR_B = new V3(0, 30, -1416), HANG = 3.8;   // the car's floor at each end
 const SPIRE = { x: 0, z: -1500, r: 70, top: 900, cube: 1010 };
 const DECK_Y = 30, DOOR_Z = -1429;
@@ -221,10 +221,10 @@ const NEON = [[1.0, 0.10, 0.07], [1.0, 0.12, 0.55], [0.10, 0.85, 1.0], [1.0, 0.5
   const shipWay = (z, size) => Math.abs(z + 490) < size + 52;   // (where the big machine comes over the line, everything stays low)
   for (const s of [0.44, 0.54, 0.75, 0.81]) {   // first the left swing, then the right: a tower each side, the bridges strung between them (see the bridges)
     const pair = []; for (const side of [1, -1]) { const a = along(s, side, 15, 34);
-      const t = { x: a.x, z: a.z, r: 34, top: a.y + 300 + (side > 0 ? 90 : 0), win: 1, wa: Math.atan2(a.pz - a.z, a.px - a.x), side, gate: true }; TOWERS.push(t); BESIDE.push(t); pair.push(t); }
+      const t = { x: a.x, z: a.z, r: 34, top: a.y + (side < 0 ? 300 : s < 0.6 ? 165 : 390), win: 1, wa: Math.atan2(a.pz - a.z, a.px - a.x), side, gate: true }; TOWERS.push(t); BESIDE.push(t); pair.push(t); }
     GATES.push({ s, pair });
   }
-  for (const [s, side, gap, rad, over] of [[0.085, 1, 20, 28, 40], [0.16, -1, 24, 36, 64], [0.255, 1, 18, 30, 22], [0.37, -1, 22, 34, 70], [0.45, 1, 26, 40, 36],
+  for (const [s, side, gap, rad, over] of [[0.085, 1, 20, 28, 40], [0.16, -1, 24, 36, -18], [0.255, 1, 18, 30, 22], [0.37, -1, 22, 34, 70], [0.45, 1, 26, 40, 36],
     [0.56, -1, 18, 30, 48], [0.645, 1, 22, 38, 76], [0.735, -1, 20, 32, 30], [0.83, 1, 24, 36, 58], [0.9, -1, 26, 34, 44]]) {
     const rr = rad * 1.5, a = along(s, side, gap, rr); if (TOWERS.some((t) => Math.hypot(t.x - a.x, t.z - a.z) < t.r + rr + 10)) continue;
     let top = a.y + 150 + over * 3.2; if (shipWay(a.z, rr)) top = Math.min(top, -12);
@@ -1185,7 +1185,7 @@ const hemi = new THREE.HemisphereLight(0x7a4a4c, 0x4a1410, 1.1); scene.add(hemi)
 const lampRoof = new THREE.PointLight(0xff9a80, 240, 60, 1.6); lampRoof.position.set(26, 17.5, 14); scene.add(lampRoof);   // (a floodlight up the mast)
 const flashLight = new THREE.DirectionalLight(0xffc4b8, 0); scene.add(flashLight); scene.add(flashLight.target);
 const lampLift = new THREE.PointLight(0xffd6a8, 0, 9, 2); scene.add(lampLift);
-const lampStation = new THREE.PointLight(0xff8a6a, 24, 26, 2); lampStation.position.set(0, 4.2, -44); scene.add(lampStation);
+const lampStation = new THREE.PointLight(0xffa268, 48, 26, 2); lampStation.position.set(0, 4.2, -44); scene.add(lampStation);
 const lampCar = new THREE.PointLight(0xffb0a0, 2.4, 4.5, 2); scene.add(lampCar);
 const lampDeck = new THREE.PointLight(0xffc8bc, 22, 40, 2); lampDeck.position.set(0, DECK_Y + 7, DOOR_Z + 8); scene.add(lampDeck);
 
@@ -1198,6 +1198,7 @@ const MAT = {
   glass: new THREE.MeshStandardMaterial({ color: 0x8090a0, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide }),
   red: new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 0.35, 0.15), toneMapped: false }),
   warm: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 3.2, 2.3), toneMapped: false }),
+  amber: new THREE.MeshBasicMaterial({ color: new THREE.Color(3.4, 1.7, 0.7), toneMapped: false }),
   cold: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 0.78, 0.68), toneMapped: false }),
   concrete: new THREE.MeshStandardMaterial({ color: 0x2a2826, roughness: 0.9, metalness: 0.0 }),
 };
@@ -1313,6 +1314,7 @@ const GATE = LIFTG.getObjectByName('gate');
     const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.4, 16), MAT.dark); hub.position.set(0, HANG, -40.5); scene.add(hub);   // its hub,
     box(0.18, 6.375 - HANG, 0.18, MAT.dark, 0, (6.375 + HANG) / 2, -40.5); box(0.7, 0.12, 0.7, MAT.dark, 0, 6.32, -40.5); }   // the shaft it turns on, down from the roof
   box(0.6, 0.12, 0.3, MAT.warm, 0, 6.3, -44);
+  for (const sx of [-2.4, 2.4]) box(0.24, 0.5, 0.1, MAT.amber, sx, 5.35, -39.0);   // a lamp on each near post, to be seen from the lift
   const sign = textPlate([{ t: 'CABLE 07', s: 0.42 }, { t: 'SPIRE  1.4 KM', s: 0.26, w: 400 }], 2.4, 0.8, { emi: 0.5 }); sign.position.set(0, 5.4, -39.75); scene.add(sign);
   box(2.5, 0.9, 0.05, MAT.dark, 0, 5.4, -39.81);                         // its back,
   for (const sx of [-0.9, 0.9]) box(0.04, 0.6, 0.04, MAT.steel, sx, 6.075, -39.81);   // and the rods it hangs from
@@ -1675,7 +1677,7 @@ function fogify(m) {
 // the roof: plates of something dark with seams between them, water standing in the low places, rings where the drops land
 const ROOF_SLAB = scene.getObjectByName('roofSlab');
 ROOF_SLAB.material = new THREE.ShaderMaterial({ uniforms: { ...U,
-  uLamp: { value: [new THREE.Vector4(26, 17.5, 14, 1.0), new THREE.Vector4(0, 4.2, -44, 0.30), new THREE.Vector4(LIFT.x + 1.3, 2.4, LIFT.z + 1.3, 0.16)] } }, fog: false,
+  uLamp: { value: [new THREE.Vector4(26, 17.5, 14, 1.0), new THREE.Vector4(0, 4.2, -44, 1.0), new THREE.Vector4(LIFT.x + 1.3, 2.4, LIFT.z + 1.3, 0.16)] } }, fog: false,
   vertexShader: VW,
   fragmentShader: COMMON + `uniform samplerCube uEnv; uniform vec4 uLamp[3]; varying vec3 vW;
   vec2 rings(vec2 p, float t){
@@ -2057,7 +2059,7 @@ function frame(now) {
     lampLift.position.set(LIFT.x + 1.3, LIFTG.position.y + 2.4, LIFT.z + 1.3); lampLift.intensity = 14 * (0.92 + 0.08 * Math.sin(time * 40));
     hatchSet(smooth(LIFT.T - 8, LIFT.T - 4, S.t));
     if (S.t > LIFT.T - 8 && !S.hatchSnd) { S.hatchSnd = true; clunk(0.8); burst(0.18, 1.8, 'bandpass', 500, 0.4, 0.1); }
-    const sp = Math.abs(run01(S.t + 0.05, LIFT.T, 3, 6) - k) / 0.05;   // how fast, 0..1-ish
+    const sp = Math.abs(run01(S.t + 0.05, LIFT.T, 3, 6) - k) / 0.05 * -LIFT.from / 150;   // how fast, 0..1-ish (by the metre: the motor sounds the same however long the shaft)
     if (AC) { setG(SND.rumble, 0.6 * clamp(sp * 6, 0, 1), dt); setG(SND.motor, 0.09 * clamp(sp * 6, 0, 1), dt); SND.motorO.frequency.value = 30 + 25 * clamp(sp * 6, 0, 1); }
     const lev = Math.floor(LIFTG.position.y / 6); if (S.lev !== undefined && lev !== S.lev) burst(0.08, 0.2, 'bandpass', 1600, 2);
     S.lev = lev;
@@ -2067,7 +2069,7 @@ function frame(now) {
   } else if (S.phase === 'roof') {
     if (!pz && !loading) step(dt);
     if (!S.titled && S.t > 1.2) { S.titled = true; TITLE.style.opacity = '1'; setTimeout(() => { TITLE.style.opacity = '0'; }, 6500); }
-    if (S.t > 40 && !S.obj) { S.obj = true; OBJ('Take the cable car'); }
+    if (S.t > 9 && !S.obj) { S.obj = true; OBJ('Take the cable car'); }
     // in the car for a moment, and it goes
     const inside = Math.abs(P.pos.x) < 0.9 && P.pos.z < CAR_A.z + 1.3 && P.pos.z > CAR_A.z - 1.4;
     S.inside = inside ? (S.inside || 0) + (pz ? 0 : dt) : 0;
@@ -2106,7 +2108,7 @@ function frame(now) {
   }
   for (const st of STRAPS) { const ph = st.userData.ph; st.rotation.x = -CAR.rotation.x * 0.9 + Math.sin(time * 1.3 + ph) * 0.02; st.rotation.z = -CAR.rotation.z * 0.9 + Math.sin(time * 1.7 + ph) * (inCar ? 0.035 : 0.01); }   // (hanging plumb, swinging a little)
   U.uInCar.value = inCar ? 1 : 0; CAR.updateMatrixWorld(); U.uCarInv.value.copy(CAR.matrixWorld).invert();
-  lampCar.position.copy(CAR.position).add(tmpV.set(0, 1.45, 0)); lampCar.intensity = inCar || S.phase === 'deck' || S.phase === 'roof' ? 2.4 : 0;
+  lampCar.position.copy(CAR.position).add(tmpV.set(0, 1.45, 0)); lampCar.intensity = S.phase === 'roof' ? 4.5 : S.phase === 'ride' ? lerp(4.5, 2.4, smooth(0, 3, S.t)) : inCar || S.phase === 'deck' ? 2.4 : 0;   // (brighter while it waits for you)
 
   // sound: rain and wind everywhere outside, muffled in the shaft and in the car
   if (AC) {

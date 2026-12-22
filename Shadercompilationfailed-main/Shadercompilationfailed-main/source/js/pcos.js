@@ -106,7 +106,7 @@
   const LATE_NOTES = () => {
     const out = [];
     if (BRK('cinema')) out.push(NOTE('08', '12/02/2023', ['Subject synchronised with the projection.', 'Pool asset failed to recompile.', 'Do not show session footage to subject again.', '', 'Unscheduled access: BACKSTAGE.', 'Subject was seen above the rigging. Not alone.', '', 'Stamp integrity  ' + STAMP() + '%']));
-    if (BRK('sat')) out.push(NOTE('09', '12/03/2023', ['Relay 0417 offline.', 'Lunar asset reverted to placeholder colour.', 'Patch denied.', '', 'Subject fell back into the stairwell sector.', 'He did not ask where he had been.', '', 'Stamp integrity  ' + STAMP() + '%']));
+    if (BRK('sat')) out.push(NOTE('09', '12/03/2023', ['Relay 0417 offline.', 'Lunar asset reverted to placeholder colour.', 'Patch denied.', '', 'Pod crashed in the field sector. Subject inside.', 'He did not ask where he had been.', '', 'Stamp integrity  ' + STAMP() + '%']));
     return out;
   };
   const SESS = D('sessions', []);
@@ -235,6 +235,22 @@
     d.addEventListener('mousedown', () => { group.querySelectorAll('.sel').forEach((x) => x.classList.remove('sel')); d.classList.add('sel'); });
     d.addEventListener('dblclick', fn); return d;
   }
+  // ---------------------------------------------------------------- sound
+  // Made with the hall's own sound (Snd, js/engine.js), so its volume and mute hold here too; silent on a page without it.
+  let sndT = [];   // what is still to come of the start-up (dropped when the computer is closed)
+  const snd = () => { try { return typeof Snd !== 'undefined' && Snd.ctx ? Snd : null; } catch (e) { return null; } };
+  const hush = () => { sndT.forEach(clearTimeout); sndT = []; };
+  // starting up, for sec seconds: the fan and the disk run up, one beep, the disk's heads ticking, and three soft notes when the desktop is there
+  function bootSound(sec) {
+    const s = snd(); if (!s) return; hush(); const at = (t, f) => sndT.push(setTimeout(f, t * 1000));
+    s.noise(0.07, 210, 1.1, 0.10); s.noise(sec, 170, 0.8, 0.05, 520); s.tone(46, sec, 'triangle', 0.035, 0, false, 104);
+    s.tone(980, 0.11, 'square', 0.016, sec * 0.18);
+    for (let t = sec * 0.3; t < sec * 0.92; t += 0.05 + Math.random() * 0.13) if (Math.random() < 0.75) at(t, () => s.noise(0.016, 1300 + Math.random() * 900, 2.2, 0.035));
+    at(sec, () => [[349.2, 0], [466.2, 0.13], [587.3, 0.30]].forEach(([hz, d]) => s.tone(hz, 0.8, 'triangle', 0.032, d)));
+  }
+  const keySound = (big) => { const s = snd(); if (s) s.noise(big ? 0.034 : 0.022, (big ? 1500 : 2300) + Math.random() * 500, 1.3, big ? 0.06 : 0.045); };
+  // the top of STAIRS.EXE: a handful of notes going up, as such a game had
+  function topSound() { const s = snd(); if (s) [[392, 0, 0.12], [493.9, 0.1, 0.12], [587.3, 0.2, 0.12], [880, 0.32, 0.12], [784, 0.44, 0.75], [493.9, 0.44, 0.75]].forEach(([hz, t, d]) => s.tone(hz, d, 'square', 0.026, t)); }
   // ---------------------------------------------------------------- windows
   function win(title, icon, w, h, cls) {
     const n = wins.length, W = scr.clientWidth, H = scr.clientHeight - 32;
@@ -278,7 +294,7 @@
     show(dir);
   }
   function open(f) {
-    if (/\.txt$/i.test(f.name) || /\.(ini|bat|sys)$/i.test(f.name)) return notepad(f);
+    if (/\.(txt|log)$/i.test(f.name) || /\.(ini|bat|sys)$/i.test(f.name)) return notepad(f);
     if (/notepad\.exe$/i.test(f.name)) return notepad(F('Untitled', ''));
     msg(f.name, 'Cannot open this file.\n\nThere is no program associated with it.');
   }
@@ -383,7 +399,7 @@
         g.px = rk.x + 14; g.py = rk.y; g.vy = 0; g.vx = 0;
         for (const p of g.P) { if (p.vx) { p.x += p.vx * dt; if (p.x < 0 || p.x + p.w > CW) { p.vx = -p.vx; p.x = Math.max(0, Math.min(CW - p.w, p.x)); } } if (p.y > g.py && p.n > g.best) g.best = p.n; }
         const top = g.P[g.P.length - 1];
-        if (g.py <= top.y) { g.px = top.x + top.w / 2; g.py = top.y; g.best = STAIRS_GOAL; mode = 'top'; g.rk = null; try { if (window.SCF_SAVE) SCF_SAVE.set('stairsTop', true); } catch (e) {} return; }
+        if (g.py <= top.y) { g.px = top.x + top.w / 2; g.py = top.y; g.best = STAIRS_GOAL; mode = 'top'; topSound(); g.rk = null; try { if (window.SCF_SAVE) SCF_SAVE.set('stairsTop', true); } catch (e) {} return; }
         const want = g.py - CH * 0.55; if (want < g.cam) g.cam = want;
         if (msgT > 0) msgT -= dt; if (flick > 0) flick -= dt;
         return;
@@ -407,7 +423,7 @@
         g.py = p.y; g.vy = -620;
         if (p.crumble) p.gone = true;
         if (p.n > g.best) { g.best = p.n; if (LINES[p.n]) { msg = LINES[p.n]; msgT = 2.6; flick = 0.25; } if (p.n === STAIRS_CHECK) check = STAIRS_CHECK; }
-        if (p.n === STAIRS_GOAL) { mode = 'top'; g.vy = 0; try { if (window.SCF_SAVE) SCF_SAVE.set('stairsTop', true); } catch (e) {} return; }
+        if (p.n === STAIRS_GOAL) { mode = 'top'; topSound(); g.vy = 0; try { if (window.SCF_SAVE) SCF_SAVE.set('stairsTop', true); } catch (e) {} return; }
       }
       if (g.rk && g.px > g.rk.x - 8 && g.px < g.rk.x + 36 && g.py > g.rk.y - 4 && g.py - 26 < g.rk.y + 74) { g.rk.st = 'ride'; g.rk.vy = Math.min(g.rk.vy, -200); g.py = g.rk.y; }
       const want = g.py - CH * 0.55; if (want < g.cam) g.cam = want;   // the view only ever goes up
@@ -560,6 +576,7 @@
       else if (e.key === 'Escape') line = '';
       else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && line.length < 120) line += e.key;
       else return;
+      if (!e.repeat) keySound(e.key === 'Enter' || e.key === ' ');
       draw();
     };
     draw();
@@ -581,7 +598,7 @@
     setTimeout(() => close(), 3200);
   }
   function close() {
-    if (!openFlag) return; openFlag = false; clearTimeout(booting); clearInterval(clock.t);
+    if (!openFlag) return; openFlag = false; clearTimeout(booting); hush(); clearInterval(clock.t);
     for (const W8 of wins.slice()) W8.close(); wins = []; root.hidden = true; root.innerHTML = '';
     if (window.PCOS.onClose) window.PCOS.onClose();
   }
@@ -591,7 +608,7 @@
     window.dispatchEvent(new Event('blur'));   // every scene lets go of held keys
     desktop(); scr.classList.add('on');
     const sp = el('div', 'splash', 'Lucid 95<small>Starting...</small><div class="pb"><i></i></div>'); scr.appendChild(sp);
-    booting = setTimeout(() => sp.remove(), 1700);
+    booting = setTimeout(() => sp.remove(), 1700); bootSound(1.7);
   }
   // every key goes to the computer while it is open (registered before js/gmenu.js, so it hears them first)
   addEventListener('keydown', (e) => {
@@ -601,5 +618,5 @@
     if (focusWin && focusWin.onKey) focusWin.onKey(e);
   }, true);
   addEventListener('keyup', (e) => { if (openFlag && !/^F\d+$/.test(e.key)) { e.stopImmediatePropagation(); for (const W8 of wins) if (W8.onKeyUp) W8.onKeyUp(e); } }, true);
-  window.PCOS = { open: openOS, close, isOpen: () => openFlag, onClose: null };
+  window.PCOS = { open: openOS, close, bootSound, isOpen: () => openFlag, onClose: null };
 })();

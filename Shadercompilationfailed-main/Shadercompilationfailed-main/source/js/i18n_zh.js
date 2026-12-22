@@ -115,7 +115,7 @@
     'Go to the elevator': '前往电梯', 'Hold your ground': '守住', 'Destroy the drones': '干掉无人机', '1 left': '还剩 1 个',
     'Wait for the elevator': '等待电梯到达', 'Get in the elevator': '上电梯', 'Press E at the call button': '按e呼叫电梯',
     'Break through the bulkheads': '一道道闯过隔离门', 'Go through the gate': '过闸门', 'Wait for the gate': '等闸门开',
-    'Bring down the Shepherd': '放倒牧者', 'Go through the open door': '走进开着的门', 'Climb to the top': '爬上去',
+    'Bring down the Shepherd': '放倒牧者', 'Go through the open door': '走进开着的门', 'Climb to the top': '爬上去', 'Find a way down': '找到往下的路', 'Build a way down from the control room': '去控制室搭一条往下的路', 'Get to the bottom of the pit': '下到坑底', 'Shoot': '开火', 'Aim': '瞄准', 'Pod crashed in the field sector. Subject inside.': '返回舱坠毁在草地区域，受试者在舱内。',
     'the workbench': '工作台', 'The workbench': '工作台', 'taped edges': '贴胶带的边', 'Taped edges': '贴胶带的边',
     'the door at the top': '最高处的门', 'The door at the top': '最高处的门', 'the black tower': '黑塔',
     'the light at the end': '尽头那道光', 'The light at the end': '尽头那道光', 'the tug': '牵引车', 'The tug': '牵引车',
@@ -139,7 +139,7 @@
     
     'Memory Care': '记忆护理', 'Fourth Floor': '四楼',
     'E  or  Esc  to put it down': 'E  或  Esc  放回去', 'Type the code · Enter · Esc to step back': '输入密码 · Enter 确认 · Esc 后退',
-    'OPEN': '已打开', 'DENIED': '密码错误', 'Ward 407 · Bed chart': '407 病房 · 床头卡',
+    'OPEN': '打开', 'DENIED': '密码错误', 'Ward 407 · Bed chart': '407 病房 · 床头卡',
     'PATIENT   WELLER, Arthur': '患者      WELLER, Arthur', 'WARD      407': '病房      407', 'ADMITTED  03/14/2023': '入院      03/14/2023',
     'Allergies: none known': '过敏：无已知', 'Morning: memory exercise with Dr. Lin.': '上午：与林医生做记忆练习。', 'Afternoon: rest. Day room if he likes.': '下午：休息。愿意的话去活动室。',
     'Under where the chart was printed, plain and grey:': '印字底下，露出一片灰扑扑的字：',
@@ -351,7 +351,7 @@
     'E  DRIVE': 'E  驾驶', 'DOCKED · RELAY 0417': '已对接 · 中继站 0417', 'DOCKING': '对接中', 'LAUNCH': '发射', 'HOLD STILL': '保持稳定', 'TOO FAST': '速度过快',
     'Pod Controls': '逃生舱操作', 'Tug Controls': '牵引车操作', 'Turn': '转向', 'Roll': '翻滚', 'Thrust': '推进', 'Strafe': '平移', 'Up / Down': '上升 / 下降',
     'Boost': '加速', 'Brake': '刹车', 'Autopilot': '自动驾驶', 'Forward': '前进', 'Steer': '转向', 'Hide car': '隐藏车辆', 'Get out': '下车', 'Speed': '速度', 'Drive': '驾驶', 'You can ride the car nearby to explore this area faster.': '你可以坐上旁边的车以快速探索这片区域', 'Third person': '第三人称', 'Right mouse button': '鼠标右键',
-    'Console Controls': '控制台操作', 'Render Console': '渲染台操作', 'Textures': '纹理', "You're here too early.": '你来这里太早了。', 'Hit the joints on its legs first to bring the Shepherd down faster.': '优先击打他腿上的关节，可以让牧者更快地倒下。', 'Look': '视角', 'Move': '移动', 'Up': '上升', 'Down': '下降', 'Fast': '加速移动', 'Select part': '选择部件', 'Take part': '操作部件', 'Cut': '切开', 'Leave': '离开', 'Release': '放开', 'Length': '长度', 'Tip': '俯仰', 'Slide': '滑动', 'Raise': '升降', 'Part': '部件',
+    'Console Controls': '控制台操作', 'Render Console': '渲染台操作', 'Textures': '纹理', 'Playground': '游乐场', "You're here too early.": '你来这里太早了。', 'Hit the joints on its legs first to bring the Shepherd down faster.': '优先击打他腿上的关节，可以让牧者更快地倒下。', 'Look': '视角', 'Move': '移动', 'Up': '上升', 'Down': '下降', 'Fast': '加速移动', 'Select part': '选择部件', 'Take part': '操作部件', 'Cut': '切开', 'Leave': '离开', 'Release': '放开', 'Length': '长度', 'Tip': '俯仰', 'Slide': '滑动', 'Raise': '升降', 'Part': '部件',
     'AUTOPILOT': '自动驾驶', 'Earthfall': '地球陨落', 
     
     
@@ -419,7 +419,7 @@
     [/^RELAY 0417  ·  (-?\d+) M$/, '中继站 0417  ·  $1 米'],
     
     
-        [/^BULKHEAD (\d+) \/ (\d+)$/, '隔离门 $1 / $2'],
+        [/^BULKHEAD (\d+) \/ (\d+)$/, '隔离门 $1 / $2'], [/^BULKHEAD (\d+) OF (\d+)$/, '隔离门 $1 / $2'], [/^(\d+) \/ (\d+) down$/, '已破 $1 / $2'],
     [/^(.+?)  ·  (\d+) LEFT$/, function (m, t) { return t(m[1]) + '  ·  还剩 ' + m[2] + ' 个'; }],
     [/^(\d+) left$/, '还剩 $1 个'],
     [/^ROOT LOGIN: ?(\**)(_?)$/, 'ROOT 登录：$1$2'],

@@ -180,10 +180,10 @@ export function buildBooth(C) {
   /* the glass                                                         */
   /* ---------------------------------------------------------------- */
   const glassMat = new THREE.ShaderMaterial({
-    uniforms: { tPortal: { value: rt.texture }, uRes: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 }, uStatic: { value: 0 }, uPortal: { value: 0 }, uTear: { value: 0 }, uHit: { value: new THREE.Vector2(0, 0) }, uHitT: { value: 99 } },
+    uniforms: { tPortal: { value: rt.texture }, uRes: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 }, uStatic: { value: 0 }, uPortal: { value: 0 }, uTear: { value: 0 }, uHit: { value: new THREE.Vector2(0, 0) }, uHitT: { value: 99 }, uCatch: { value: 0 } },
     transparent: true, depthWrite: false,
     vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
-    fragmentShader: `uniform sampler2D tPortal; uniform vec2 uRes, uHit; uniform float uTime, uStatic, uPortal, uTear, uHitT; varying vec3 vW;
+    fragmentShader: `uniform sampler2D tPortal; uniform vec2 uRes, uHit; uniform float uTime, uStatic, uPortal, uTear, uHitT, uCatch; varying vec3 vW;
       float hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
       void main(){
         vec2 suv = gl_FragCoord.xy / uRes;
@@ -198,6 +198,7 @@ export function buildBooth(C) {
         vec3 col = mix(vec3(hi), portal, uPortal);
         col = mix(col, st, uStatic);
         col += vec3(0.6, 0.7, 0.8) * max(rip, 0.0) * 0.12 * uPortal;
+        col += vec3(0.62, 0.86, 1.0) * uCatch * uPortal * (0.5 * exp(-d * 1.5) + 0.07 + 0.55 * smoothstep(0.07, 0.0, abs(d - (1.0 - uCatch) * 1.7)) * uCatch);   // caught: the pane lights up from where it struck, a ring running out
         float a = mix(0.16 + hi, 1.0, max(uPortal, uStatic));
         gl_FragColor = vec4(col, a);
       }`,
@@ -275,6 +276,7 @@ export function buildBooth(C) {
   function noiseHit(f, q, dur, peak) { const A = snd(); if (!A) return; const AC = A.AC, t = AC.currentTime, s = AC.createBufferSource(); s.buffer = A.noise; const bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q; const g = AC.createGain(); g.gain.setValueAtTime(peak, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.connect(bp); bp.connect(g); g.connect(A.out); s.start(t, Math.random()); s.stop(t + dur + 0.02); }
   function clunk() { blip(170, 0.12, 'square', 0.05); noiseHit(2600, 1.2, 0.05, 0.25); blip(90, 0.18, 'sine', 0.2); }
   function thump() { const A = snd(); if (!A) return; const AC = A.AC, t = AC.currentTime, o = AC.createOscillator(); o.frequency.setValueAtTime(95, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.18); const g = AC.createGain(); g.gain.setValueAtTime(0.35, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28); o.connect(g); g.connect(A.out); o.start(t); o.stop(t + 0.3); noiseHit(700, 1, 0.08, 0.18); }
+  function ting() { blip(2093, 0.55, 'sine', 0.06); blip(3322, 0.36, 'sine', 0.035); blip(5588, 0.16, 'sine', 0.018); blip(640, 0.07, 'triangle', 0.08); noiseHit(4200, 1.6, 0.035, 0.16); }   // caught: struck glass, clear and high, and the ball's hard little bounce
   function errBeep() { blip(196, 0.5, 'square', 0.035); blip(147, 0.9, 'square', 0.035, 0.42); }
 
   /* ---------------------------------------------------------------- */
@@ -354,13 +356,13 @@ export function buildBooth(C) {
   }
   const inside = (p) => (inR(BOOTH, p.x, p.z) && p.y > YD - 0.5 && p.y < BOOTH.c) || (inR(PASS, p.x, p.z) && p.y > YC - 0.5 && p.y < PASS.c);
   const inBooth = (p) => inR(BOOTH, p.x, p.z) && p.y > YD - 0.5 && p.y < BOOTH.c;
-  function judgeMiss() { G.miss++; G.flash = 1; G.flashC.set(0xff2a1a); blip(110, 0.2, 'square', 0.03); }
+  function judgeMiss(ball) { G.miss++; G.flash = 1; G.flashC.set(0xff2a1a); if (!ball) blip(110, 0.2, 'square', 0.03); }   // (a ball missed has had its thud and torn the picture: stepBalls)
   function press() {
     roar(); capT = 0.18;
     if (G.state !== 'play') return;
     const t = nowT(); let best = null, bd = 1e9;
     for (const th of G.throws) { if (th.judged) continue; const d = t < th.t ? th.t - t : t > th.t + IMP ? t - th.t - IMP : 0; if (d <= WINDOW) { best = th; break; } bd = Math.min(bd, d); }
-    if (best) { best.judged = true; best.hit = true; G.hitN++; G.flash = 1; G.flashC.set(0x3aff6a); }
+    if (best) { best.judged = true; best.hit = true; G.hitN++; G.flash = 1; G.flashC.set(0x3aff6a); const b = flying.find((x) => x.th === best && x.hit); if (b) caught(b); }
     else if (bd > STRAY) judgeMiss();   // nowhere near a throw; just early or late for one, it is let go
   }
   function fail() { setState('fail'); G.freeze = time; }
@@ -405,9 +407,16 @@ export function buildBooth(C) {
         if (ux < 0) break;
         x.thrown = true; const Tf = Math.max(0.3, IMP - (t - x.t)), p0 = heldBall.position.clone(), tgt = new V3(x.tx, x.ty, WP.z + 0.05);
         const v = tgt.clone().sub(p0).addScaledVector(new V3(0, -9.8, 0), -0.5 * Tf * Tf).divideScalar(Tf);
-        flying.push({ m: heldBall, v, hit: false, age: 0 }); heldBall = null;
+        flying.push({ m: heldBall, v, hit: false, age: 0, th: x }); heldBall = null;
       }
     }
+  }
+  // caught (pressed by the time it strikes, or a moment after): the glass lights, it rings, the ball springs back to his hand's side
+  let catchK = 0, missK = 0;
+  function caught(b) {
+    const T = 0.8, p = b.m.position; missK = 0; catchK = 1;
+    b.v.set((man.position.x + 0.45 - p.x) / T, (0.75 - p.y) / T + 4.9 * T, (man.position.z - 0.35 - p.z) / T);
+    ting(); C.shake && C.shake(0.08);
   }
   function stepBalls(dt) {
     for (let i = flying.length - 1; i >= 0; i--) {
@@ -415,7 +424,7 @@ export function buildBooth(C) {
       if (!b.hit && b.m.position.z <= WP.z + 0.07) {   // against the glass
         b.hit = true; b.m.position.z = WP.z + 0.07; b.v.set(b.v.x * 0.2, Math.min(0, b.v.y) * 0.3, -b.v.z * 0.25);
         glassMat.uniforms.uHit.value.set(WB.x + (b.m.position.x - WP.x) / S, WB.y + (b.m.position.y - WP.y) / S); glassMat.uniforms.uHitT.value = 0;
-        thump(); C.shake && C.shake(0.25);
+        if (b.th.hit) caught(b); else { missK = 1; thump(); C.shake && C.shake(0.25); }   // not caught: a dull thud, the ball drops, the picture tears (made good if the press comes a moment later)
       }
       if (b.m.position.y < 0.062) { b.m.position.y = 0.062; b.v.y = Math.abs(b.v.y) * 0.45; b.v.x *= 0.8; b.v.z *= 0.8; }
       if (b.age > 4) { PV.remove(b.m); flying.splice(i, 1); }
@@ -545,7 +554,7 @@ export function buildBooth(C) {
       case 'reveal': G.portal = sstep(0, 1.2, e); G.stat = 1 - sstep(0.2, 1.4, e); G.tear = 1 - sstep(0.6, 1.6, e); if (e > 1.6) { G.stat = 0; G.tear = 0; startRound(); } break;
       case 'play': {
         G.portal = 1;
-        for (const th of G.throws) if (!th.judged && time > th.t + IMP + WINDOW) { th.judged = true; judgeMiss(); }
+        for (const th of G.throws) if (!th.judged && time > th.t + IMP + WINDOW) { th.judged = true; judgeMiss(true); }
         if (G.miss > ALLOW) { fail(); break; }
         const lastT = G.throws[G.throws.length - 1].t;
         if (G.throws.every((x) => x.judged) && time > lastT + IMP + 1.0) { G.round++; if (G.round >= ROUNDS.length) win(); else startRound(); }
@@ -576,7 +585,7 @@ export function buildBooth(C) {
     const looking = G.portal > 0.001 && here;
     if (looking || G.state === 'play') { animateMan(t); stepBalls(dt); }
     renderer.getDrawingBufferSize(_sz); glassMat.uniforms.uRes.value.copy(_sz);
-    glassMat.uniforms.uTime.value = t; glassMat.uniforms.uStatic.value = G.stat; glassMat.uniforms.uPortal.value = G.portal; glassMat.uniforms.uTear.value = G.tear; glassMat.uniforms.uHitT.value += dt;
+    glassMat.uniforms.uTime.value = t; glassMat.uniforms.uStatic.value = G.stat; glassMat.uniforms.uPortal.value = G.portal; glassMat.uniforms.uTear.value = Math.max(G.tear, Math.min(1, missK * 1.6)); glassMat.uniforms.uCatch.value = catchK; catchK = Math.max(0, catchK - dt * 2.2); missK = Math.max(0, missK - dt * 2.4); glassMat.uniforms.uHitT.value += dt;
     PVB.wUni.uTime.value = t;
     if (looking) renderPortal();
     // lamps, button, knob, light

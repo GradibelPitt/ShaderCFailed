@@ -282,16 +282,16 @@ export function buildRiverHall(ctx) {
     add(box(-RA.hw, -0.02, LEN, RA.hw, 0, LEN + RA.d), mat(1), true);
     // the arch's edge glows, and so does a small red dot on the far wall
     const ring = new THREE.Shape(); ring.absarc(0, 0, RA.hw + 0.06, 0, Math.PI, false); ring.lineTo(-RA.hw, 0); ring.absarc(0, 0, RA.hw, Math.PI, 0, true); ring.closePath();
-    const rg = new THREE.ShapeGeometry(ring, 32); rg.translate(0, RA.spr, LEN - 0.012); add(rg, mat(8, { key: 'red', base: [3.2, 0.45, 0.32] }));
-    for (const s of [-1, 1]) add(box(s * (RA.hw + 0.03) - 0.03, 0, LEN - 0.015, s * (RA.hw + 0.03) + 0.03, RA.spr, LEN - 0.01), mat(8, { key: 'red', base: [3.2, 0.45, 0.32] }));
-    const dot = new THREE.CircleGeometry(0.06, 20); dot.translate(0, 2.25, LEN + RA.d - 0.01); add(dot, mat(8, { key: 'reddot', base: [6, 0.6, 0.4] }));
-    const lampG = new THREE.CircleGeometry(0.2, 24); lampG.rotateX(Math.PI / 2); lampG.translate(0, RA.spr + RA.hw - 0.04, LEN + 1.6); add(lampG, mat(8, { key: 'redlamp', base: [5, 1.1, 0.8] }));
+    const rg = new THREE.ShapeGeometry(ring, 32); rg.translate(0, RA.spr, LEN - 0.012); add(rg, mat(8, { key: 'red', base: [1.5, 0.21, 0.15] }));   // (kept low: it is a dead end, and the white door's bay is the way on)
+    for (const s of [-1, 1]) add(box(s * (RA.hw + 0.03) - 0.03, 0, LEN - 0.015, s * (RA.hw + 0.03) + 0.03, RA.spr, LEN - 0.01), mat(8, { key: 'red', base: [1.5, 0.21, 0.15] }));
+    const dot = new THREE.CircleGeometry(0.06, 20); dot.translate(0, 2.25, LEN + RA.d - 0.01); add(dot, mat(8, { key: 'reddot', base: [3.2, 0.32, 0.21] }));
+    const lampG = new THREE.CircleGeometry(0.2, 24); lampG.rotateX(Math.PI / 2); lampG.translate(0, RA.spr + RA.hw - 0.04, LEN + 1.6); add(lampG, mat(8, { key: 'redlamp', base: [2.4, 0.5, 0.36] }));
   }
   // The white door at the back of the right-hand bay. E opens it (it stays open: SCF_SAVE riverDoor). Behind it a plain corridor runs on,
   // darker and darker; some way down it, in the dark, it is the corridor behind the exit door at the top of the cinema's hall (js/store.js),
   // and you walk out of that one toward the hall. (DC: the corridor, in this hall's own coordinates; w is how far in from the door.)
   const DC = { x: NICHES[1].x1, z0: NICHES[1].zc - 0.5, z1: NICHES[1].zc + 0.5, zc: NICHES[1].zc, y: NICHES[1].floor, L: 40, W0: 16 };
-  const door = { open: !!(window.SCF_SAVE && window.SCF_SAVE.get('riverDoor')), t: 0, pivot: null };
+  const LEAK = [4.0, 2.4, 1.05], door = { open: !!(window.SCF_SAVE && window.SCF_SAVE.get('riverDoor')), t: 0, pivot: null };
   door.t = door.open ? 1 : 0;
   {
     const x = DC.x - 0.035, chrome = mat(6, { key: 'chrome', base: [0.5, 0.5, 0.48] });
@@ -301,12 +301,16 @@ export function buildRiverHall(ctx) {
     door.pivot.rotation.y = door.t * 1.5;
     for (const z of [DC.z0 - 0.06, DC.z1]) add(box(x - 0.05, DC.y, z, x + 0.035, DC.y + 2.58, z + 0.06), mat(9));   // the frame
     add(box(x - 0.05, DC.y + 2.52, DC.z0 - 0.06, x + 0.035, DC.y + 2.58, DC.z1 + 0.06), mat(9));
-    // the corridor: the same terrazzo, low, one weak light just inside the door and nothing after it
+    // the corridor: the same terrazzo, low, one warm light at the door and nothing after it
     const X1 = DC.x + DC.L;
     add(box(DC.x, DC.y - 0.15, DC.z0, X1, DC.y, DC.z1), mat(1), true);
     add(box(DC.x, DC.y, DC.z0 - 0.1, X1, DC.y + 2.62, DC.z0), mat(0), true); add(box(DC.x, DC.y, DC.z1, X1, DC.y + 2.62, DC.z1 + 0.1), mat(0), true);
     add(box(DC.x, DC.y + 2.52, DC.z0 - 0.1, X1, DC.y + 2.62, DC.z1 + 0.1), mat(0), true); add(box(X1, DC.y - 0.15, DC.z0 - 0.1, X1 + 0.1, DC.y + 2.62, DC.z1 + 0.1), mat(0), true);
-    light(DC.x + 1.4, DC.y + 2.3, DC.zc, [0.55, 0.6, 0.48], 4.5);
+    light(DC.x - 1.3, DC.y + 0.7, DC.zc, [1.9, 0.82, 0.27], 7.6);   // it leaks out of the bay, down the steps and over the walkway: the way on
+    // ...out of the cracks round the shut door: seen past the edges of the leaf, and a line under it
+    door.leakM = mat(8, { key: 'leak', base: LEAK });
+    door.leak = [[0.004, 0, 0, 0.008, 2.07, 0.02], [0.004, 0, 0.98, 0.008, 2.07, 1], [0.004, 2.05, 0, 0.008, 2.07, 1], [-0.075, 0, 0.02, -0.065, 0.014, 0.98]].map((q) => add(box(DC.x + q[0], DC.y + q[1], DC.z0 + q[2], DC.x + q[3], DC.y + q[4], DC.z0 + q[5]), door.leakM));
+    for (const m of door.leak) m.visible = !door.open;
   }
 
   /* ---------------- lamps ---------------- */
@@ -314,7 +318,7 @@ export function buildRiverHall(ctx) {
     const g = new THREE.CircleGeometry(0.42, 32); g.rotateX(Math.PI / 2); g.translate(0, CROWN - 0.03, z); add(g, mat(8, { key: 'lamp', base: [3.4, 3.6, 3.0] }));
     light(0, CROWN - 0.5, z, [1.8, 1.9, 1.6], 14); haze(0, CROWN - 0.05, z, [1.0, 1.08, 0.9]);
   }
-  light(0, RA.spr + 0.7, LEN + 1.5, [2.2, 0.10, 0.06], 8); haze(0, RA.spr + 0.9, LEN + 1.6, [1.7, 0.22, 0.16]);
+  light(0, RA.spr + 0.7, LEN + 1.5, [1.0, 0.045, 0.027], 8); haze(0, RA.spr + 0.9, LEN + 1.6, [0.7, 0.09, 0.065]);
   // lights set in the river walls under the water, one side then the other
   {
     const nrm = (z) => { const d = (cxf(z + 0.01) - cxf(z - 0.01)) / 0.02, l = Math.hypot(1, d); return [1 / l, -d / l]; };
@@ -508,7 +512,10 @@ export function buildRiverHall(ctx) {
     get doorOpen() { return door.open; },
     openDoor(quiet) { if (door.open) return; door.open = true; if (quiet) door.t = 1; if (window.SCF_SAVE) window.SCF_SAVE.set('riverDoor', true); },
     doorAt,
-    doorNear(cam, dir) { if (door.open) return false; _dd.copy(doorAt).sub(cam); const d = _dd.length(); return d < 1.6 && (d < 0.5 || _dd.dot(dir) / d > 0.6); },
+    doorNear(cam, dir) {   // (looked for at the height of your eyes, big or small, so it also answers with your nose against the door)
+      if (door.open) return false; doorAt.y = O.y + DC.y + Math.max(0.35, Math.min(1.9, cam.y - O.y - DC.y));
+      _dd.copy(doorAt).sub(cam); const d = _dd.length(); return d < 1.6 && (d < 0.5 || _dd.dot(dir) / d > 0.6);
+    },
     blockDoor(p, r) {   // the shut door is in the way
       if (door.t > 0.85) return; const lx = p.x - O.x, ly = p.y - O.y, lz = p.z - O.z;
       if (lz > DC.z0 - r && lz < DC.z1 + r && ly > DC.y - 0.3 && ly < DC.y + 2.5 && lx > DC.x - 0.07 - r && lx < DC.x + 0.3) p.x = O.x + DC.x - 0.07 - r;
@@ -518,7 +525,7 @@ export function buildRiverHall(ctx) {
     corrPoint(w, u, y) { return new V3(DC.x + w, DC.y + y, DC.zc + u).add(O); },
     corrFloor: O.y + DC.y,
     update(dt, cam, under, AC) {
-      if (door.open && door.t < 1) { door.t = Math.min(1, door.t + dt / 0.9); const e = 1 - Math.pow(1 - door.t, 3); door.pivot.rotation.y = 1.5 * e; }
+      if (door.open && door.t < 1) { door.t = Math.min(1, door.t + dt / 0.9); const e = 1 - Math.pow(1 - door.t, 3); door.pivot.rotation.y = 1.5 * e; door.leakM.uniforms.uBase.value.set(...LEAK).multiplyScalar(1 - door.t); for (const m of door.leak) m.visible = door.t < 1; }
       const here = inZone(cam.x, cam.y, cam.z);
       group.visible = here;
       zk += ((here ? 1 : 0) - zk) * Math.min(1, dt * 2.5);

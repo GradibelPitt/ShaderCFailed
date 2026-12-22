@@ -423,6 +423,15 @@ export function buildMirror(o) {
     g.traverse((src) => { if (!src.isMesh) return; const dst = new THREE.Mesh(src.geometry, ps2Mat(src.material, src)); dst.matrixAutoUpdate = false; dst.matrixWorldAutoUpdate = false; dst.matrixWorld.multiplyMatrices(MM, src.matrixWorld); dst.frustumCulled = false; ps2Scene.add(dst); ds.push(dst); });
     return { show(v) { for (const d of ds) d.visible = !!v; }, meshes: ds };   // (meshes: the copies, e.g. to make them glow)
   }
+  // a soft light hanging in the air at p (the real room's coordinates), always turned to you: it takes far less of the fog than the room does,
+  // so it can be made out from across the pool, no bigger than a spark there. k: how bright.
+  function glow(p, size, col) {
+    const m = new THREE.ShaderMaterial({ uniforms: { uSize: { value: size }, uK: { value: 1 }, uCol: { value: new V3(...col) } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `uniform float uSize; varying vec2 vP; varying float vA; void main(){ vP = position.xy; vec4 c = viewMatrix * modelMatrix * vec4(0.0, 0.0, 0.0, 1.0); float d = length(c.xyz); vA = exp(-pow(d * 0.04, 2.0)); c.xy += vP * uSize * (1.0 + d * 0.045); gl_Position = projectionMatrix * c; }`,
+      fragmentShader: `uniform float uK; uniform vec3 uCol; varying vec2 vP; varying float vA; void main(){ float r = length(vP); float f = max(0.0, 1.0 - r); gl_FragColor = vec4(uCol * uK * vA * (0.3 * f * f + 0.7 * exp(-r * r * 40.0)), 1.0); }` });
+    const d = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m); d.matrixAutoUpdate = false; d.matrixWorldAutoUpdate = false; d.matrixWorld.makeTranslation(2 * a - p.x, p.y, p.z); d.frustumCulled = false; d.renderOrder = 5; ps2Scene.add(d);
+    return { set k(v) { m.uniforms.uK.value = v; }, show(v) { d.visible = !!v; } };
+  }
   const lives = [];
   function liveSync() {
     for (const L of lives) {
@@ -512,7 +521,7 @@ export function buildMirror(o) {
       else build = Math.max(0, build - dt / 3.0);   // stop walking: it draws back
       return build >= 1;
     },
-    only, live(g) { lives.push({ g, map: new Map() }); },
+    only, glow, live(g) { lives.push({ g, map: new Map() }); },
     cross() { M.on = !M.on; M.sx = M.on ? -1 : 1; recede = true; build = 1; settle = 1; M.cool = 1.2; },
     enter() { if (!M.on) { M.on = true; M.sx = -1; settle = 1; } },
     exit() { if (M.on) { M.on = false; M.sx = 1; } recede = false; build = 0; },

@@ -667,7 +667,7 @@ export function makePoolFlood(o) {
   /* ---------------------------------------------------------------- */
   /* slots                                                             */
   /* ---------------------------------------------------------------- */
-  const placing = [], BAD = new THREE.Color(2.4, 0.02, 0.0), _dir = new V3();   // balls flying from the hand into a slot
+  const placing = [], BAD = new THREE.Color(1, 0.008, 0.0), BADC = new THREE.Color(0x2a0404), _dir = new V3();   // balls flying from the hand into a slot
   function slotAim() {
     const c = camera.position; if (!inNook(c.x, c.z) || c.y > D.y0 + RM.y1 + 0.02) return -1;
     const dir = camera.getWorldDirection(_dir); let best = -1, bd = 0.5;
@@ -688,7 +688,7 @@ export function makePoolFlood(o) {
     const k = slotAim(); if (k < 0) return false;
     const s = slots[k];
     if (s.ball >= 0) return true;
-    if (ctx.balls.colour(h) !== s.c) { s.bad = 1; sndWrong(); return true; }   // not this one: the rim flashes red, the ball stays in your hand
+    if (ctx.balls.colour(h) !== s.c) { s.bad = 1; sndWrong(); return true; }   // not this one: the rim goes a dull red and shakes, the ball stays in your hand
     ctx.balls.release(); fixInSlot(k, h, false); return true;
   }
   function slotsStep(dt) {
@@ -703,10 +703,11 @@ export function makePoolFlood(o) {
     }
     for (const s of slots) {
       const lit = s.ball >= 0 ? 1 : 0;
-      s.glow += (lit - s.glow) * Math.min(1, dt * 1.5); s.bad = Math.max(0, s.bad - dt * 2.2);
+      s.glow += (lit - s.glow) * Math.min(1, dt * 1.5); s.bad = Math.max(0, s.bad - dt * 1.5);
       const pulse = mask === 7 ? 0.6 + 0.4 * Math.sin(now * 2.6 + s.v * 30) : 1;
-      s.mat.emissiveIntensity = (0.35 + 0.55 * s.glow * pulse) * (1 - s.bad) + s.bad * 1.6;
-      s.mat.emissive.copy(s.base).lerp(BAD, s.bad);
+      const bk = Math.min(1, s.bad * 2.5);
+      s.mat.emissiveIntensity = (0.35 + 0.55 * s.glow * pulse) * (1 - bk) + bk * 0.22;   // (darker than a rim at rest: never to be taken for the right one)
+      s.mat.emissive.copy(s.base).lerp(BAD, bk); s.mat.color.setHex(SLOT_HEX[s.c]).lerp(BADC, bk);
       { const j = s.bad > 0 ? Math.sin(now * 70) * 0.006 * s.bad : 0; s.rim.position.set(s.rimAt.x + SX * j, s.rimAt.y, s.rimAt.z + SZ * j); }
     }
     if (mechT >= 0) { mechT += dt; if (mechT > 3) mechT = -1; }

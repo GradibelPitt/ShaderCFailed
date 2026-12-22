@@ -345,11 +345,21 @@ function dockTick(dt) {
 const OBS = [];
 const LASERS = [];
 function lamp(parent, x, y, z, mat = lampRed, s = 0.12) { const m = new THREE.Mesh(new THREE.SphereGeometry(s, 8, 6), mat); m.position.set(x, y, z); parent.add(m); return m; }
+const TOP_LAMP = new THREE.SphereGeometry(0.17, 10, 8), TOP_POOL = new THREE.CircleGeometry(0.65, 24); TOP_POOL.rotateX(-Math.PI / 2);
+const poolMat = new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });   // the red a lamp throws on the steel round it
+{
+  const [c, g] = cv(64, 64), q = g.createRadialGradient(32, 32, 4, 32, 32, 32); q.addColorStop(0, '#fff'); q.addColorStop(0.4, '#666'); q.addColorStop(1, '#000'); g.fillStyle = q; g.fillRect(0, 0, 64, 64);
+  poolMat.map = new THREE.CanvasTexture(c); poolMat.color.setRGB(1.1, 0.07, 0.04);
+}
 function beam(y, ang, o = {}) { y *= GAP_K;
   const w = o.w || 1.3, th = o.th || 0.8, half = R + 0.3, obj = new THREE.Group(); obj.position.y = y; obj.rotation.y = ang; scene.add(obj);
   const m = new THREE.Mesh(new THREE.BoxGeometry(half * 2, th, w), o.spin ? hazMat : metal); add(m, true, obj);
   if (!o.spin) { const h = new THREE.Mesh(new THREE.BoxGeometry(half * 2, 0.1, w + 0.02), hazMat); h.position.y = th / 2; add(h, false, obj); }
   for (let x = -6; x <= 6; x += 3) lamp(obj, x, -th / 2 - 0.05, 0);
+  // the same lamps on its top face, each with its pool of light: you come from above, and that side was lost in the dark until you were on it
+  const tops = new THREE.InstancedMesh(TOP_LAMP, lampRed, 5), pools = new THREE.InstancedMesh(TOP_POOL, poolMat, 5), M = new THREE.Matrix4();
+  for (let i = 0; i < 5; i++) { tops.setMatrixAt(i, M.makeTranslation(i * 3 - 6, th / 2 + 0.08, 0)); pools.setMatrixAt(i, M.makeTranslation(i * 3 - 6, th / 2 + 0.07, 0)); }
+  obj.add(tops, pools);
   const ob = { obj, y, col: { box: [half, th / 2, w / 2] }, hurt: o.spin ? 16 : 0, a0: ang, spin: o.spin || 0 };
   if (o.spin) ob.tick = (t) => { obj.rotation.y = ob.a0 + ob.spin * t; };
   OBS.push(ob); return ob;
@@ -464,7 +474,7 @@ const room = {};
   const bank = new THREE.Group(); bank.position.copy(at(AC, R - 0.5, F)); bank.rotation.y = AC + Math.PI; scene.add(bank);
   const base = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.9, 0.8), darkMetal); base.position.y = 0.45; add(base, true, bank);
   const fr = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.9, 0.3), metal); fr.position.set(0, 1.95, -0.15); add(fr, true, bank);
-  const sc = new THREE.Mesh(new THREE.PlaneGeometry(3.9, 1.7), new THREE.MeshBasicMaterial({ map: room.scr.t })); sc.position.set(0, 1.95, 0.02); bank.add(sc);
+  const sc = new THREE.Mesh(new THREE.PlaneGeometry(3.9, 1.7), new THREE.MeshBasicMaterial({ map: room.scr.t })); sc.position.set(0, 1.95, 0.02); bank.add(sc); room.scrMat = sc.material;
   room.bank = bank;
   // the fuse panel: four fuses in a row, each with its lamp
   const panel = new THREE.Group(); panel.position.copy(at(AF, R - 0.3, F)); panel.rotation.y = AF + Math.PI; scene.add(panel);
@@ -482,7 +492,7 @@ const room = {};
   }
   room.panel = panel;
   const pl = new THREE.PointLight(0xffb070, 6, 5, 1.3); pl.position.set(0, 2.4, 1.1); panel.add(pl); room.panelLight = pl;
-  const bl = new THREE.PointLight(0x7dffb0, 4, 6, 1.3); bl.position.set(0, 2.6, 1.4); bank.add(bl);
+  const bl = new THREE.PointLight(0x7dffb0, 4, 6, 1.3); bl.position.set(0, 2.6, 1.4); bank.add(bl); room.bankLight = bl;
   // the door: slides up into the wall
   const door = new THREE.Group(); door.position.copy(at(AD, R - 0.1, F)); door.rotation.y = AD + Math.PI; scene.add(door);
   const dm = new THREE.Mesh(new THREE.BoxGeometry(2.3, 2.8, 0.25), hazMat); dm.position.y = 1.4; add(dm, true, door);
@@ -494,6 +504,16 @@ const room = {};
   for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 5), cpMat); e.position.set(s * 1.27, 0.02, 2.5); plat.add(e); }
   // the light in the room
   room.light = new THREE.PointLight(0xcfe0ff, 12, 22, 1.2); room.light.position.set(0, F + 4.2, 0); scene.add(room.light);
+}
+// Each fuse pulled takes some of the room's light with it: its lamps, the screens, the rings and strips up the shaft. The fuse panel keeps its
+// own lamp. With the last one the red light comes on in full (goRed), as it always did.
+room.dim = 1;
+function dimTick(dt) {
+  const want = S.done ? 1 : 1 - S.pulled * 0.24; if (room.dim === want) return;
+  room.dim += (want - room.dim) * Math.min(1, dt * 6); if (Math.abs(room.dim - want) < 0.004) room.dim = want;
+  const k = room.dim;
+  room.light.intensity = (S.done ? 16 : 12) * k; room.bankLight.intensity = 4 * k; room.scrMat.color.setScalar(k); below.intensity = 40 * k;
+  ringMat.emissiveIntensity = 1.4 * k; stripMat.emissiveIntensity = 0.8 * k; for (const b of brakeRings) b.material.emissiveIntensity = 2 * k;
 }
 /* ---------------- the pod, parked at the end of the platform outside the broadcast room (user, 2026-12-14) ---------------- */
 // After the fuses the door opens on the pod that brought you, waiting beside the platform with its hatch open: walk in, E, and you fly on.
@@ -538,14 +558,14 @@ function boardTick(dt) {
 // (window.__moon.flyFromRelay); opened as satellite.html it goes to moonstation.html?podmid.
 // (user, 2026-12-17) The first time, the pod does not give you the stick: it goes on AUTOPILOT and Earthfall plays (js/earthfall.js, on its
 // own page earthfall.html: seen from the pod's seat, the Earth is hit, space goes red, the station is broken open; it ends on the grass of
-// the level-select hall, hub.html#wake). Kept in the save before the page is left: 'earthfall' = true (from then on the Moon Station is red
-// and broken every time you come back, js/moonstation.js, and this does not play again: boarding here flies you back by hand as before),
-// and 'scene' = 'hub' (so Continue does not bring you back into the relay). The breach and the fuses were saved when the last fuse came out.
+// the level-select hall, hub.html#wake). Kept in the save before the page is left: 'scene' = 'earthfall' (so Continue plays it again if you
+// quit in the middle). When it has played, js/earthfall.js saves 'earthfall' = true (from then on the Moon Station is red and broken every
+// time you come back, js/moonstation.js, and this does not play again: boarding here flies you back by hand as before) and 'scene' = 'hub'. The breach and the fuses were saved when the last fuse came out.
 // satellite.html?noearthfall (or moonstation.html?noearthfall) keeps the old hand flight, for testing.
 function toEarthfall() {
   live = false; S.phase = 'gone'; S.went = true; keys.clear(); letGo(false); obj(null);
   HP.show(false); hud.style.opacity = '0'; pause.style.display = 'none'; try { window.Equip && window.Equip.prompt(null); } catch (e) {}
-  SAVE.set('earthfall', true); SAVE.set('scene', 'hub');
+  SAVE.set('scene', 'earthfall');
   try { window.dispatchEvent(new CustomEvent('scf:earthfall')); } catch (e) {}
   setTimeout(() => { (window.scfGo ? window.scfGo('earthfall.html#relay', { bg: '#000' }) : (location.href = 'earthfall.html#relay')); }, 300);
 }
@@ -696,7 +716,7 @@ function audio() {
     const hum = ac.createOscillator(), hg = ac.createGain(); hum.type = 'sawtooth'; hum.frequency.value = 52; hg.gain.value = 0.012; const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 180; hum.connect(lp); lp.connect(hg); hg.connect(master); hum.start();
   } catch (e) { ac = null; }
 }
-function snd(kind) {
+function snd(kind, vol = 1) {
   if (!ac) return; try {
     const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(); o.connect(g); g.connect(master);
     const env = (a, d) => { g.gain.setValueAtTime(a, t); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.start(t); o.stop(t + d + 0.02); };
@@ -708,7 +728,7 @@ function snd(kind) {
     else if (kind === 'chime') { o.type = 'sine'; o.frequency.setValueAtTime(660, t); o.frequency.setValueAtTime(990, t + 0.12); env(0.06, 0.6); }
     else if (kind === 'clunk') { o.type = 'square'; o.frequency.setValueAtTime(90, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.18); env(0.2, 0.25); }
     else if (kind === 'alarm') { o.type = 'square'; for (let i = 0; i < 6; i++) o.frequency.setValueAtTime(i % 2 ? 440 : 330, t + i * 0.35); g.gain.setValueAtTime(0.05, t); g.gain.setValueAtTime(0.05, t + 2.0); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.1); o.start(t); o.stop(t + 2.15); }
-    else if (kind === 'tick') { o.type = 'square'; o.frequency.value = 3200; env(0.012, 0.025); }
+    else if (kind === 'tick') { o.type = 'square'; o.frequency.value = 3200; env(0.012 * vol, 0.025); }
     else if (kind === 'pick') { o.type = 'triangle'; o.frequency.setValueAtTime(520, t); o.frequency.exponentialRampToValueAtTime(780, t + 0.15); env(0.05, 0.25); }
     else if (kind === 'buzz') { o.type = 'square'; o.frequency.setValueAtTime(110, t); o.frequency.setValueAtTime(92, t + 0.16); env(0.07, 0.42); }
     else if (kind === 'hiss') { const n = ac.createBufferSource(), len = ac.sampleRate * 1.4 | 0, b = ac.createBuffer(1, len, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.min(1, i / 3000) * (1 - i / len); n.buffer = b; const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2200; n.connect(hp); hp.connect(g); g.gain.value = 0.09; n.start(t); o.disconnect(); }
@@ -821,14 +841,20 @@ inspEl.innerHTML = "<div style=\"font:400 22px/1 'Times New Roman',Georgia,serif
   + "<div style=\"margin:10px 0 14px;font:400 14px/1.5 'Segoe UI',system-ui,sans-serif;letter-spacing:.06em;opacity:.85\">Gold, still warm. It ticks, and its hands run on from 4:17.</div>"
   + "<div style=\"display:flex;gap:22px;justify-content:center;font:400 12px/1 'Segoe UI',system-ui,sans-serif;letter-spacing:.1em\"><span><kbd style=\"display:inline-block;margin-right:7px;padding:3px 6px;border:1px solid rgba(255,230,220,.6);background:rgba(10,8,10,.55);color:#fff;font:600 11px/1 'Segoe UI',system-ui,sans-serif\">E</kbd>Take</span><span style=\"opacity:.55\">Move the mouse to turn it</span></div>";
 document.body.appendChild(inspEl);
-let tickT = 0;
+let tickT = 0; const TICK_FAR = 26;   // how far off you can hear it (metres)
 // a dark veil behind it while you look, so it reads against the bright room
 const veil = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthWrite: false, fog: false }));
 veil.position.set(0, 0, -0.4); veil.renderOrder = 1; veil.visible = false; camera.add(veil);
 function watchTick(dt) {
   const I = watch.insp;
   const want = I && I.mode !== 'take' ? 0.6 : 0; veil.material.opacity += (want - veil.material.opacity) * Math.min(1, dt * 6); veil.visible = veil.material.opacity > 0.01;
-  if (!I) return;
+  if (!I) {
+    // on its stand it ticks as it does in your hand, faint from up the shaft, plain once you are beside it
+    if (watch.taken || S.phase === 'gone' || S.p.y > -FLOOR + TICK_FAR) return;
+    tickT -= dt; if (tickT > 0) return; tickT = 0.5;
+    const d = Math.hypot(S.p.x, S.p.y + FLOOR, S.p.z), k = 1 - d / TICK_FAR; if (k > 0) snd('tick', 2.4 * k * k);
+    return;
+  }
   I.k = Math.min(1, I.k + dt / (I.mode === 'take' ? 0.45 : 0.6));
   const e = I.k * I.k * (3 - 2 * I.k);
   if (I.mode === 'fly') {
@@ -1140,6 +1166,7 @@ function step(dt) {
   if (S.done && S.redAmb < 1) { S.redAmb = Math.min(1, S.redAmb + dt * 0.6); if (!S.wentRed) { S.wentRed = true; goRed(); } }
   if (S.phase !== 'gone' && !flown && S.p.y < -FLOOR - 2.5) leave();
   if (S.phase === 'gone') { S.white = Math.min(1, S.white + dt * 0.55); if (S.white >= 1 && !S.went) { S.went = true; afterBoard(); } }   // (user 2026-12-19: walking off the platform instead of boarding went to the old stair void, so Earthfall never played and nothing turned red; now it goes where the pod goes)
+  dimTick(dt);
   // fuses sliding out
   for (const f of room.fuses) if (!f.out) f.led.material.emissiveIntensity = Math.sin(clock * 6) > 0 ? 3 : 0.4;
   for (const f of room.fuses) if (f.out && f.t < 1) { f.t = Math.min(1, f.t + dt * 3); f.fuse.position.z = f.t * 0.28; f.fuse.rotation.x = f.t * 0.25; }
@@ -1170,7 +1197,7 @@ function render(dt) {
   camera.rotation.set(S.pitch, S.yaw, 0);
   camera.updateMatrixWorld();
   sky.box.position.copy(camera.position);   // (the far space stays far)
-  carry.position.set(S.p.x * 0.6, S.p.y + (S.p.y > -1 ? 1.2 : 2.2), S.p.z * 0.6); carry.intensity = S.p.y < -FLOOR + 8 ? 12 : 30; below.position.set(S.p.x * 0.5, Math.max(-FLOOR + 3, S.p.y - 26), S.p.z * 0.5);
+  carry.position.set(S.p.x * 0.6, S.p.y + (S.p.y > -1 ? 1.2 : 2.2), S.p.z * 0.6); carry.intensity = S.p.y < -FLOOR + 8 ? 12 * (0.4 + 0.6 * room.dim) : 30; below.position.set(S.p.x * 0.5, Math.max(-FLOOR + 3, S.p.y - 26), S.p.z * 0.5);
   ropeDraw();
   if (S.p.y < -FLOOR + 60) drawScreens(dt, S.done);
   fx.uniforms.uT.value = clock; fx.uniforms.uG.value = S.glitch; fx.uniforms.uHurt.value = Math.max(S.hurt, S.hp < 30 && !(window.SCF_INFHP && window.SCF_INFHP()) ? 0.35 + Math.sin(clock * 5) * 0.1 : 0);
@@ -1220,17 +1247,26 @@ function joinPage() {   // (on the Moon Station page: only from enter(), so the 
 // Noted once, as you leave the page (G book > Level select, the menu, closing the tab), never while you play. Never a spot in the air or
 // on the rope: the last thing you stood on that does not move (the collar, a still beam or plate, the room's floor), copied in memory only.
 // The save keeps no half-pulled fuses (relayFuse is all four), so until then the room comes back whole, and the platform outside the door
-// counts only once the door is open (else you are put just inside). Coming back into the shaft or the room opens the hatch behind you.
+// counts only once the door is open (else you are put just inside). Falling past a ring of light without landing on anything since: that
+// ring, as after dying. Coming back into the shaft or the room opens the hatch behind you.
 const FOOT = new V3(0, 0, 2.6);
 function footTick() { if (S.ground && !S.gMove && H.phase !== 'on' && !(S.dead > 0) && !watch.insp) FOOT.copy(S.p); }
 function resumeNote() {
   if (!started || S.phase === 'gone' || S.dead > 0) return null;
-  return { key: 'satellite', x: FOOT.x, y: FOOT.y, z: FOOT.z, yaw: S.yaw, pitch: S.pitch };
+  return { key: 'satellite', x: FOOT.x, y: FOOT.y, z: FOOT.z, yaw: S.yaw, pitch: S.pitch, check: S.check.collar ? 0 : S.check.y };
 }
 function resumeAt() {
   const got = window.SCF_RESUME && window.SCF_RESUME.take(['satellite']), r = got && got.rec, num = (v) => typeof v === 'number' && isFinite(v);
   if (!r || !num(r.x) || !num(r.y) || !num(r.z)) return;
   const p = new V3(r.x, r.y, r.z), rad = Math.hypot(p.x, p.z), fit = (lim) => { if (rad > lim) { p.x *= lim / rad; p.z *= lim / rad; } };
+  const ring = num(r.check) && CHECKS.find((c) => Math.abs(c.y - r.check) < 1);
+  if (ring && p.y > ring.y - 1) {   // the ring you last fell through is further down than anything you stood on
+    if (!S.hatchOpen) openHatch(true);
+    for (const c of CHECKS) if (c.y >= ring.y) c.passed = true;
+    S.check = { y: ring.y, collar: false }; S.p.set(0, ring.y - 3, 0); S.v.set(0, 0, 0); S.ground = false; letGo(false); S.okX = S.okZ = 0; S.pitch = -0.9;
+    if (num(r.yaw)) S.yaw = r.yaw;
+    return;
+  }
   if (p.y > -1) { p.y = 0; if (!walkable(p.x, p.z) || p.z > CZ1 - 0.5) { if (p.z > CZ1 - 0.5) p.set(0, 0, AZ1 - 1.5); else fit(CR - BR - 0.05); } else if (p.z > CR) dock.auto = true; }   // the collar, the corridor (the airlock: its door cycles again)
   else if (p.y < -FLOOR + 3) {   // the broadcast room (or the platform, once the fuses are out)
     p.y = -FLOOR;
@@ -1274,7 +1310,7 @@ if (!EMBED) {
     if (SAT.entered) return; SAT.entered = true; live = true; window.__satLive = true; keys.clear(); if (ac) audio();
     if (started) {   // docking again (after flying off in the pod): the same arrival, back in the airlock; the relay is as you left it
       Object.assign(ARR, { t: 0, c1: false, sit: 0, lock: false }); exitPod.on = false; exitPod.board = 0; exitPod.shutSnd = exitPod.left = false;
-      S.v.set(0, 0, 0); S.dead = 0; S.white = 0; S.went = false; S.check = { y: 0, collar: true }; S.phase = S.hatchOpen ? 'fall' : 'collar';
+      S.v.set(0, 0, 0); S.dead = 0; S.white = 0; S.went = false; S.check = { y: 0, collar: true }; for (const c of CHECKS) c.passed = false; S.phase = S.hatchOpen ? 'fall' : 'collar';
       ARR.mode = 'pod'; startAt(); obj(S.hatchOpen ? 'Go down the shaft' : 'Open the hatch');
     }
     ARR.mode = 'pod'; canvas.style.display = 'block'; if (EMBED.moonCanvas) EMBED.moonCanvas.style.display = 'none';

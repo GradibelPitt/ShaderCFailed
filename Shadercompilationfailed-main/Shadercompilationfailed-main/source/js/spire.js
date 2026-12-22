@@ -456,11 +456,11 @@ T.input.addEventListener('keydown', (e) => {
 const HEAD = ['LUCID CARE // KERNEL HEALTH SYSTEMS', 'SPIRE NODE 01 - CONTROL', '----------------------------------------', 'SUBJECT    S-0417', 'STATUS     DISCONNECTED (00:11:42)', 'ACTION     RE-ADMIT SCHEDULED', 'KERNEL     RUNNING - SEALED - LOCAL ACCESS REFUSED', '----------------------------------------', ''];
 function drawTerm() {
   const pre = TERM.querySelector('pre'), esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-  let h = HEAD.map((s) => '<span class="dim">' + esc(s) + '</span>').join('\n') + '\n';
-  h += T.log.map(([s, c]) => (c ? '<span class="' + c + '">' + esc(s) + '</span>' : esc(s))).join('\n');
-  if (!T.granted) h += (T.log.length ? '\n' : '') + 'ROOT LOGIN: ' + esc('*'.repeat(T.buf.length)) + '<span class="cur">_</span>';
-  else h += '\n\n<span class="dim">[Esc] close</span>';
-  pre.innerHTML = h;
+  const all = [...HEAD.map((s) => [s, 'dim']), ...T.log].map(([s, c]) => (c ? '<span class="' + c + '">' + esc(s) + '</span>' : esc(s)));
+  const end = !T.granted ? 'ROOT LOGIN: ' + esc('*'.repeat(T.buf.length)) + '<span class="cur">_</span>' : '\n<span class="dim">[Esc] close</span>';
+  for (let k = 0; k <= all.length; k++) {   // (as a terminal scrolls: the oldest lines go when it is full, so the line you type on is always in sight)
+    pre.innerHTML = all.slice(k).concat(end).join('\n'); if (TERM.scrollHeight <= TERM.clientHeight) break;
+  }
 }
 function openTerm() {
   if (T.open) return; T.open = true; window.SCF_SPIRE_TYPING = true; for (const k in keys) keys[k] = false;
@@ -492,9 +492,11 @@ function blockedLogin() {
   hookObjective();
 }
 function hookObjective() { try { if (window.SCF_OBJ) window.SCF_OBJ('Break another hook in the stamp', HOOKS.filter((h) => !hookOK(h)).map((h) => h.hint).join(' ')); } catch (e) {} }
-function grant() {
+function grantedLog() {
   T.granted = true; T.log = [['ROOT LOGIN: ******', ''], ['STAMP HOOKS  3 / 3 BROKEN', ''], ['ACCESS GRANTED', ''], ['', ''], ['> kernel attach --local', ''], ['  REFUSED: HOUSING SEALED. NEURAL LINK ONLY.', 'red'], ['> re-admit S-0417 --as root', ''], ['  OK. LINK CHAIR READY. THE SESSION WILL BE YOURS.', '']];
-  drawTerm(); blip(660, 0.12, 0.05, 'sine'); setTimeout(() => blip(990, 0.2, 0.05, 'sine'), 130);
+}
+function grant() {
+  grantedLog(); drawTerm(); blip(660, 0.12, 0.05, 'sine'); setTimeout(() => blip(990, 0.2, 0.05, 'sine'), 130);
   try { SV() && SV().set('rootLogin', true); } catch (e) {}
   objective('Sit in the link chair');
 }
@@ -655,7 +657,10 @@ function hubTick(dt) {
   if (H.fall) {   // the floor lets go: you drop into the dark under the model, and the Kernel's arena is down there
     H.fallT += dt; P.vy -= 14 * dt; P.pos.y += P.vy * dt;
     FADE.style.background = '#000'; FADE.style.opacity = String(clamp((H.fallT - 0.5) / 1.2, 0, 1));
-    if (H.fallT > 1.9 && !H.gone) { H.gone = true; try { sessionStorage.setItem('scfFrom', 'spire'); } catch (e) {} (window.scfGo ? window.scfGo('finalboss.html', { bg: '#000' }) : (location.href = 'finalboss.html')); }
+    if (H.fallT > 1.9 && !H.gone) { H.gone = true; try { sessionStorage.setItem('scfFrom', 'spire'); } catch (e) {}
+      // (THE KERNEL already beaten in this save: the ending again, not the fight; user 2026-12-22)
+      let to = 'finalboss.html'; try { if (SV() && SV().get('kernelDown')) { to = 'ending.html'; SV().set('scene', 'ending'); } } catch (e) {}
+      (window.scfGo ? window.scfGo(to, { bg: '#000' }) : (location.href = to)); }
   }
 }
 
@@ -734,9 +739,10 @@ function frame(now) {
   aim();
   composer.render(dt);
 }
-function objectiveLater() { setTimeout(() => { if (MODE !== 'room' || T.granted || SEAT.on) return; let was = false; try { was = !!(SV() && SV().get('rootBlocked')); } catch (e) {} if (was && !hooksAll()) hookObjective(); else objective('Log in at the root terminal'); }, 5000); }
+function objectiveLater() { setTimeout(() => { if (MODE !== 'room' || SEAT.on) return; if (T.granted) { objective('Sit in the link chair'); return; } let was = false; try { was = !!(SV() && SV().get('rootBlocked')); } catch (e) {} if (was && !hooksAll()) hookObjective(); else objective('Log in at the root terminal'); }, 5000); }
 
 // start: inside the door (from the cable car) or, with #hub, straight into the broken hub
+try { if (SV() && SV().get('rootLogin') && hooksAll()) grantedLog(); } catch (e) {}   // (you logged in here before: the terminal still knows you)
 try { sessionStorage.removeItem('scfFrom'); } catch (e) {}
 paintWall(0); paintConsole(0); paintHub(0);
 if (/^#hub\b/.test(location.hash)) toHub(false);

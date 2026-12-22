@@ -552,6 +552,54 @@ const _c = new THREE.Color();
 let mx = 0, my = 0, lx = 0, ly = 0, moved = false;
 addEventListener('mousemove', (e) => { moved = true; mx = (e.clientX / innerWidth - 0.5) * 2; my = (e.clientY / innerHeight - 0.5) * 2; });
 
+/* ---------------- sound ---------------- */
+// Made as in js/spire.js, the same room: its mains hum and moving air, for as long as the Spire is alive. The hum stops dead with the dial, the
+// round window dies with one dull knock, the small screens and the eyes on the racks go with a faint click each; then nothing. The dawn brings
+// a light wind and one long chord, held over the black. The volume setting is js/settings.js's.
+const AU = { ac: null, nb: null, g: {}, at: 0, last: -9 };
+function audioOn() {
+  if (AU.ac) { if (AU.ac.state === 'suspended') AU.ac.resume().catch(() => {}); return; }
+  const A = window.AudioContext || window.webkitAudioContext; if (!A) return;
+  try { AU.ac = new A(); } catch (e) { return; }
+  const ac = AU.ac; AU.nb = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate); { const d = AU.nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  const bus = () => { const g = ac.createGain(); g.gain.value = 0; g.connect(ac.destination); return g; };
+  AU.g.hum = bus(); for (const [f, v] of [[50, 0.05], [100, 0.022], [150, 0.008]]) { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f; g.gain.value = v; o.connect(g); g.connect(AU.g.hum); o.start(); }
+  for (const [k, type, f] of [['air', 'lowpass', 500], ['snow', 'bandpass', 3200], ['wind', 'lowpass', 340]]) {
+    const s = ac.createBufferSource(), fl = ac.createBiquadFilter(); s.buffer = AU.nb; s.loop = true; fl.type = type; fl.frequency.value = f; AU.g[k] = bus(); s.connect(fl); fl.connect(AU.g[k]); s.start();
+    if (k === 'wind') { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 0.11; g.gain.value = 120; o.connect(g); g.connect(fl.frequency); o.start(); }   // (it comes and goes)
+  }
+  if (ac.state === 'suspended') ac.resume().catch(() => {});
+}
+for (const e of ['pointerdown', 'keydown']) addEventListener(e, audioOn);   // (a browser may hold sound back until you touch something)
+function hit(f0, f1, dur, vol, type, noise) {   // one short sound: a falling tone, and the knock of it
+  const ac = AU.ac, t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + dur + 0.02);
+  if (!noise) return;
+  const s = ac.createBufferSource(), fl = ac.createBiquadFilter(), n = ac.createGain(); s.buffer = AU.nb; fl.type = 'lowpass'; fl.frequency.value = noise; n.gain.setValueAtTime(vol * 0.5, t); n.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.8);
+  s.connect(fl); fl.connect(n); n.connect(ac.destination); s.start(t); s.stop(t + dur);
+}
+function chord() {   // the fight's D minor, in major at last: low strings first, the upper notes one after another; 24 s, over the black and the name
+  const ac = AU.ac, t = ac.currentTime, lp = ac.createBiquadFilter(), out = ac.createGain(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(420, t); lp.frequency.linearRampToValueAtTime(1500, t + 11); lp.connect(out); out.connect(ac.destination);
+  out.gain.setValueAtTime(1, t); out.gain.setValueAtTime(1, t + 15); out.gain.linearRampToValueAtTime(0.0001, t + 24);
+  [[38, 0, 0.02], [45, 0.8, 0.015], [50, 1.8, 0.014], [54, 3.6, 0.011], [57, 5.0, 0.01], [64, 7.5, 0.006], [66, 9.5, 0.005]].forEach(([n, d, v]) => {
+    const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.setValueAtTime(0.0001, t + d); g.gain.linearRampToValueAtTime(v, t + d + 5); g.connect(lp);
+    for (const c of [-5, 4]) { const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 440 * Math.pow(2, (n - 69) / 12); o.detune.value = c; o.connect(g); o.start(t); o.stop(t + 24.1); }
+  });
+}
+function soundTick(t0, t) {   // t0: the moment of the last frame
+  const ac = AU.ac; if (!ac || ac.state !== 'running') return; const now = ac.currentTime, by = (T) => t0 < T && t >= T;
+  if (now - AU.at > 0.08) {
+    AU.at = now; const set = (k, v, tc) => AU.g[k].gain.setTargetAtTime(v, now, tc);
+    set('hum', t < DIAL1 ? sstep(0, 2.5, t) * (t < DIAL0 ? 1 : 0.8 + 0.2 * Math.sin(t * 31)) : 0, t < DIAL1 ? 0.12 : 0.012);
+    set('snow', t > DIAL0 && t < DIAL1 ? 0.02 : 0, 0.03); set('air', t < 12.6 ? 0.025 * sstep(0, 3, t) : 0, t < 12.6 ? 0.4 : 0.2);
+    set('wind', 0.055 * sstep(34, 50, t) * (1 - 0.6 * sstep(T_END, T_END + 6, t)), 0.5);
+  }
+  if (by(DIAL1)) hit(130, 34, 0.35, 0.12, 'sine', 500);
+  if (by(12.6)) hit(66, 30, 0.9, 0.4, 'sine', 260);
+  if (now - AU.last > 0.07 && (SCREENS.some((e) => by(e.die + 0.45)) || ROBOTS.some((r) => by(r.off + 0.5)))) { AU.last = now; hit(1900 + 500 * Math.random(), 900, 0.035, 0.012, 'square'); }
+  if (by(43)) chord();
+}
+
 let clock = qT ? parseFloat(qT[1]) : 0, last = -1, ended = false, achDone = false, backOn = false, time = 0, HOLD = null, blackAt = Infinity;
 const _p = new V3(), _n = new V3();
 function drawVault(t, dt) {
@@ -580,8 +628,9 @@ function drawVault(t, dt) {
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = last < 0 ? 0 : Math.min(0.05, (now - last) / 1000); last = now; time += dt;
-  if (!(window.SCF_LOADING && window.SCF_LOADING.active)) clock += dt;
-  const t = clock;
+  const t0 = clock;
+  if (!(window.SCF_LOADING && window.SCF_LOADING.active)) { if (!AU.ac) audioOn(); clock += dt; }
+  const t = clock; soundTick(t0, t);
 
   // eyes open out of the white the fight ended in
   white.style.opacity = (1 - sstep(0.2, 3.2, t)).toFixed(3);
@@ -592,7 +641,7 @@ function frame(now) {
   // the end: black, the name, the achievement, then a way out
   if (t > T_END && !ended) { ended = true; blackAt = time; black.classList.add('on'); }
   if (t > T_END + 2.2) title.classList.add('on');
-  if (t > T_END + 3.2 && !achDone) { achDone = true; if (window.SCF_ACH) window.SCF_ACH.unlock('dawn'); }
+  if (t > T_END + 3.2 && !achDone) { achDone = true; if (window.SCF_ACH) window.SCF_ACH.unlock('dawn'); const SV = window.SCF_SAVE; if (SV && SV.get('scene') === 'ending') SV.set('scene', 'spire'); }   // (seen to the end: Continue goes to the Spire again, js/endingroute.js)
   if (t > T_END + 7 && !backOn) { backOn = true; back.classList.add('on'); }
 }
 
@@ -625,5 +674,5 @@ requestAnimationFrame(frame);
 addEventListener('keydown', (e) => {
   if (e.code === 'KeyE' && backOn) { if (window.scfGo) window.scfGo('index.html'); else location.href = 'index.html'; }
 });
-window.__end = { get t() { return clock; }, set t(v) { clock = v; }, STAY, V, VOL, camera, scene, renderer, T_END,
+window.__end = { AU, get t() { return clock; }, set t(v) { clock = v; }, STAY, V, VOL, camera, scene, renderer, T_END,
   view(x, y, z, yaw, pitch) { HOLD = x === undefined ? null : { x, y, z, yaw: yaw || 0, pitch: pitch || 0 }; } };   // view(): hold the camera somewhere (testing); view() lets go

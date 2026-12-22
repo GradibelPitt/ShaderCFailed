@@ -28,7 +28,8 @@
   // (2026-12-13: every place you can be left in, so Continue goes back there; js/resume.js then puts you where you were in it)
   const PAGES = { playroom: 'playroom.html', level1: 'level1.html', level2: 'level2.html', hub: 'hub.html', moon: 'moonstation.html',
     bounce: 'bounce.html', store: 'store.html', satellite: 'satellite.html', tower: 'blacktower.html', towertop: 'towertop.html',
-    hospital: 'hospital.html', spire: 'spire.html', backstage: 'backstage.html', sewer: 'sewer.html', tvmaze: 'tvmaze.html' };
+    hospital: 'hospital.html', spire: 'spire.html', backstage: 'backstage.html', sewer: 'sewer.html', tvmaze: 'tvmaze.html',
+    earthfall: 'earthfall.html', ending: 'ending.html' };   // (these two only while they play: quit in the middle and Continue plays them again)
   let db = null;
   // The scenes ask for something from the save many times a frame, so what is stored is only parsed again when its text has changed (another
   // tab, or a write from here). Nobody outside gets hold of db itself: get() hands out copies of lists and objects, set() keeps a copy.
@@ -135,10 +136,11 @@
     }
     SV.sandbox = (page) => { try { sessionStorage.setItem(KEY_SB, JSON.stringify({ page: String(page).split(/[?#]/)[0], t: Date.now() })); return true; } catch (e) { return false; } };
     SV.inSandbox = () => !!sb;
+    SV.keep = (k, v) => { if (sb && sb.data) { sb.data[k] = v; keep(); } return SV.set(k, v); };   // a write that stays even when the scene runs in a sandbox (js/earthfall.js: its mark is for good, user 2026-12-22)
   })();
   // Admin settings > Unlimited health (无限血量): true while this save takes no damage. Every combat scene asks this in its damage().
   window.SCF_INFHP = () => !!(window.SCF_SAVE && window.SCF_SAVE.get('infHP'));
-  // (user 2026-12-18) After the Earthfall cutscene (save key 'earthfall', set by js/satellite.js) the world stays as the final fight shows
+  // (user 2026-12-18) After the Earthfall cutscene (save key 'earthfall', set by js/earthfall.js) the world stays as the final fight shows
   // it, red and broken (the Moon Station, the relay's windows, the level-select hall with the pod's wreck), until THE KERNEL is beaten
   // (save key 'kernelDown', set by js/endingroute.js). Every scene asks here. ?red forces it for a look, ?nored never.
   window.SCF_RUIN = () => {

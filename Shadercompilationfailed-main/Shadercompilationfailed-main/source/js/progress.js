@@ -53,7 +53,7 @@
     { id: 'moon', name: 'Moon Station', items: [
       { id: 'here', t: 'The station', h: 'Something that flies, launched from the grey stairs.', ok: (c) => c.vis('moon') },
       { id: 'tug', t: 'The tug', h: 'Something to drive, by the door.', ok: (c) => c.f('moon.tug') },
-      { id: 'edge', t: 'The far end of the platform', h: 'Past the end of the hall, go left, then look down.', ok: (c) => c.f('moon.edge') },
+      { id: 'edge', t: 'The far end of the platform', h: 'Past the end of the hall, go left, then look down.', ok: (c) => c.f('moon.pod') || !!c.d.relayDocked },   // only once you have been in the pod: from the platform's end it said 'All found' with the pod still ahead
     ] },
   ];
   const byId = Object.fromEntries(PLACES.map((p) => [p.id, p]));

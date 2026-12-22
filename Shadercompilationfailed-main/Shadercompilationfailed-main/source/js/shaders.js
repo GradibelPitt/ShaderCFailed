@@ -266,6 +266,7 @@ vec3 matDoor(vec2 uv,vec2 fw){
 // where walls meet floor and ceiling (uAO: one texel per cell, a wall on each side in r g b a), shafts of starlight falling through the
 // openings in the roof (uSun: where the roof is open, 8 texels a cell) with dust lit up in them, and a true mirror image in the floor (uRefl).
 uniform highp sampler2D uAO;uniform sampler2D uSun;uniform sampler2D uRefl;uniform float uReflOn;uniform vec2 uClip;uniform vec3 uSunCol;uniform float uCheap;
+uniform float uPool; // 1 = the red room while its moon is still in the sky: moonPool
 uniform float uGBox;uniform float uGMag;uniform float uGSeed; // story glitch (js/glitch.js): grey-box out to this many metres, the share of it in missing-texture magenta
 const vec3 SUNL=vec3(0.0995,0.9926,0.0697);
 float veins(vec2 p,float sc,float sharp){
@@ -315,6 +316,12 @@ float sunAt(vec3 p,vec3 n){
   vec2 a=floor(p.xz/2.0),b=floor((p.xz+SUNL.xz/SUNL.y*(uWH-p.y))/2.0);
   if(a!=b){vec4 wb=wallsAt(p.xz);float bl=0.0;if(b.x>a.x)bl+=wb.g;if(b.x<a.x)bl+=wb.a;if(b.y>a.y)bl+=wb.b;if(b.y<a.y)bl+=wb.r;if(bl>0.5)return 0.0;}
   return m*nl;}
+// the big moon's own light: a round orange patch straight under each whole opening in the ceiling it is seen through (level1.js: PD, where the
+// moon stands; an opening hangs down to 3 m). The odd small holes of the roof have none.
+float moonPool(vec3 p){
+  vec2 q=p.xz+vec2(0.0600,0.0850)*(3.0-p.y),c=(floor(q*0.5)+0.5)*2.0;float r=length(q-c);if(r>0.98)return 0.0;
+  vec2 u=c/uMaze,h=0.8/uMaze;float op=min(min(textureLod(uSun,u+h,0.0).r,textureLod(uSun,u-h,0.0).r),min(textureLod(uSun,u+vec2(h.x,-h.y),0.0).r,textureLod(uSun,u+vec2(-h.x,h.y),0.0).r));
+  return op*(1.0-smoothstep(0.70,0.96,r))*(0.72+0.28*(1.0-r*r))*(0.82+0.30*n2(q*2.7+c));}
 float aoAt(vec3 p,vec3 n){
   vec2 cp=p.xz+n.xz*0.06;vec4 wb=wallsAt(cp);vec2 f=cp-floor(cp/2.0)*2.0;
   float k=0.32,dN=max(f.y-0.07,0.0),dS=max(1.93-f.y,0.0),dW=max(f.x-0.07,0.0),dE=max(1.93-f.x,0.0);
@@ -462,6 +469,7 @@ void main(){
   bool vd=vMat>=8&&vMat<=13;
   vec2 lp=(vPos.xz+n.xz*0.45)/uMaze;
   bool outside=lp.x<0.0||lp.y<0.0||lp.x>1.0||lp.y>1.0||vPos.y<-0.3||vPos.y>uWH+0.3;
+  vec3 ml=vec3(0.0);if(uPool>0.5&&lit&&!vd&&!outside&&n.y>0.5&&vPos.y<2.9)ml=vec3(1.0,0.54,0.17)*moonPool(vPos);
   if(real&&lit&&!vd){
     vec3 Lm=outside?uOut*0.35:texture(uLight,lp).rgb*2.0;
     float ao=outside?1.0:aoAt(vPos,n);
@@ -470,7 +478,7 @@ void main(){
     float sn=outside?0.0:sunAt(vPos,n);
     float fc=pow(max(dot(V,uFwd),0.0),3.0),flash=(0.035+0.15*fc)/(1.0+dist*dist*0.24);
     vec3 hold=vec3(1.0,0.42,0.28)*uHold/(1.0+dist*dist*0.45);
-    vec3 irr=(amb+Lm*(uBright>0.5?0.42:1.1))*ao+uSunCol*sn+vec3(1.0,0.96,0.88)*flash*(uBright>0.5?0.5:1.0)+hold*0.6;
+    vec3 irr=(amb+Lm*(uBright>0.5?0.42:1.1))*ao+uSunCol*sn+vec3(1.0,0.96,0.88)*flash*(uBright>0.5?0.5:1.0)+hold*0.6+ml*2.6;
     vec3 nB=normalize(n+vec3(tilt.x,0.0,tilt.y));
     float NoV=clamp(dot(nB,-V),0.0,1.0),gloss=(1.0-rough)*(1.0-rough);
     vec3 F0c=mix(vec3(F0),col,metal),fr=F0c+(max(vec3(1.0-rough),F0c)-F0c)*pow(1.0-NoV,5.0);
@@ -481,7 +489,7 @@ void main(){
       vec3 rc=texture(uRefl,sc).rgb*0.4+(texture(uRefl,sc+vec2(br,br*0.6)).rgb+texture(uRefl,sc+vec2(-br*0.6,br)).rgb+texture(uRefl,sc+vec2(br*0.5,-br)).rgb)*0.2;
       env=mix(env,rc,0.92);}
     vec3 H=normalize(SUNL-V);float sp=pow(max(dot(nB,H),0.0),mix(8.0,500.0,gloss))*sn*gloss*3.0;
-    col=col*(1.0-metal)*irr*(1.0-fr*gloss)+env*fr*mix(gloss,1.0,metal)+uSunCol*sp*fr+col*metal*irr*0.25;
+    col=col*(1.0-metal)*irr*(1.0-fr*gloss)+env*fr*mix(gloss,1.0,metal)+uSunCol*sp*fr+col*metal*irr*0.25+ml*0.24; // (a little of it even off the black tiles, so that it reads as one round patch)
   }
   else if(lit){
     float fl=n.y*uG;
@@ -494,7 +502,7 @@ void main(){
     vec3 hold=vec3(1.0,0.42,0.28)*uHold/(1.0+dist*dist*0.45);
     if(vd)col*=sh*(vec3(0.004,0.004,0.006)+(vMat==11?vec3(0.20,0.16,0.17):vec3(0.0))+hold*1.6+vec3(1.0,0.96,0.88)*flash*0.7);
     else if(uBright>0.5)col*=outside?sh*vec3(0.40,0.45,0.66):mix(1.0,sh,0.55)*min(vec3(0.84)+Lm*0.30+hold*0.25,vec3(1.20)); // the painted room: lit everywhere, as flat as gouache. Outside it is night.
-    else col*=sh*(uAmb+Lm+vec3(1.0,0.96,0.88)*flash+hold*0.5);
+    else col=col*sh*(uAmb+Lm+vec3(1.0,0.96,0.88)*flash+hold*0.5+ml*0.9)+ml*0.18;
   }
   float lw=uBright>0.5?0.020:0.013; // the ink line is a little heavier in the painted room
   float w=max(lw,fe*0.9);

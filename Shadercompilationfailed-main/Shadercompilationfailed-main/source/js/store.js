@@ -844,6 +844,17 @@ function handModel(id, fit) {
   const g = new THREE.Group(), iv = setInterval(() => { if (!I()) return; clearInterval(iv); const w = window.SCF_INSPECT.world(id, THREE, { fit, base: true }); while (w.children.length) g.add(w.children[0]); ready(g); }, 50);
   return g;
 }
+// Both taken: the shop's ceiling vent comes on, the way on from here (2026-12-22). A lamp in the duct catches behind the grille, as over the
+// box office. No lamp is added: it is the pump's own glow, which has nothing left to show once the pump is gone, moved up to the vent.
+let ventT = 0, ventChk = 0;   // seconds since it came on (0: off), time to the next look at what you have
+function bothTaken() { const E = window.Equip, got = (id) => !!(E && (E.found || E.has)(id)); return got('pump') && (got('socket') || !!(window.SCF_SAVE && window.SCF_SAVE.get('pcPower'))); }   // (the strip leaves your hands at the computer)
+function stepVent(dt) {   // after pulsePickups and pulseHatches
+  if (!ventT) { if ((ventChk -= dt) > 0) return; ventChk = 0.4; if (!bothTaken() || (window.SCF_INSPECT && window.SCF_INSPECT.busy && window.SCF_INSPECT.busy())) return; }   // (not behind the close look at the thing just taken)
+  ventT += dt; const t = ventT, k = t < 0.1 ? 0.7 : t < 0.3 ? 0 : t < 0.38 ? 0.5 : t < 0.75 ? 0.05 : Math.min(1, 0.4 + (t - 0.75) * 0.8), P = pickups.find((q) => q.id === 'pump');
+  for (const m of H1.glow) m.emissiveIntensity = 0.05 + 0.8 * k;
+  P.light.position.set(VENT.x, CEIL - 0.3, VENT.z); P.light.distance = 5; P.light.decay = 1.2; P.light.intensity = 3.4 * k;
+  P.halo.position.set(VENT.x, CEIL - 0.06, VENT.z); P.halo.scale.setScalar(1.5); P.halo.visible = true; P.halo.material.opacity = 0.85 * k;
+}
 { // the power strip on the second shelf of aisle 2: the same model as in your hand (js/inspect.js SCF_INSPECT.world, user 2026-12-15)
   const g = handModel('socket', 0.33); g.position.set(SOCKET_AT.x - 0.12, SOCKET_AT.y, SOCKET_AT.z); g.rotation.y = Math.PI / 2 + 0.18; stage.add(g);
   const P = { id: 'socket', g, at: new V3(SOCKET_AT.x - 0.12, SOCKET_AT.y + 0.035, SOCKET_AT.z), got: 'A power strip. The cord is still warm.' };
@@ -983,7 +994,9 @@ function setScale(k) { scaleK = k; const PS = PS0 * k; PR = Math.min(0.28 * PS, 
 // back to that size again walking off down the dark corridor behind the exit door, before it hands you over to the river hall.
 // The size gun works in here on its own: cineSmall (0.42 of the cinema size), forgotten once you leave; it does not touch the size you are outside (small / the save).
 const CINE_K = 0.88 / PS0;
-let cineSmall = false;
+// (a ladder has your outside size: getting on one while cineSmall keeps you small, ladSmall, or you would grow on the way up and not fit the
+// duct. In the duct that is your real size from then on, as you came down it; back on the floor it is forgotten.)
+let cineSmall = false, ladSmall = false;
 const inCinema = () => { const p = player.pos; return p.x < -0.3 && player.mode === 'walk' && !inDuctY(p.y); };
 function sizeTarget() {
   const base = small ? 0.42 : 1; if (!inCinema()) return base;
@@ -1022,6 +1035,7 @@ function stepPlayer(dt) {
 }
 const GR_SCENE = { THREE, scene: stage, camera };   // for the grapple launcher (js/grapple.js)
 function updatePlayer(dt) {
+  if (ladSmall && player.mode === 'walk') { ladSmall = false; if (inDuctY(player.pos.y)) { if (window.SCF_SAVE) window.SCF_SAVE.set('small', true); } else small = false; }
   { const p = player.pos; if (cineSmall && (p.x >= -0.3 || inDuctY(p.y))) cineSmall = false; const lc = on && inCinema(); if (lc !== updatePlayer.lc) { updatePlayer.lc = lc; if (window.SizeGun) window.SizeGun.refresh(); } }   // left the cinema: its size gun state goes
   { const kt = sizeTarget(), rate = Math.max(kt, scaleK) > 1.2 ? 3.2 : 1.6; if (scaleK !== kt) setScale(Math.abs(kt - scaleK) < dt * rate ? kt : scaleK + Math.sign(kt - scaleK) * dt * rate); }
   if (window.SCF_PULL && SCF_PULL(GR_SCENE, player.pos, dt, player.vel, player.h)) { if (player.mode === 'ladder') { player.mode = 'walk'; player.lad = null; } player.onGround = false; player.ground = 0; return; }   // the grapple launcher's line has you (js/grapple.js)
@@ -1046,6 +1060,7 @@ const inDuctY = (y, x = player.pos.x, z = player.pos.z) => y > CEIL - 0.25 && in
 const ladSpot = (H) => [H.x + H.n[0] * 0.12, H.z + H.n[1] * 0.12];
 const ladTop = (H) => H.ceilY - player.h + 0.04;
 function mountLadder(H, y) {
+  if (cineSmall && !small && inCinema()) small = ladSmall = true;
   player.mode = 'ladder'; player.lad = H; const [x, z] = ladSpot(H); player.pos.set(x, y, z); player.vel.set(0, 0, 0);
   player.crouch = false; cToggledOn = false; player.yaw = Math.atan2(H.n[0], H.n[1]);
 }
@@ -1200,7 +1215,9 @@ function interact() {
   P.g.visible = false; if (window.Equip) { window.Equip.add(P.id, { from: P.g, camera }); window.Equip.say(P.got, 3.5); } pickSound();
   if (P.id === 'socket') startFall();
 }
-function syncPickups() { const E = window.Equip, got = (id) => !!(E && (E.found || E.has)(id)); for (const P of pickups) P.g.visible = !got(P.id); const SV = window.SCF_SAVE;
+function syncPickups() { const E = window.Equip, got = (id) => !!(E && (E.found || E.has)(id)); const SV = window.SCF_SAVE;
+  for (const P of pickups) P.g.visible = !(got(P.id) || (P.id === 'socket' && SV && SV.get('pcPower')));   // (the strip leaves your hands once it is plugged in at the computer: it is not back on the shelf)
+  if (bothTaken()) ventT = Math.max(ventT, 9);   // (already on when you come back)
   // down only once the strip was really taken off that shelf: shelfDown, or (saves from before shelfDown) having picked it up (Admin's does not count)
   if ((SV && SV.get('shelfDown')) || got('socket')) fallNow(); }
 
@@ -1394,7 +1411,7 @@ function frame(now) {
     if (F.bad && buzz) buzz.gain.value = 0.012 * (F.f > 0.3 ? 1 : 0.2) * sstep(6, 1.5, Math.hypot(player.pos.x - F.p.x, player.pos.z - F.p.z));
   }
   if (FALL.dark > 0) { FALL.dark -= dt; const k = FALL.dark > 1.1 ? 0.05 : FALL.dark > 0.5 ? 0.35 + Math.random() * 0.4 : 0.8; for (const F of flick) { F.l.intensity *= k; F.p.m.material.emissiveIntensity *= k; } }   // the lights brown out
-  pulsePickups(time); pulseHatches(time);
+  pulsePickups(time); pulseHatches(time); stepVent(dt);
   for (const H of hatches) {
     if (!H.open || H.lt >= 1) continue;
     H.t = Math.min(1, H.t + dt / 0.45);
