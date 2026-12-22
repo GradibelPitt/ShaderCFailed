@@ -28,6 +28,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import './bloomguard.js';   // (a NaN pixel in the picture can no longer bloom into a black square over the view)
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import './watchmodel.js';   // the watch (window.SCF_WATCHMODEL)
 import { createPhyrexGun, PHYREX } from './phyrexgun.js';   // the boss fight's machine gun (its own thread's module)
 import { buildArena, makeEnv, ARENA, ld } from './bossarena.js';   // the arena: its own thread's module (js/fb_world.js was the first one)
 import { buildBoss } from './cubeboss.js';   // the body: the red and black cube (js/fb_boss.js, the winged one, is no longer used here)
@@ -482,7 +483,7 @@ document.head.appendChild(css);
 const el = (id, html) => { const d = document.createElement('div'); d.id = id; d.className = 'fb-hud'; d.innerHTML = html || ''; document.body.appendChild(d); return d; };
 const HUD = {
   boss: el('fbBoss', '<div class="nm">THE KERNEL<small class="ph">PHASE I</small></div><div class="bar"><div class="lag"></div><div class="fill"></div><div class="mark" style="left:33.333%"></div><div class="mark" style="left:66.667%"></div></div>'),
-  slots: el('fbSlots', '<div class="s gun"><b class="key">1</b><b class="cdn"></b><svg width="16" height="34" viewBox="0 0 16 34"><path d="M8 1C11.5 4 12.5 8 12.5 12H3.5C3.5 8 4.5 4 8 1Z" fill="currentColor" opacity=".95"/><rect x="3" y="13" width="10" height="16" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="2" y="29.5" width="12" height="3" rx=".6" fill="currentColor"/></svg></div><div class="s ts"><b class="key">R</b><b class="cdn"></b><svg width="38" height="42" viewBox="0 0 38 42"><circle cx="19" cy="3.2" r="2.4" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="17.2" y="5.4" width="3.6" height="3.4" rx=".6" fill="currentColor"/><circle cx="19" cy="24" r="14.5" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="2.2"/><circle class="prog" cx="19" cy="24" r="14.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" pathLength="100" stroke-dasharray="100 100" transform="rotate(-90 19 24)"/><g stroke="currentColor" stroke-width="1.2" opacity=".7"><line x1="19" y1="12.5" x2="19" y2="14.6"/><line x1="30.5" y1="24" x2="28.4" y2="24"/><line x1="19" y1="35.5" x2="19" y2="33.4"/><line x1="7.5" y1="24" x2="9.6" y2="24"/></g><line class="hand" x1="19" y1="24" x2="19" y2="15.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><line x1="19" y1="24" x2="24" y2="26.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="19" cy="24" r="1.4" fill="currentColor"/></svg></div><div class="s bg"><b class="bn"></b><svg width="36" height="32" viewBox="2 4 36 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8l12 6v8L4 28z"/><path d="M16 18h6c3 0 4 2 4 4v2"/><rect x="22" y="22" width="14" height="11" rx="2"/><path d="M25 22v-4h8v4"/></svg></div><div class="s gd"><b class="key">Q</b><b class="cdn"></b><svg width="30" height="34" viewBox="0 0 30 34"><path d="M15 2.5L26 6.5V15.5C26 23 21 28.5 15 31.5C9 28.5 4 23 4 15.5V6.5Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><path d="M15 8V25" stroke="currentColor" stroke-width="1.6" opacity=".6"/></svg></div><div class="s rw"><b class="key">E</b><b class="cdn"></b><svg width="34" height="34" viewBox="0 0 34 34"><path d="M8.2 11.5A11 11 0 1 1 6 18.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M8.8 4.8v7.2h7.2" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 12.5l8 5-8 5z" fill="currentColor"/></svg><i class="bar"></i></div><div class="s bl"><b class="key">RMB</b><b class="cdn"></b><svg width="38" height="34" viewBox="0 0 38 34"><path d="M5 9l8 8-8 8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" opacity=".4"/><path d="M14 9l8 8-8 8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" opacity=".7"/><path d="M23 9l8 8-8 8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" opacity="1"/></svg><i class="bar"></i></div>'),   // icons only: a cartridge (it never runs dry), a pocket watch (its ring the time left or the recharge), three arrows for the blink (right click) and a player's replay sign for the recall (E), their bars the recharge
+  slots: el('fbSlots', '<div class="s gun"><b class="key">1</b><b class="cdn"></b><svg width="16" height="34" viewBox="0 0 16 34"><path d="M8 1C11.5 4 12.5 8 12.5 12H3.5C3.5 8 4.5 4 8 1Z" fill="currentColor" opacity=".95"/><rect x="3" y="13" width="10" height="16" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="2" y="29.5" width="12" height="3" rx=".6" fill="currentColor"/></svg></div><div class="s ts"><b class="key">R</b><b class="cdn"></b><svg width="38" height="42" viewBox="0 0 38 42"><circle cx="19" cy="3.2" r="2.4" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="17.2" y="5.4" width="3.6" height="3.4" rx=".6" fill="currentColor"/><circle cx="19" cy="24" r="14.5" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="2.2"/><circle class="prog" cx="19" cy="24" r="14.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" pathLength="100" stroke-dasharray="100 100" transform="rotate(-90 19 24)"/><g stroke="currentColor" stroke-width="1.2" opacity=".7"><line x1="19" y1="12.5" x2="19" y2="14.6"/><line x1="30.5" y1="24" x2="28.4" y2="24"/><line x1="19" y1="35.5" x2="19" y2="33.4"/><line x1="7.5" y1="24" x2="9.6" y2="24"/></g><line class="hand" x1="19" y1="24" x2="19" y2="15.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><line x1="19" y1="24" x2="24" y2="26.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="19" cy="24" r="1.4" fill="currentColor"/></svg></div><div class="s bg"><b class="bn"></b><svg width="36" height="32" viewBox="2 4 36 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8l12 6v8L4 28z"/><path d="M16 18h6c3 0 4 2 4 4v2"/><rect x="22" y="22" width="14" height="11" rx="2"/><path d="M25 22v-4h8v4"/><circle cx="31" cy="28" r="1.8" fill="currentColor" stroke="none" opacity=".6"/></svg></div><div class="s gd"><b class="key">Q</b><b class="cdn"></b><svg width="30" height="34" viewBox="0 0 30 34"><path d="M15 2.5L26 6.5V15.5C26 23 21 28.5 15 31.5C9 28.5 4 23 4 15.5V6.5Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><path d="M15 8V25" stroke="currentColor" stroke-width="1.6" opacity=".6"/></svg></div><div class="s rw"><b class="key">E</b><b class="cdn"></b><svg width="34" height="34" viewBox="0 0 34 34"><path d="M8.2 11.5A11 11 0 1 1 6 18.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M8.8 4.8v7.2h7.2" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 12.5l8 5-8 5z" fill="currentColor"/></svg><i class="bar"></i></div><div class="s bl"><b class="key">RMB</b><b class="cdn"></b><svg width="38" height="34" viewBox="0 0 38 34"><path d="M5 9l8 8-8 8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" opacity=".4"/><path d="M14 9l8 8-8 8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" opacity=".7"/><path d="M23 9l8 8-8 8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" opacity="1"/></svg><i class="bar"></i></div>'),   // icons only: a cartridge (it never runs dry), a pocket watch (its ring the time left or the recharge), three arrows for the blink (right click) and a player's replay sign for the recall (E), their bars the recharge
   flash: el('fbFlash', ''),
   lit: el('fbLit', ''),
   vhs: el('fbVHS', '<div class="scan"></div><div class="trk"></div><div class="lbl"><span class="tri">&#9664;&#9664;</span> REWIND</div><div class="tc">TAPE -00:00:03.00</div><div class="play">PLAY</div>'),
@@ -551,27 +552,10 @@ VM.scene.environment = env; VM.scene.environmentIntensity = 0.35;
 const PG = createPhyrexGun(THREE, { camera, vmScene: VM.scene, worldScene: scene, audio: () => ({ ac: AU.ac, out: AU.sfx, verb: AU.verb }) });
 VM.rig.add(PG.root);
 // the device: a dark puck with a ring of light round a clock face; the face shows its state (ready, the seconds left, the wait)
-const DEV = (() => {
-  const g = new THREE.Group(); VM.rig.add(g); g.visible = false; g.scale.setScalar(0.62);
-  const metal = new THREE.MeshStandardMaterial({ color: 0x1c1f26, metalness: 0.9, roughness: 0.35 });
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.038, 0.022, 32), metal); body.rotation.x = Math.PI / 2; g.add(body);
-  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.06, 0.018), metal); grip.position.set(0.004, -0.04, 0.006); grip.rotation.z = -0.25; g.add(grip);
-  const ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 2.4, 3.2) });
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.031, 0.0022, 8, 48), ringMat); ring.position.z = 0.0115; g.add(ring);
-  const c = document.createElement('canvas'); c.width = c.height = 128; const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-  const face = new THREE.Mesh(new THREE.CircleGeometry(0.028, 40), new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(1.4, 1.4, 1.4) })); face.position.z = 0.0112; g.add(face);
-  for (let i = 0; i < 3; i++) { const fin = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.014, 0.024), metal); const a = i / 3 * TAU + 0.5; fin.position.set(Math.cos(a) * 0.039, Math.sin(a) * 0.039, 0); fin.rotation.z = a; g.add(fin); }
-  let drawT = 0;
-  function draw(t) {
-    const x = c.getContext('2d'); x.clearRect(0, 0, 128, 128); x.fillStyle = '#02070c'; x.beginPath(); x.arc(64, 64, 64, 0, TAU); x.fill();
-    const col = S.ts > 0 ? '#e8f8ff' : S.tsCD > 0 ? '#ff7060' : '#7cd8ff';
-    x.strokeStyle = col; x.lineWidth = 3; for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; x.beginPath(); x.moveTo(64 + Math.cos(a) * 50, 64 + Math.sin(a) * 50); x.lineTo(64 + Math.cos(a) * 58, 64 + Math.sin(a) * 58); x.stroke(); }
-    const k = S.ts > 0 ? S.ts / BAL.tsDur : S.tsCD > 0 ? 1 - S.tsCD / BAL.tsCD : 1; x.lineWidth = 6; x.beginPath(); x.arc(64, 64, 42, -Math.PI / 2, -Math.PI / 2 + k * TAU); x.stroke();
-    const ha = S.ts > 0 ? -Math.PI / 2 : t * 2; x.lineWidth = 4; x.beginPath(); x.moveTo(64, 64); x.lineTo(64 + Math.cos(ha) * 34, 64 + Math.sin(ha) * 34); x.stroke();
-    x.fillStyle = col; x.font = 'bold 22px monospace'; x.textAlign = 'center'; x.fillText(S.ts > 0 ? S.ts.toFixed(1) : S.tsCD > 0 ? String(Math.ceil(S.tsCD)) : '', 64, 100);
-    tex.needsUpdate = true;
-  }
-  return { g, ring, ringMat, tick(dt, t) { drawT -= dt; if (drawT <= 0) { drawT = 1 / 15; draw(t); } ring.rotation.z += dt * (S.ts > 0 ? 9 : 1); const k = S.ts > 0 ? 2.2 + Math.sin(t * 20) * 0.6 : S.tsCD > 0 ? 0.25 : 1; ringMat.color.setRGB((S.tsCD > 0 && S.ts <= 0 ? 2.5 : 0.6) * k, (S.tsCD > 0 && S.ts <= 0 ? 0.3 : 2.4) * k, (S.tsCD > 0 && S.ts <= 0 ? 0.2 : 3.2) * k); VL.dev.intensity = S.slot === 1 ? 0.6 * k : 0; } };
+const DEV = (() => {   // (its model: js/watchmodel.js, the same watch as in every other scene)
+  const w = window.SCF_WATCHMODEL.build(THREE, { hand: true, state: () => ({ ts: S.ts, dur: BAL.tsDur, cd: S.tsCD, wait: BAL.tsCD }) });
+  VM.rig.add(w.g); w.g.visible = false; w.g.scale.setScalar(0.62);
+  return { g: w.g, tick(dt, t) { const k = w.tick(dt, t); VL.dev.intensity = S.slot === 1 ? 0.6 * k : 0; } };
 })();
 let yawP = 0, pitchP = 0, swayX = 0, swayY = 0;
 function vmTick(dt, t) {
@@ -1350,13 +1334,21 @@ const raySphere = (o, dir, c, r) => { const oc = o.clone().sub(c), b = oc.dot(di
 const BALL_MUL = 10;
 const hasBallgun = remembered(() => { try { const v = window.SCF_SAVE; if (!v) return false; const it = v.get('items'); return !!(v.get('allItems') || (Array.isArray(it) && it.includes('ballgun'))); } catch (e) { return false; } });
 let BGV = null;
-function ballView(on, low, swayX, swayY, bob, bk) {   // held low on the right, funnel ahead, like the watch is held
-  if (!BGV) { if (!on || !window.SCF_BALLGUN) return; BGV = new THREE.Group(); const m = window.SCF_BALLGUN.model(THREE); BGV.add(m); BGV.scale.setScalar(0.34); m.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; } }); VM.rig.add(BGV); }
+// held as in every other scene (js/inspect.js rightPose, user 2026-12-22): the funnel's mouth low on the right at (0.7, 0.68) of the screen,
+// the same turn and size, and enough light on it to see its colours. Built with the page, so nothing is made mid-fight.
+function ballMake() { if (BGV || !window.SCF_BALLGUN) return; BGV = new THREE.Group(); const m = window.SCF_BALLGUN.model(THREE); BGV.add(m); BGV.userData.tip = m.userData.tip; BGV.scale.setScalar(0.3); BGV.visible = false; m.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; } }); VM.rig.add(BGV); }
+ballMake();
+const _bt = new V3();
+function ballView(on, low, swayX, swayY, bob, bk) {
+  VL.hemi.intensity = on ? 2.6 : 0.6; VL.sky.intensity = on ? 2.2 : 0.5;
+  ballMake(); if (!BGV) return;
   BGV.visible = on; if (!on) return;
   if (window.SCF_BALLGUN.anim) window.SCF_BALLGUN.anim(BGV);
   const kick = window.SCF_BALLGUN.kick ? window.SCF_BALLGUN.kick() : 0;
-  BGV.position.set(0.1 + swayX * 0.6, -0.1 - swayY * 0.4 - low * 0.2 - Math.abs(Math.cos(bob * 0.5)) * 0.006 * bk, -0.17 + kick * 0.03);
-  BGV.rotation.set(0.06 - low * 0.8 - VM.run * 0.4 + kick * 0.12, 0.2 + swayX * 1.5, 0.04 - swayX);
+  const h = 0.42 * Math.tan(25 * Math.PI / 180), d = h / Math.tan(VM.cam.fov * Math.PI / 360);   // (as large on the screen as there, whatever the field of view)
+  BGV.rotation.set(0.1 - low * 0.8 - VM.run * 0.4 + kick * 0.12, 0.3 + swayX * 1.5, 0.05 - swayX);
+  _bt.copy(BGV.userData.tip).multiplyScalar(0.3).applyEuler(BGV.rotation).negate();
+  BGV.position.set(0.4 * h * VM.cam.aspect + swayX * 0.6, -0.36 * h - swayY * 0.4 - low * 0.2 - Math.abs(Math.cos(bob * 0.5)) * 0.006 * bk, -d + kick * 0.05).add(_bt);
 }
 const BALLW = { THREE, scene, camera,
   busy: () => S.mode !== 'fight' || S.dead >= 0 || S.bossTS > 0 || S.swap >= 0 || S.slot !== 2 || paused(),
@@ -1646,16 +1638,28 @@ const ME = (() => {
     return { top, mid, pau };
   };
   const armL = arm(-1), armR = arm(1);
-  // the gun in the right hand (body, barrel and shroud, sight, magazine, stock, a red tip); kept pointing where you look
+  // what is in the right hand, kept pointing where you look
   const gun = pivot(0, -0.31, 0, armR.mid);
   const gunB = pivot(0, 0, 0, gun);
-  box(0.09, 0.12, 0.6, gunM, 0, -0.01, -0.17, gunB); box(0.05, 0.05, 0.4, gunM, 0, 0.0, -0.66, gunB); box(0.075, 0.075, 0.22, plate, 0, 0.0, -0.55, gunB);
-  box(0.04, 0.05, 0.1, gunM, 0, 0.09, -0.12, gunB); box(0.02, 0.02, 0.02, visor, 0, 0.12, -0.09, gunB);
-  box(0.06, 0.16, 0.08, gunM, 0, -0.12, 0.02, gunB); box(0.055, 0.18, 0.1, dark, 0, -0.14, -0.26, gunB, 0.2); box(0.07, 0.1, 0.24, gunM, 0, -0.02, 0.22, gunB);
-  box(0.03, 0.03, 0.03, visor, 0, 0.0, -0.87, gunB);
+  // What you hold is what you hold in first person (user 2026-12-22; it was a gun of plain boxes, whatever was in hand): the machine gun, the
+  // watch or the ball launcher, their own shapes, one mesh for each material, in the armour's kind of material so no new shaders are made.
+  const flat = (list, par) => {
+    const by = new Map(); for (const { geo, mat, m } of list) { const g2 = geo.clone().applyMatrix4(m); for (const k in g2.attributes) if (k !== 'position' && k !== 'normal' && k !== 'uv') g2.deleteAttribute(k); if (!by.has(mat)) by.set(mat, []); by.get(mat).push(g2); }
+    for (const [mat, gs] of by) { const o = new THREE.Mesh(mergeGeometries(gs), mat); o.castShadow = true; par.add(o); for (const g2 of gs) g2.dispose(); }
+    return par;
+  };
+  const like = (color, metalness, roughness, glow, k) => new THREE.MeshStandardMaterial({ color, metalness, roughness, envMap: env, envMapIntensity: 0.9, emissive: glow || 0x000000, emissiveIntensity: k == null ? 1 : k });
+  const holds = [pivot(0, 0.02, 0, gunB), pivot(0, 0.09, -0.01, gunB), pivot(0.02, -0.06, 0, gunB)];   // by slot: gun, watch, ball launcher
+  { const { list, M: PM } = PG.parts(), white = like(0xe9e4da, 0.05, 0.32, 0xe9e4da, 0.07), red = like(0x7a1214, 0.1, 0.4, 0x8c0808, 0.6), chrome = like(0xe2e6ea, 1, 0.15);
+    const as = (m) => (m === PM.porc || m === PM.porcDark || m === PM.bone ? white : m === PM.sinew || m === PM.sinewDeep ? red : m === PM.chrome ? chrome : m === PM.node ? visor : gunM);
+    flat(list.map((p) => ({ geo: p.geo, mat: as(p.mat), m: p.m })), holds[0]); holds[0].scale.setScalar(1.45); }
+  { const w = DEV.g.clone(); w.position.set(0, 0, 0); w.rotation.set(-0.8, 0, 0); w.scale.setScalar(1); w.visible = true; holds[1].add(w); holds[1].scale.setScalar(1.9); }   // (its face is the one in first person: same ring, same hand)
+  if (window.SCF_BALLGUN) { const b = window.SCF_BALLGUN.model(THREE), mats = new Map(), list = []; b.updateMatrixWorld(true);
+    b.traverse((o) => { if (!o.isMesh || !o.visible) return; let m = mats.get(o.material); if (!m) { m = like(o.material.color, 0.02, o.material.roughness, o.material.color, 0.07); m.side = o.material.side; mats.set(o.material, m); } list.push({ geo: o.geometry, mat: m, m: o.matrixWorld }); });
+    flat(list, holds[2]); holds[2].scale.setScalar(1.15); }
   const shield = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.04, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 0.85, 1.6), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
   shield.rotation.x = Math.PI / 2; shield.position.set(0, 0.32, -0.45); chest.add(shield); shield.visible = false;
-  return { g, body, hips, chest, neck, head, legL, legR, armL, armR, gun, gunB, pack, aer, flapF, flapB, shield,
+  return { g, body, hips, chest, neck, head, legL, legR, armL, armR, gun, gunB, holds, pack, aer, flapF, flapB, shield,
     ph: 0, k: {}, air: 0, land: 0, wasG: true, vy: 0, djT: -1, dj: false, fireT: 0, vx: 0, vz: 0, ax: 0, az: 0, idle: 0, lastStep: 0 };
 })();
 // How you move, read off your speed and where you look: a walk becomes a run (longer strides, more knee, the body leaning in and bobbing
@@ -1721,6 +1725,7 @@ function meTick(dt) {
   // head: looks where you look, steadied against the bob and the lean
   const pt = clamp(P.pitch, -0.9, 0.9);
   M.neck.rotation.set(pt * 0.55 + lean * 0.8 - bob * 0.6, 0, -side * 0.4); M.head.rotation.set(pt * 0.25, 0, 0);
+  M.holds.forEach((h, i) => { h.visible = i === S.slot; }); const one = sm('one', S.slot === 1 ? 1 : 0, 10);   // (the watch takes one hand: the other arm hangs)
   // arms: the gun up at your look; running (you cannot fire then) it comes down across the chest and the arms pump with the stride
   const port = sm('port', run > 0.5 && P.ground && !(PG && PG.ads > 0.5) ? 1 : 0, 6), heal = S.heal >= 0 ? Math.sin(clamp(S.heal / BAL.healTime, 0, 1) * Math.PI) : 0;
   const pump = Math.sin(ph) * 0.12 * w;
@@ -1729,6 +1734,7 @@ function meTick(dt) {
   M.armR.mid.rotation.set(lerp(1.42, 1.5, port) + kick * 0.15, 0, 0);
   M.armL.top.rotation.set(lerp(lerp(1.1 + aim * 0.8, 0.6, port), 1.65, heal) - pump * (0.5 + port) - kick * 0.1 + 0.25 * tuck, lerp(lerp(-0.55, -0.7, port), 0.9, heal), lerp(lerp(0.0, 0.1, port), 0.2, heal));
   M.armL.mid.rotation.set(lerp(lerp(0.6, 1.3, port), 1.9, heal), 0, 0);
+  if (one > 0.001) { const a = M.armL.top.rotation, b = 1 - one * (1 - heal); a.set(lerp(0.1 - Math.sin(ph) * 0.5 * sw, a.x, b), a.y * b, lerp(-0.1, a.z, b)); M.armL.mid.rotation.x = lerp(0.25 + 0.6 * run, M.armL.mid.rotation.x, b); }
   M.armL.pau.rotation.x = M.armL.top.rotation.x * 0.28; M.armR.pau.rotation.x = M.armR.top.rotation.x * 0.28;
   // the gun's pitch: whatever the arm chain did, it points along your look (or across you when running), swaying a little behind
   const chain = M.body.rotation.x + M.hips.rotation.x + M.chest.rotation.x + M.armR.top.rotation.x + M.armR.mid.rotation.x;

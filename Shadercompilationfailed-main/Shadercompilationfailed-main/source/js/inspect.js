@@ -20,7 +20,7 @@
   if (window.SCF_INSPECT) return;
   const ITEMS = {
     grapple: { name: 'Cursor', desc: 'An arrow pointer you can hold, pixel by pixel. Its point bites into the taped edges.', d: 0.42, look: [1.25, 0.5, 0], model: grappleModel, held: true },
-    watch: { name: 'Pocket watch', desc: 'Gold, still warm. It ticks, and its hands run on from 4:17.', d: 0.36, look: [0.2, -0.35, 0], model: watchModel },
+    watch: { name: 'Pocket watch', desc: 'Gold, still warm. It ticks, and its hands run on from 4:17.', d: 0.27, look: [0.2, -0.35, 0], model: watchModel, hand: [0.35, -0.35, 0.15], hs: 1.3 },
     gun: { name: 'Size gun', desc: 'A toy ray gun, light as a straw.', d: 0.24, look: [0.2, 1.2, 0], model: sizeGunModel, held: true, hold: [0.12, 0.5, 0.06], hs: 1.4 },
     socket: { name: 'Power strip', desc: 'Four sockets and a long grey cable. The plug is worn, as if it was pulled out many times.', d: 0.62, look: [0.75, 0.35, 0.1], model: socketModel },
     pump: { name: 'Air pump', desc: 'A hand pump for beach toys and paddling pools. The hose still smells of new plastic.', d: 0.78, look: [0.12, 0.5, 0], model: pumpModel },
@@ -52,6 +52,7 @@
   function load() {
     if (loading) return loading;
     loading = import('three').then(async (m) => {
+      if (!window.SCF_WATCHMODEL) await import('./watchmodel.js').catch((e) => console.warn('inspect: no watch model', e));   // (beside this file)
       T = m; dom();
       R = new T.WebGLRenderer({ canvas: cv, alpha: true, antialias: true, powerPreference: 'high-performance' });
       R.setPixelRatio(sharp()); R.setSize(innerWidth, innerHeight, false); R.setClearColor(0x000000, 0);
@@ -104,7 +105,8 @@
   function rightPlain(id, p, q, t) {   // a thing that does not point (no tip): held low on the right, the left hand's pose mirrored
     const it = ITEMS[id], d = 0.55, a = CAM.aspect, h = Math.tan(25 * Math.PI / 180) * d;
     p.set(h * a * 0.5, -h * 0.4 + Math.sin(t * 1.3 + 1) * 0.003, -d);   // (above the item bar, js/equip.js)
-    q.setFromEuler(new T.Euler(it.look[0] * 0.6, it.look[1] - 0.5, it.look[2] - 0.12));
+    if (it.hand) q.setFromEuler(new T.Euler(it.hand[0], it.hand[1], it.hand[2]));   // (hand: a thing's own turn when held like this)
+    else q.setFromEuler(new T.Euler(it.look[0] * 0.6, it.look[1] - 0.5, it.look[2] - 0.12));
     API.tip = null;
   }
   const HELD_S = 0.5;   // the launcher in your hand is drawn at half its size, so it stays in the corner
@@ -350,34 +352,8 @@
     put(g, new T.BoxGeometry(0.008, 0.012, 0.09), steel, 0, 0.038, -0.03);                               // a sight rail
     g.userData.old = true; return g;
   }
-  function watchHands(T, W, R, z) {   // real hands (user 2026-12-16): they run on from 4:17, the second hand ticking, and stand still while time is stopped (js/watch.js)
-    const C = window.SCF_WCLK || (window.SCF_WCLK = { t: (4 * 60 + 17) * 60, at: 0, step() { const now = performance.now() / 1000; if (this.at && now > this.at && !(window.SCF_WATCH && window.SCF_WATCH.frozen && window.SCF_WATCH.frozen())) this.t += Math.min(0.1, now - this.at); this.at = now; return this.t; } });
-    const ink = new T.MeshStandardMaterial({ color: 0x2a2318, roughness: 0.5, metalness: 0.2 }), red = new T.MeshStandardMaterial({ color: 0x9a1c12, roughness: 0.5 });
-    const mk = (len, w, m, back) => { const p = new T.Group(); p.position.z = z; const h = new T.Mesh(new T.BoxGeometry(w, len + back, 0.0006), m); h.position.y = (len - back) / 2; p.add(h); W.add(p); return p; };
-    const hr = mk(R * 0.41, R * 0.05, ink, R * 0.06), mn = mk(R * 0.64, R * 0.032, ink, R * 0.08), sc = mk(R * 0.78, R * 0.012, red, R * 0.16);
-    const cap = new T.Mesh(new T.CylinderGeometry(R * 0.055, R * 0.055, 0.0014, 16), ink); cap.rotation.x = Math.PI / 2; cap.position.z = z + 0.0005; W.add(cap);
-    cap.onBeforeRender = () => { const t = C.step(), TAU = Math.PI * 2; sc.rotation.z = -(Math.floor(t) % 60) / 60 * TAU; mn.rotation.z = -(t / 60 % 60) / 60 * TAU; hr.rotation.z = -(t / 3600 % 12) / 12 * TAU; };
-  }
-  function watchModel() {   // the same watch as on the stand in Relay 0417 (js/satellite.js), face toward +z
-    const g = new T.Group(), R0 = 0.05, gold = std(0xd4a94e, 0.28, 1, { emissive: 0x3a2508, emissiveIntensity: 0.12 });
-    put(g, new T.CylinderGeometry(R0, R0, 0.016, 48), gold, 0, 0, 0, Math.PI / 2);
-    put(g, new T.TorusGeometry(R0 - 0.002, 0.0045, 10, 48), gold, 0, 0, 0.008); put(g, new T.TorusGeometry(R0 - 0.002, 0.0045, 10, 48), gold, 0, 0, -0.008);
-    const dial = canvasTex(256, 256, (x) => {
-      x.fillStyle = '#efe6cf'; x.beginPath(); x.arc(128, 128, 126, 0, 7); x.fill(); x.strokeStyle = '#2a2318'; x.lineWidth = 3; x.beginPath(); x.arc(128, 128, 112, 0, 7); x.stroke();
-      for (let i = 0; i < 60; i++) { const a = i / 60 * Math.PI * 2, r0 = i % 5 ? 104 : 96; x.lineWidth = i % 5 ? 1.5 : 4; x.beginPath(); x.moveTo(128 + Math.sin(a) * r0, 128 - Math.cos(a) * r0); x.lineTo(128 + Math.sin(a) * 111, 128 - Math.cos(a) * 111); x.stroke(); }
-      x.fillStyle = '#2a2318'; x.font = 'bold 28px Georgia,serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
-      [['XII', 0], ['III', 3], ['VI', 6], ['IX', 9]].forEach(([t, h]) => { const a = h / 12 * Math.PI * 2; x.fillText(t, 128 + Math.sin(a) * 76, 128 - Math.cos(a) * 76); });
-      x.font = '11px Georgia,serif'; x.fillText('S-0417', 128, 168); x.beginPath(); x.arc(128, 92, 14, 0, 7); x.lineWidth = 1; x.stroke();
-      const hand = (a, len, w) => { x.lineWidth = w; x.lineCap = 'round'; x.beginPath(); x.moveTo(128, 128); x.lineTo(128 + Math.sin(a) * len, 128 - Math.cos(a) * len); x.stroke(); };
-    });
-    put(g, new T.CircleGeometry(R0 - 0.005, 48), std(0xffffff, 0.5, 0, { map: dial, emissive: 0x332c20, emissiveIntensity: 0.25 }), 0, 0, 0.0085);
-    watchHands(T, g, R0 - 0.005, 0.0093);
-    const glass = put(g, new T.SphereGeometry(R0 - 0.004, 32, 8, 0, Math.PI * 2, 0, 0.5), std(0xffffff, 0.02, 0.3, { transparent: true, opacity: 0.12, depthWrite: false }), 0, 0, 0.004, Math.PI / 2); glass.scale.set(1, 0.45, 1);
-    put(g, new T.CylinderGeometry(0.006, 0.006, 0.014, 12), gold, 0, R0 + 0.006, 0); put(g, new T.CylinderGeometry(0.009, 0.009, 0.008, 16), gold, 0, R0 + 0.016, 0);
-    put(g, new T.TorusGeometry(0.016, 0.0025, 8, 24), gold, 0, R0 + 0.034, 0);
-    for (let i = 0; i < 5; i++) put(g, new T.TorusGeometry(0.006, 0.0016, 6, 12), gold, 0.006 * Math.sin(i * 0.5), R0 + 0.055 + i * 0.0095, -0.0002 * i * i, 0, i % 2 ? Math.PI / 2 : 0, 0);
-    return g;
-  }
+  // the electronic watch of the final fight (js/watchmodel.js), the only watch in the game since 2026-12-22 (user)
+  function watchModel() { return window.SCF_WATCHMODEL ? window.SCF_WATCHMODEL.build(T, { glow: true }).g : null; }
   function sizeGunModel() {   // the toy ray gun that hung in the water in the playroom maze (js/playroom.js)
     const g = new T.Group(), M = (c, e) => std(c, 0.45, 0.05, e ? { emissive: c, emissiveIntensity: e } : null);
     put(g, new T.CapsuleGeometry(0.015, 0.06, 6, 16), M(0x4fc3b0), 0, 0.012, 0, Math.PI / 2);                 // body

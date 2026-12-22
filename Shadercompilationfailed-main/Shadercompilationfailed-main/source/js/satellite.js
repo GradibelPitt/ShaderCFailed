@@ -30,6 +30,7 @@ import './bloomguard.js';   // (a NaN pixel in the picture can no longer bloom i
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createHPBar } from './hpbar.js';
 import { prepare, drawAll } from './firstlook.js';
+import './watchmodel.js';   // the watch on the stand (window.SCF_WATCHMODEL)
 
 const V3 = THREE.Vector3;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -785,51 +786,17 @@ window.__SATHOOK = (e) => {
 /* ---------------- the pocket watch: on a stand in the middle of the broadcast room ---------------- */
 // The watch you carry into the last fight (js/finalboss.js: its time stop, R, needs it; save key watch, item 'watch' in js/equip.js).
 // Look at it, E: it comes up to your eyes and turns as you move the mouse (as things do in the hospital); E again and it is yours.
-const WATCH_ICON = '<circle cx="20" cy="23" r="12"/><path d="M20 11V8M17 6h6"/><path d="M20 23v-7M20 23l5 3"/><path d="M20 13.5v1.5M29.5 23H28M20 32.5V31M10.5 23H12" opacity=".6"/>';
-if (window.Equip) window.Equip.define('watch', { name: 'Pocket watch', icon: WATCH_ICON });
 const hasWatch = () => !!(SAVE.get('watch') || (window.Equip && (window.Equip.found || window.Equip.has)('watch')));   // taken off the stand (not Admin's)
-function watchDial() {
-  const [c, g] = cv(256, 256); g.fillStyle = '#efe6cf'; g.beginPath(); g.arc(128, 128, 126, 0, 7); g.fill();
-  g.strokeStyle = '#2a2318'; g.lineWidth = 3; g.beginPath(); g.arc(128, 128, 112, 0, 7); g.stroke();
-  for (let i = 0; i < 60; i++) { const a = i / 60 * Math.PI * 2, r0 = i % 5 ? 104 : 96; g.lineWidth = i % 5 ? 1.5 : 4; g.beginPath(); g.moveTo(128 + Math.sin(a) * r0, 128 - Math.cos(a) * r0); g.lineTo(128 + Math.sin(a) * 111, 128 - Math.cos(a) * 111); g.stroke(); }
-  g.fillStyle = '#2a2318'; g.font = 'bold 28px Georgia,serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  [['XII', 0], ['III', 3], ['VI', 6], ['IX', 9]].forEach(([t, h]) => { const a = h / 12 * Math.PI * 2; g.fillText(t, 128 + Math.sin(a) * 76, 128 - Math.cos(a) * 76); });
-  g.font = '11px Georgia,serif'; g.fillText('S-0417', 128, 168);
-  g.strokeStyle = '#2a2318'; g.beginPath(); g.arc(128, 92, 14, 0, 7); g.lineWidth = 1; g.stroke();   // the little seconds dial
-  g.fillStyle = '#2a2318'; g.beginPath(); g.arc(128, 128, 6, 0, 7); g.fill();
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
-}
-function watchHands(T, W, R, z) {   // real hands (user 2026-12-16): they run on from 4:17, the second hand ticking, and stand still while time is stopped (js/watch.js)
-  const C = window.SCF_WCLK || (window.SCF_WCLK = { t: (4 * 60 + 17) * 60, at: 0, step() { const now = performance.now() / 1000; if (this.at && now > this.at && !(window.SCF_WATCH && window.SCF_WATCH.frozen && window.SCF_WATCH.frozen())) this.t += Math.min(0.1, now - this.at); this.at = now; return this.t; } });
-  const ink = new T.MeshStandardMaterial({ color: 0x2a2318, roughness: 0.5, metalness: 0.2 }), red = new T.MeshStandardMaterial({ color: 0x9a1c12, roughness: 0.5 });
-  const mk = (len, w, m, back) => { const p = new T.Group(); p.position.z = z; const h = new T.Mesh(new T.BoxGeometry(w, len + back, 0.0006), m); h.position.y = (len - back) / 2; p.add(h); W.add(p); return p; };
-  const hr = mk(R * 0.41, R * 0.05, ink, R * 0.06), mn = mk(R * 0.64, R * 0.032, ink, R * 0.08), sc = mk(R * 0.78, R * 0.012, red, R * 0.16);
-  const cap = new T.Mesh(new T.CylinderGeometry(R * 0.055, R * 0.055, 0.0014, 16), ink); cap.rotation.x = Math.PI / 2; cap.position.z = z + 0.0005; W.add(cap);
-  cap.onBeforeRender = () => { const t = C.step(), TAU = Math.PI * 2; sc.rotation.z = -(Math.floor(t) % 60) / 60 * TAU; mn.rotation.z = -(t / 60 % 60) / 60 * TAU; hr.rotation.z = -(t / 3600 % 12) / 12 * TAU; };
-}
 const watch = { g: new THREE.Group(), stand: null, taken: false, insp: null };
 {
-  const gold = new THREE.MeshStandardMaterial({ color: 0xd4a94e, roughness: 0.28, metalness: 1, emissive: 0x3a2508, emissiveIntensity: 0.12 });
-  const W = watch.g, R0 = 0.05;
-  const caseM = new THREE.Mesh(new THREE.CylinderGeometry(R0, R0, 0.016, 48), gold); caseM.rotation.x = Math.PI / 2; W.add(caseM);
-  const bezel = new THREE.Mesh(new THREE.TorusGeometry(R0 - 0.002, 0.0045, 10, 48), gold); bezel.position.z = 0.008; W.add(bezel);
-  const back = bezel.clone(); back.position.z = -0.008; W.add(back);
-  const face = new THREE.Mesh(new THREE.CircleGeometry(R0 - 0.005, 48), new THREE.MeshStandardMaterial({ map: watchDial(), roughness: 0.5, metalness: 0, emissive: 0x332c20, emissiveIntensity: 0.25 })); face.position.z = 0.0085; W.add(face); watchHands(THREE, W, R0 - 0.005, 0.0093);
-  const glass = new THREE.Mesh(new THREE.SphereGeometry(R0 - 0.004, 32, 8, 0, Math.PI * 2, 0, 0.5), new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.12, roughness: 0.02, metalness: 0.3, depthWrite: false }));
-  glass.rotation.x = Math.PI / 2; glass.scale.set(1, 0.45, 1); W.add(glass);
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.014, 12), gold); stem.position.y = R0 + 0.006; W.add(stem);
-  const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.008, 16), gold); crown.position.y = R0 + 0.016; W.add(crown);
-  const bow = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.0025, 8, 24), gold); bow.position.y = R0 + 0.034; W.add(bow);
-  // a short chain, falling away from the bow
-  for (let i = 0; i < 14; i++) { const l = new THREE.Mesh(new THREE.TorusGeometry(0.006, 0.0016, 6, 12), gold); l.position.set(0.006 * Math.sin(i * 0.5), R0 + 0.055 + i * 0.0095, -0.004 * i * i * 0.05); l.rotation.y = i % 2 ? Math.PI / 2 : 0; W.add(l); }
-  W.userData.parts = [caseM, face];
+  const W = watch.g, model = window.SCF_WATCHMODEL.build(THREE).g; model.scale.setScalar(1.3); W.add(model);   // the same watch as in your hand and in the last fight (js/watchmodel.js)
   // the stand: a short black column with a warm light over it, in the middle of the landing ring
   const F = -FLOOR, stand = new THREE.Group(); stand.position.set(0, F, 0); scene.add(stand);
   const col = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 0.95, 24), darkMetal); col.position.y = 0.475; add(col, true, stand);
   const top = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.05, 24), metal); top.position.y = 0.97; stand.add(top);
   const glowRing = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.012, 6, 40), cpMat); glowRing.rotation.x = Math.PI / 2; glowRing.position.y = 0.995; stand.add(glowRing);
   const spot = new THREE.PointLight(0xffd59a, 1.6, 3.5, 1.5); spot.position.set(0, 1.9, 0); stand.add(spot);
-  W.position.set(0, 1.003, 0.02); W.rotation.set(-Math.PI / 2 + 0.12, 0, 0.5); stand.add(W);
+  W.position.set(0, 1.012, 0.02); W.rotation.set(-Math.PI / 2 + 0.12, 0, 0.5); stand.add(W);
   watch.stand = stand;
   const standBox = new THREE.Group(); standBox.position.set(0, F + 0.5, 0); scene.add(standBox);
   OBS.push({ obj: standBox, y: F + 0.5, col: { box: [0.3, 0.5, 0.3] }, hurt: 0 });
@@ -881,7 +848,7 @@ function takeWatch() {
   const I = watch.insp; if (!I || I.mode !== 'look') return;
   I.mode = 'take'; I.k = 0; I.to = watch.g.position.clone(); inspEl.style.opacity = '0'; watch.taken = true;
   SAVE.set('watch', true);
-  if (window.Equip) { window.Equip.define('watch', { name: 'Pocket watch', icon: WATCH_ICON }); window.Equip.add('watch', { quiet: true }); }   // (it was just looked at, above)
+  if (window.Equip) { window.Equip.add('watch', { quiet: true }); }   // (it was just looked at, above)
   snd('chime');
 }
 if (hasWatch()) { watch.taken = true; watch.g.visible = false; }

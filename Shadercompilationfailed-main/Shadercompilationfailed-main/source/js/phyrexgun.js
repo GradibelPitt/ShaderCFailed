@@ -350,7 +350,11 @@ export function createPhyrexGun(THREE, opts = {}) {
 
   /* ---------------- state ---------------- */
   const st = { mag: PHYREX.magMax, reload: -1, reloadEmpty: false, trig: false, cool: 0, spin: 0, bloom: 0, kick: 0, flashT: 0, heat: 0, held: 0, recoilAcc: 0, recoilYawAcc: 0, settleT: 0, shown: true, lowered: 0, beat: 0, flags: {}, t: 0, tetherK: 1, fired: 0 };
-  const api = { root, recoil: { pitch: 0, yaw: 0 }, stats: PHYREX, tracer, muzzleWorld, attachHands, hands, HP };
+  // the gun alone, as it stands (no hands, flash, heat or tethers), for a copy of it held somewhere else (js/finalboss.js: you, seen from behind)
+  const parts = () => { const T = new Set(tethers.map((q) => q.m)), out = []; gun.updateMatrixWorld(true); const inv = gun.matrixWorld.clone().invert();
+    (function walk(o) { if (!o.visible || o === cone || o === heatGlow || T.has(o) || (hands.R && (o === hands.R.g || o === hands.L.g))) return; if (o.isMesh) out.push({ geo: o.geometry, mat: o.material, m: inv.clone().multiply(o.matrixWorld) }); for (const c of o.children) walk(c); })(gun);
+    return { list: out, M }; };
+  const api = { root, parts, recoil: { pitch: 0, yaw: 0 }, stats: PHYREX, tracer, muzzleWorld, attachHands, hands, HP };
   function startReload() { if (PHYREX.infinite || st.reload >= 0 || st.mag === PHYREX.magMax) return false; st.reload = 0; st.reloadEmpty = st.mag === 0; st.flags = {}; return true; }
   api.fireDown = () => { st.trig = true; };
   api.aimDown = () => { st.aimHeld = true; };
